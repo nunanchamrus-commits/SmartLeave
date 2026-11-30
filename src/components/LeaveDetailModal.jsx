@@ -86,7 +86,9 @@ export default function LeaveDetailModal() {
   if (!selectedLeaveDetail) return null;
 
   const req = selectedLeaveDetail;
-  const isApprover = currentUser?.role === 'approver' || currentUser?.role === 'admin';
+  // เปิดจากหน้าตารางสรุปการลา = โหมดอ่านอย่างเดียว (ไม่แสดงปุ่มอนุมัติ/ไม่อนุมัติ)
+  const readOnly = Boolean(req.__readOnly);
+  const isApprover = !readOnly && (currentUser?.role === 'approver' || currentUser?.role === 'admin');
   const isOwner =
     currentUser?.employeeId === req.employeeId ||
     currentUser?.id === req.userId ||
@@ -457,6 +459,13 @@ export default function LeaveDetailModal() {
                   )}
                 </div>
               </div>
+
+              {readOnly && (
+                <div className="flex items-center space-x-2 p-3 rounded-2xl bg-slate-50 border border-slate-200 text-slate-600 text-xs">
+                  <Eye className="w-4 h-4 text-slate-500 flex-shrink-0" />
+                  <span>โหมดดูข้อมูลเท่านั้น — หน้านี้เป็นตารางสรุปการลา ไม่สามารถอนุมัติ/ไม่อนุมัติได้</span>
+                </div>
+              )}
 
               {/* Key Details Grid */}
               <div className="grid grid-cols-2 gap-3 text-xs">

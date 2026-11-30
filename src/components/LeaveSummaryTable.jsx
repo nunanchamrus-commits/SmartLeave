@@ -187,6 +187,13 @@ export default function LeaveSummaryTable({ requests = null }) {
     setCurrentPage(1);
   };
 
+  // เปิดรายละเอียดแบบอ่านอย่างเดียว (หน้านี้เป็นตารางสรุป ไม่มีการอนุมัติ/ไม่อนุมัติ)
+  const openDetailReadOnly = (req) => {
+    if (setSelectedLeaveDetail) {
+      setSelectedLeaveDetail({ ...req, __readOnly: true });
+    }
+  };
+
   // Download single leave PDF slip
   const handleDownloadSinglePdf = async (req, e) => {
     if (e) e.stopPropagation();
@@ -551,9 +558,7 @@ export default function LeaveSummaryTable({ requests = null }) {
                   return (
                     <tr
                       key={req.id}
-                      onClick={() => {
-                        if (setSelectedLeaveDetail) setSelectedLeaveDetail(req);
-                      }}
+                      onClick={() => openDetailReadOnly(req)}
                       className="hover:bg-slate-50/80 transition-colors cursor-pointer group"
                     >
                       {/* Request ID */}
@@ -637,9 +642,7 @@ export default function LeaveSummaryTable({ requests = null }) {
                           {/* View Detail Button */}
                           <button
                             type="button"
-                            onClick={() => {
-                              if (setSelectedLeaveDetail) setSelectedLeaveDetail(req);
-                            }}
+                            onClick={() => openDetailReadOnly(req)}
                             className="px-2.5 py-1 rounded-lg border border-slate-200 hover:bg-slate-100 text-slate-700 font-semibold text-[11px] transition-colors inline-flex items-center space-x-1 cursor-pointer"
                             title="ดูรายละเอียดคำขอลา"
                           >
