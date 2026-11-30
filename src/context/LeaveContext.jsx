@@ -2,6 +2,7 @@ import React, { createContext, useContext, useState, useEffect, useMemo, useRef 
 import { initialQuotas, initialPDPAPolicy } from '../data/mockData';
 import { generateHolidayAnnouncements } from '../data/holidays';
 import api from '../services/api';
+import { savePdfLayoutsToLocal } from '../utils/exportPdf';
 import {
   formatThaiDateRangeBE,
   replaceIsoDatesWithThaiBE,
@@ -959,6 +960,13 @@ export function LeaveProvider({ children }) {
       } else {
         setAnnouncements(generateHolidayAnnouncements());
       }
+
+      // 3.5. ซิงค์พิกัดการกรอกแบบฟอร์ม PDF ล่าสุดจาก Cloudflare D1
+      api.getPdfLayouts().then((layoutRes) => {
+        if (layoutRes?.success && 'layouts' in layoutRes) {
+          savePdfLayoutsToLocal(layoutRes.layouts);
+        }
+      }).catch(() => {});
 
       // 4. ดึงการแจ้งเตือนสดจาก Cloudflare D1 เฉพาะของ user คนนั้น
       if (matchedActiveUser) {

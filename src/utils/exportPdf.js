@@ -22,6 +22,163 @@ let cachedFonts = null;
 const cachedTemplateBytes = {};
 
 /**
+ * ============================================================================
+ * พิกัดข้อความบนแบบฟอร์ม PDF (หน่วย point, จุดกำเนิดล่างซ้าย)
+ * ----------------------------------------------------------------------------
+ * ค่าเริ่มต้นด้านล่างนี้ใช้กับแบบฟอร์มมาตรฐานในโฟลเดอร์ public/
+ * หากต้องการขยับข้อความเอง ให้เปิดหน้า /pdf-calibrator.html แล้วลากปรับตำแหน่ง
+ * ระบบจะบันทึกค่าที่ปรับไว้ใน localStorage และนำมาใช้ทันทีโดยไม่ต้องแก้โค้ด
+ * ============================================================================
+ */
+export const PDF_LAYOUT_STORAGE_KEY = 'smartleave_pdf_layouts_v1';
+export const PDF_PAGE_SIZE = { width: 595.32, height: 841.92 };
+
+export const PDF_LAYOUT_DEFAULTS = {
+  vacation: {
+    dateDay: { label: 'วันที่ (วัน)', x: 378.2, y: 767.5 },
+    dateMonth: { label: 'วันที่ (เดือน)', x: 450.3, y: 767.5 },
+    dateYear: { label: 'วันที่ (พ.ศ.)', x: 523.8, y: 767.5 },
+    name: { label: 'ชื่อผู้ขอลา', x: 261.3, y: 686.5 },
+    title: { label: 'ตำแหน่ง', x: 469.1, y: 686.5 },
+    department: { label: 'สังกัด/กลุ่มฝ่าย', x: 246.7, y: 666.0 },
+    accumulatedDays: { label: 'วันลาสะสม', x: 113.0, y: 645.5 },
+    annualQuota: { label: 'สิทธิประจำปี', x: 314.3, y: 645.5 },
+    totalQuota: { label: 'รวมวันลา', x: 429.3, y: 645.5 },
+    startDay: { label: 'วันเริ่ม (วัน)', x: 130.7, y: 625.5 },
+    startMonth: { label: 'วันเริ่ม (เดือน)', x: 209.1, y: 625.5 },
+    startYear: { label: 'วันเริ่ม (พ.ศ.)', x: 285.1, y: 625.5 },
+    endDay: { label: 'วันสิ้นสุด (วัน)', x: 355.5, y: 625.5 },
+    endMonth: { label: 'วันสิ้นสุด (เดือน)', x: 448.7, y: 625.5 },
+    endYear: { label: 'วันสิ้นสุด (พ.ศ.)', x: 538.3, y: 625.5 },
+    thisDays: { label: 'จำนวนวันลาครั้งนี้', x: 127.0, y: 605.5 },
+    contactL1: { label: 'ติดต่อได้ที่ (บรรทัด 1)', x: 372.0, y: 605.5, align: 'left' },
+    contactL2: { label: 'ติดต่อได้ที่ (บรรทัด 2)', x: 76.0, y: 585.0, align: 'left' },
+    signName: { label: 'ชื่อผู้ลงนาม', x: 389.9, y: 476.0 },
+    signTitle: { label: 'ตำแหน่งผู้ลงนาม', x: 396.6, y: 455.5 },
+    statPrev: { label: 'สถิติ: ลามาแล้ว', x: 96.2, y: 356.5 },
+    statThis: { label: 'สถิติ: ลาครั้งนี้', x: 155.4, y: 356.5 },
+    statTotal: { label: 'สถิติ: รวม', x: 214.6, y: 356.5 },
+    substitute: { label: 'ผู้ปฏิบัติงานแทน', x: 133.7, y: 140.0 },
+    handoverName: { label: 'ผู้มอบ (ชื่อ)', x: 152.0, y: 81.0 },
+    handoverSubstitute: { label: 'ผู้ปฏิบัติแทน (ชื่อ)', x: 152.1, y: 22.0 },
+  },
+  sick: {
+    dateDay: { label: 'วันที่ (วัน)', x: 367.2, y: 742.0 },
+    dateMonth: { label: 'วันที่ (เดือน)', x: 442.0, y: 742.0 },
+    dateYear: { label: 'วันที่ (พ.ศ.)', x: 520.5, y: 742.0 },
+    checkSubjectSick: { label: 'ติ๊ก เรื่อง: ป่วย', x: 191.3, y: 712.5, type: 'check' },
+    checkSubjectPersonal: { label: 'ติ๊ก เรื่อง: กิจส่วนตัว', x: 253.0, y: 711.7, type: 'check' },
+    checkSubjectMaternity: { label: 'ติ๊ก เรื่อง: คลอดบุตร', x: 326.8, y: 710.8, type: 'check' },
+    name: { label: 'ชื่อผู้ขอลา', x: 273.3, y: 671.5 },
+    title: { label: 'ตำแหน่ง', x: 466.2, y: 671.5 },
+    department: { label: 'สังกัด', x: 116.0, y: 652.0, align: 'left' },
+    checkBodySick: { label: 'ติ๊ก ขอลา: ป่วย', x: 141.6, y: 633.1, type: 'check' },
+    checkBodyPersonal: { label: 'ติ๊ก ขอลา: กิจส่วนตัว', x: 141.6, y: 614.8, type: 'check' },
+    checkBodyMaternity: { label: 'ติ๊ก ขอลา: คลอดบุตร', x: 141.6, y: 596.5, type: 'check' },
+    reason: { label: 'เหตุผล (เนื่องจาก)', x: 272.0, y: 613.0, align: 'left' },
+    startDate: { label: 'ตั้งแต่วันที่', x: 180.2, y: 574.0 },
+    endDate: { label: 'ถึงวันที่', x: 317.8, y: 574.0 },
+    thisDays: { label: 'จำนวนวัน', x: 425.4, y: 574.0 },
+    thisWorkDays: { label: 'จำนวนวันทำการ', x: 479.7, y: 574.0 },
+    checkPrevSick: { label: 'ติ๊ก ครั้งสุดท้าย: ป่วย', x: 155.4, y: 555.1, type: 'check' },
+    checkPrevPersonal: { label: 'ติ๊ก ครั้งสุดท้าย: กิจส่วนตัว', x: 214.8, y: 554.8, type: 'check' },
+    checkPrevMaternity: { label: 'ติ๊ก ครั้งสุดท้าย: คลอดบุตร', x: 289.4, y: 554.8, type: 'check' },
+    prevStart: { label: 'ครั้งสุดท้าย ตั้งแต่', x: 487.4, y: 554.5 },
+    prevEnd: { label: 'ครั้งสุดท้าย ถึง', x: 172.0, y: 535.0 },
+    prevDays: { label: 'ครั้งสุดท้าย จำนวนวัน', x: 299.2, y: 535.0 },
+    prevWorkDays: { label: 'ครั้งสุดท้าย วันทำการ', x: 364.4, y: 535.0 },
+    contactL1: { label: 'ติดต่อได้ที่ (บรรทัด 1)', x: 222.0, y: 515.5, align: 'left' },
+    contactL2: { label: 'ติดต่อได้ที่ (บรรทัด 2)', x: 88.0, y: 496.0, align: 'left' },
+    phone: { label: 'หมายเลขโทรศัพท์', x: 164.0, y: 476.5, align: 'left' },
+    signName: { label: 'ชื่อผู้ลงนาม', x: 415.4, y: 380.5 },
+    signDay: { label: 'วันที่ลงนาม (วัน)', x: 333.9, y: 361.0 },
+    signMonth: { label: 'วันที่ลงนาม (เดือน)', x: 400.2, y: 361.0 },
+    signYear: { label: 'วันที่ลงนาม (พ.ศ.)', x: 469.1, y: 361.0 },
+    fiscalYear: { label: 'ปีงบประมาณ', x: 225.8, y: 253.0 },
+    statRowSick: { label: 'ตารางสถิติ: แถวป่วย', x: 146.5, y: 207.2 },
+    statRowPersonal: { label: 'ตารางสถิติ: แถวกิจส่วนตัว', x: 146.5, y: 190.8 },
+    statRowMaternity: { label: 'ตารางสถิติ: แถวคลอดบุตร', x: 146.5, y: 174.5 },
+    statCol0: { label: 'ตารางสถิติ: ลามาแล้ว (ครั้ง)', x: 146.5, y: 207.2 },
+    statCol1: { label: 'ตารางสถิติ: ลามาแล้ว (วัน)', x: 170.5, y: 207.2 },
+    statCol2: { label: 'ตารางสถิติ: ลาครั้งนี้ (ครั้ง)', x: 194.6, y: 207.2 },
+    statCol3: { label: 'ตารางสถิติ: ลาครั้งนี้ (วัน)', x: 218.6, y: 207.2 },
+    statCol4: { label: 'ตารางสถิติ: รวม (ครั้ง)', x: 242.6, y: 207.2 },
+    statCol5: { label: 'ตารางสถิติ: รวม (วัน)', x: 269.6, y: 207.2 },
+  },
+  cancel: {
+    dateDay: { label: 'วันที่ (วัน)', x: 369.1, y: 740.5 },
+    dateMonth: { label: 'วันที่ (เดือน)', x: 427.2, y: 740.5 },
+    dateYear: { label: 'วันที่ (พ.ศ.)', x: 483.1, y: 740.5 },
+    name: { label: 'ชื่อผู้ขอยกเลิก', x: 362.1, y: 650.5 },
+    title: { label: 'ตำแหน่ง', x: 193.8, y: 631.0 },
+    department: { label: 'สังกัด', x: 409.9, y: 631.0 },
+    leaveType: { label: 'ประเภทการลาที่ได้รับอนุญาต', x: 234.1, y: 611.5 },
+    origStart: { label: 'วันที่เริ่มลาเดิม', x: 444.1, y: 611.5 },
+    origEnd: { label: 'วันที่สิ้นสุดลาเดิม', x: 213.2, y: 592.0 },
+    origDays: { label: 'จำนวนวันลาเดิม', x: 352.0, y: 592.0 },
+    reasonL1: { label: 'เหตุผลยกเลิก (บรรทัด 1)', x: 256.0, y: 566.5, align: 'left' },
+    reasonL2: { label: 'เหตุผลยกเลิก (บรรทัด 2)', x: 88.0, y: 547.0, align: 'left' },
+    reasonL3: { label: 'เหตุผลยกเลิก (บรรทัด 3)', x: 88.0, y: 527.5, align: 'left' },
+    cancelType: { label: 'ประเภทการลาที่ยกเลิก', x: 231.5, y: 508.0 },
+    cancelStart: { label: 'วันที่เริ่มยกเลิก', x: 442.8, y: 508.0 },
+    cancelEnd: { label: 'วันที่สิ้นสุดยกเลิก', x: 212.0, y: 488.5 },
+    cancelDays: { label: 'จำนวนวันยกเลิก', x: 358.3, y: 488.5 },
+    signName: { label: 'ชื่อผู้ลงนาม', x: 406.8, y: 423.5 },
+    checkApproved: { label: 'ติ๊ก อนุญาต', x: 166.6, y: 222.0, type: 'check' },
+    checkRejected: { label: 'ติ๊ก ไม่อนุญาต', x: 235.3, y: 222.0, type: 'check' },
+    approverName: { label: 'ชื่อผู้อนุมัติ', x: 400.7, y: 130.0 },
+    approverDept: { label: 'หน่วยงานผู้อนุมัติ', x: 404.6, y: 113.0 },
+    approverDay: { label: 'วันที่อนุมัติ (วัน)', x: 331.8, y: 96.0 },
+    approverMonth: { label: 'วันที่อนุมัติ (เดือน)', x: 395.7, y: 96.0 },
+    approverYear: { label: 'วันที่อนุมัติ (พ.ศ.)', x: 458.4, y: 96.0 },
+  },
+};
+
+/**
+ * รวมค่าพิกัดเริ่มต้นกับค่าที่ผู้ใช้ปรับไว้ใน localStorage (หรือ customOverrides ที่ส่งเข้ามา)
+ */
+export function getPdfLayouts(customOverrides = null) {
+  let saved = {};
+  if (customOverrides && typeof customOverrides === 'object') {
+    saved = customOverrides;
+  } else {
+    try {
+      saved = JSON.parse(localStorage.getItem(PDF_LAYOUT_STORAGE_KEY) || '{}') || {};
+    } catch (e) {
+      saved = {};
+    }
+  }
+
+  const result = {};
+  Object.keys(PDF_LAYOUT_DEFAULTS).forEach((form) => {
+    result[form] = {};
+    Object.entries(PDF_LAYOUT_DEFAULTS[form]).forEach(([key, def]) => {
+      const override = saved?.[form]?.[key] || {};
+      const x = Number(override.x);
+      const y = Number(override.y);
+      result[form][key] = {
+        ...def,
+        x: Number.isFinite(x) ? x : def.x,
+        y: Number.isFinite(y) ? y : def.y,
+      };
+    });
+  });
+  return result;
+}
+
+export function savePdfLayoutsToLocal(layouts) {
+  try {
+    if (!layouts) {
+      localStorage.removeItem(PDF_LAYOUT_STORAGE_KEY);
+      return;
+    }
+    localStorage.setItem(PDF_LAYOUT_STORAGE_KEY, JSON.stringify(layouts));
+  } catch (e) {
+    // ignore storage errors
+  }
+}
+
+/**
  * Robust Thai Date Parser Helper
  */
 function parseDateParts(dateVal, fallbackDate = new Date()) {
@@ -628,7 +785,7 @@ async function loadCancelLeaveAssets() {
 /**
  * Fill the official "ใบลาพักผ่อน.pdf" template directly using pdf-lib & Sarabun Thai font
  */
-export async function generateVacationPdfBytes(req) {
+export async function generateVacationPdfBytes(req, options = {}) {
   const { templateBytes, fontRegBytes, fontBoldBytes } = await loadVacationAssets();
 
   const templateDoc = await PDFDocument.load(templateBytes);
@@ -684,55 +841,56 @@ export async function generateVacationPdfBytes(req) {
   const endParts = parseDateParts(req.endDate, req.startDate ? new Date(req.startDate) : now);
 
   const data = resolveVacationEmployeeData(req);
+  const L = getPdfLayouts(options.layoutOverrides).vacation;
 
   // 1. Top-right date (เขียนที่ สำนักงานสหกรณ์จังหวัดขอนแก่น วันที่ ... เดือน ... พ.ศ. ...)
-  drawFittedCentered(String(appliedParts.day), 374, 767.5, 11, 34);
-  drawFittedCentered(String(appliedParts.month), 444, 767.5, 11, 82);
-  drawFittedCentered(String(appliedParts.year), 524, 767.5, 11, 48);
+  drawFittedCentered(String(appliedParts.day), L.dateDay.x, L.dateDay.y, 11, 34);
+  drawFittedCentered(String(appliedParts.month), L.dateMonth.x, L.dateMonth.y, 11, 82);
+  drawFittedCentered(String(appliedParts.year), L.dateYear.x, L.dateYear.y, 11, 48);
 
   // 2. Main Body Paragraph Line 1 (ข้าพเจ้า ... ตำแหน่ง ...)
-  drawFittedCentered(data.employeeName, 258, 687.5, 11, 195, true);
-  drawFittedCentered(data.title, 466, 687.5, 11, 148);
+  drawFittedCentered(data.employeeName, L.name.x, L.name.y, 11, 176, true);
+  drawFittedCentered(data.title, L.title.x, L.title.y, 11, 170);
 
   // 3. Line 2 (สังกัด กลุ่ม/ฝ่าย ...)
-  drawFittedCentered(data.department, 243, 666.5, 10.5, 190);
+  drawFittedCentered(data.department, L.department.x, L.department.y, 10.5, 218);
 
   // 4. Line 3 (มีวันลาพักผ่อนสะสม ... ประจำปีนี้อีก ... รวมเป็น ...)
-  drawFittedCentered(String(data.accumulatedDays), 108, 645.5, 11, 36, true);
-  drawFittedCentered(String(data.annualQuota), 313, 645.5, 11, 42, true);
-  drawFittedCentered(String(data.totalQuota), 432, 645.5, 11, 42, true);
+  drawFittedCentered(String(data.accumulatedDays), L.accumulatedDays.x, L.accumulatedDays.y, 11, 36, true);
+  drawFittedCentered(String(data.annualQuota), L.annualQuota.x, L.annualQuota.y, 11, 42, true);
+  drawFittedCentered(String(data.totalQuota), L.totalQuota.x, L.totalQuota.y, 11, 42, true);
 
   // 5. Line 4 (ตั้งแต่วันที่ ... เดือน ... พ.ศ. ... ถึงวันที่ ... เดือน ... พ.ศ. ...)
-  drawFittedCentered(String(startParts.day), 128, 624.5, 11, 30, true);
-  drawFittedCentered(String(startParts.month), 205, 624.5, 11, 82, true);
-  drawFittedCentered(String(startParts.year), 283, 624.5, 10.5, 42, true);
+  drawFittedCentered(String(startParts.day), L.startDay.x, L.startDay.y, 11, 30, true);
+  drawFittedCentered(String(startParts.month), L.startMonth.x, L.startMonth.y, 11, 82, true);
+  drawFittedCentered(String(startParts.year), L.startYear.x, L.startYear.y, 10.5, 42, true);
 
-  drawFittedCentered(String(endParts.day), 352, 624.5, 11, 30, true);
-  drawFittedCentered(String(endParts.month), 440, 624.5, 11, 86, true);
-  drawFittedCentered(String(endParts.year), 532, 624.5, 10.5, 42, true);
+  drawFittedCentered(String(endParts.day), L.endDay.x, L.endDay.y, 11, 30, true);
+  drawFittedCentered(String(endParts.month), L.endMonth.x, L.endMonth.y, 11, 86, true);
+  drawFittedCentered(String(endParts.year), L.endYear.x, L.endYear.y, 10.5, 42, true);
 
   // 6. Line 5 & 6 (มีกำหนด ... วัน ในระหว่างการลาในครั้งนี้จะติดต่อกับข้าพเจ้าได้ที่ ...)
-  drawFittedCentered(String(data.thisLeaveDays), 124, 603.5, 11, 38, true);
+  drawFittedCentered(String(data.thisLeaveDays), L.thisDays.x, L.thisDays.y, 11, 38, true);
   const [contactL1, contactL2] = wrapTextForLines(font, data.contactLine, 10.5, [168, 468]);
-  if (contactL1) drawFittedLeft(contactL1, 376, 603.5, 10.5, 168);
-  if (contactL2) drawFittedLeft(contactL2, 74, 583.5, 10.5, 468);
+  if (contactL1) drawFittedLeft(contactL1, L.contactL1.x, L.contactL1.y, 10.5, 168);
+  if (contactL2) drawFittedLeft(contactL2, L.contactL2.x, L.contactL2.y, 10.5, 468);
 
   // 7. Applicant Signoff (ขอแสดงความนับถือ) - leave (ลงชื่อ) dotted line blank for hand-signing; only print full name inside ( ... )
-  drawFittedCentered(data.employeeName, 389, 479.5, 10.5, 130);
-  drawFittedCentered(data.title, 395, 458.5, 10.5, 128);
+  drawFittedCentered(data.employeeName, L.signName.x, L.signName.y, 10.5, 130);
+  drawFittedCentered(data.title, L.signTitle.x, L.signTitle.y, 10.5, 128);
 
   // 8. Leave Statistics Table (สถิติการลาในปีงบประมาณนี้)
-  drawFittedCentered(String(data.previouslyUsed), 94, 353, 12, 50, true);
-  drawFittedCentered(String(data.thisLeaveDays), 152, 353, 12, 50, true);
-  drawFittedCentered(String(data.totalUsedWithThis), 211, 353, 12, 50, true);
+  drawFittedCentered(String(data.previouslyUsed), L.statPrev.x, L.statPrev.y, 12, 50, true);
+  drawFittedCentered(String(data.thisLeaveDays), L.statThis.x, L.statThis.y, 12, 50, true);
+  drawFittedCentered(String(data.totalUsedWithThis), L.statTotal.x, L.statTotal.y, 12, 50, true);
 
   // 9. Handover / Substitute (ในระหว่างที่ข้าพเจ้าลาพักผ่อนมอบหมายให้ ...) - leave upper (ลงชื่อ) dotted lines blank for hand-signing
   if (data.substitute) {
-    drawFittedCentered(data.substitute, 130, 135, 11, 124, true);
+    drawFittedCentered(data.substitute, L.substitute.x, L.substitute.y, 11, 124, true);
   }
-  drawFittedCentered(data.employeeName, 151, 85, 9.5, 126);
+  drawFittedCentered(data.employeeName, L.handoverName.x, L.handoverName.y, 9.5, 126);
   if (data.substitute) {
-    drawFittedCentered(data.substitute, 151, 24, 10, 126);
+    drawFittedCentered(data.substitute, L.handoverSubstitute.x, L.handoverSubstitute.y, 10, 126);
   }
 
   // 10. Supervisor Opinion & Official Command are intentionally left blank on exported PDF forms
@@ -748,7 +906,7 @@ export async function generateVacationPdfBytes(req) {
 /**
  * Fill the official "ใบลาป่วย กิจ คลอดบุตร.pdf" template directly using pdf-lib & Sarabun Thai font
  */
-export async function generateSickPersonalMaternityPdfBytes(req) {
+export async function generateSickPersonalMaternityPdfBytes(req, options = {}) {
   const { templateBytes, fontRegBytes, fontBoldBytes } = await loadSickPersonalMaternityAssets();
 
   const templateDoc = await PDFDocument.load(templateBytes);
@@ -823,40 +981,41 @@ export async function generateSickPersonalMaternityPdfBytes(req) {
 
   const data = resolveSickPersonalMaternityData(req);
   const thisDaysText = formatLeaveDays(data.thisLeaveDays);
+  const L = getPdfLayouts(options.layoutOverrides).sick;
 
   // 1. Top-right date (เขียนที่ สำนักงานสหกรณ์จังหวัดขอนแก่น วันที่ ... เดือน ... พ.ศ. ...)
-  drawFittedCentered(String(appliedParts.day), 363, 742.5, 10.5, 20);
-  drawFittedCentered(String(appliedParts.month), 442, 742.5, 10.5, 72);
-  drawFittedCentered(String(appliedParts.year), 523, 742.5, 10.5, 38);
+  drawFittedCentered(String(appliedParts.day), L.dateDay.x, L.dateDay.y, 10.5, 20);
+  drawFittedCentered(String(appliedParts.month), L.dateMonth.x, L.dateMonth.y, 10.5, 72);
+  drawFittedCentered(String(appliedParts.year), L.dateYear.x, L.dateYear.y, 10.5, 38);
 
   // 2. Subject checkmark (เรื่อง ขออนุญาตลา ○ ป่วย ○ กิจส่วนตัว ○ คลอดบุตร)
-  if (data.category === 'sick') drawCircleCheck(186.5, 714);
-  else if (data.category === 'personal') drawCircleCheck(246.5, 714);
-  else if (data.category === 'maternity') drawCircleCheck(319.5, 714);
+  if (data.category === 'sick') drawCircleCheck(L.checkSubjectSick.x, L.checkSubjectSick.y);
+  else if (data.category === 'personal') drawCircleCheck(L.checkSubjectPersonal.x, L.checkSubjectPersonal.y);
+  else if (data.category === 'maternity') drawCircleCheck(L.checkSubjectMaternity.x, L.checkSubjectMaternity.y);
 
   // 3. Applicant Identity (ข้าพเจ้า ... ตำแหน่ง ... / สังกัด ...)
-  drawFittedCentered(data.employeeName, 270, 672, 10.5, 165, true);
-  drawFittedCentered(data.title, 466, 672, 10.5, 136);
-  drawFittedLeft(data.department, 118, 653, 10.5, 412);
+  drawFittedCentered(data.employeeName, L.name.x, L.name.y, 10.5, 165, true);
+  drawFittedCentered(data.title, L.title.x, L.title.y, 10.5, 136);
+  drawFittedLeft(data.department, L.department.x, L.department.y, 10.5, 412);
 
   // 4. Body Leave Type Stacked Circles (ขอลา ○ ป่วย / ○ กิจส่วนตัว / ○ คลอดบุตร) & Reason (เนื่องจาก ...)
-  if (data.category === 'sick') drawCircleCheck(136.5, 634.5);
-  else if (data.category === 'personal') drawCircleCheck(136.5, 615.5);
-  else if (data.category === 'maternity') drawCircleCheck(136.5, 596.5);
+  if (data.category === 'sick') drawCircleCheck(L.checkBodySick.x, L.checkBodySick.y);
+  else if (data.category === 'personal') drawCircleCheck(L.checkBodyPersonal.x, L.checkBodyPersonal.y);
+  else if (data.category === 'maternity') drawCircleCheck(L.checkBodyMaternity.x, L.checkBodyMaternity.y);
 
-  drawFittedLeft(data.reasonText, 274, 615.5, 10.5, 258);
+  drawFittedLeft(data.reasonText, L.reason.x, L.reason.y, 10.5, 258);
 
   // 5. Leave Dates & Duration (ตั้งแต่วันที่ ... ถึงวันที่ ... มีกำหนด ... วัน ( ... วันทำการ))
-  drawFittedCentered(startShort, 180, 576, 10.5, 100, true);
-  drawFittedCentered(endShort, 319, 576, 10.5, 86, true);
-  drawFittedCentered(thisDaysText, 423, 576, 10.5, 32, true);
-  drawFittedCentered(thisDaysText, 472, 576, 10.5, 22, true);
+  drawFittedCentered(startShort, L.startDate.x, L.startDate.y, 10.5, 100, true);
+  drawFittedCentered(endShort, L.endDate.x, L.endDate.y, 10.5, 86, true);
+  drawFittedCentered(thisDaysText, L.thisDays.x, L.thisDays.y, 10.5, 32, true);
+  drawFittedCentered(thisDaysText, L.thisWorkDays.x, L.thisWorkDays.y, 10.5, 22, true);
 
   // 6. Last Leave of Same Category (ข้าพเจ้าได้ลา ○ ป่วย ○ กิจส่วนตัว ○ คลอดบุตร ครั้งสุดท้าย...)
   if (data.prevLeave) {
-    if (data.category === 'sick') drawCircleCheck(145, 559);
-    else if (data.category === 'personal') drawCircleCheck(206, 559);
-    else if (data.category === 'maternity') drawCircleCheck(278.5, 559);
+    if (data.category === 'sick') drawCircleCheck(L.checkPrevSick.x, L.checkPrevSick.y);
+    else if (data.category === 'personal') drawCircleCheck(L.checkPrevPersonal.x, L.checkPrevPersonal.y);
+    else if (data.category === 'maternity') drawCircleCheck(L.checkPrevMaternity.x, L.checkPrevMaternity.y);
 
     const prevStartParts = parseDateParts(data.prevLeave.startDate || data.prevLeave.appliedDate, now);
     const prevEndParts = parseDateParts(data.prevLeave.endDate || data.prevLeave.startDate, now);
@@ -864,35 +1023,42 @@ export async function generateSickPersonalMaternityPdfBytes(req) {
     const prevEndShort = `${prevEndParts.day} ${prevEndParts.shortMonth} ${prevEndParts.year}`;
     const prevDaysText = formatLeaveDays(data.prevLeave.days || 1);
 
-    drawFittedCentered(prevStartShort, 488, 557, 9.5, 92);
-    drawFittedCentered(prevEndShort, 173, 539, 10, 114);
-    drawFittedCentered(prevDaysText, 299.5, 539, 10, 46);
-    drawFittedCentered(prevDaysText, 364, 539, 10, 26);
+    drawFittedCentered(prevStartShort, L.prevStart.x, L.prevStart.y, 9.5, 92);
+    drawFittedCentered(prevEndShort, L.prevEnd.x, L.prevEnd.y, 10, 114);
+    drawFittedCentered(prevDaysText, L.prevDays.x, L.prevDays.y, 10, 46);
+    drawFittedCentered(prevDaysText, L.prevWorkDays.x, L.prevWorkDays.y, 10, 26);
   }
 
   // 7. Contact Info & Phone Number
   const [contactL1, contactL2] = wrapTextForLines(font, data.contactLine, 10, [296, 444]);
-  if (contactL1) drawFittedLeft(contactL1, 234, 521, 10, 296);
-  if (contactL2) drawFittedLeft(contactL2, 84, 502, 10, 444);
-  drawFittedLeft(data.phoneText, 166, 483, 10.5, 365);
+  if (contactL1) drawFittedLeft(contactL1, L.contactL1.x, L.contactL1.y, 10, 296);
+  if (contactL2) drawFittedLeft(contactL2, L.contactL2.x, L.contactL2.y, 10, 444);
+  drawFittedLeft(data.phoneText, L.phone.x, L.phone.y, 10.5, 365);
 
   // 8. Applicant Signoff (ขอแสดงความนับถือ) - leave (ลงชื่อ) dotted line blank for hand-signing; only print full name inside ( ... )
-  drawFittedCentered(data.employeeName, 413, 382, 10, 150);
-  drawFittedCentered(String(appliedParts.day), 337, 362.5, 10, 22);
-  drawFittedCentered(String(appliedParts.month), 405.5, 362.5, 10, 60);
-  drawFittedCentered(String(appliedParts.year), 476, 362.5, 10, 32);
+  drawFittedCentered(data.employeeName, L.signName.x, L.signName.y, 10, 150);
+  drawFittedCentered(String(appliedParts.day), L.signDay.x, L.signDay.y, 10, 22);
+  drawFittedCentered(String(appliedParts.month), L.signMonth.x, L.signMonth.y, 10, 60);
+  drawFittedCentered(String(appliedParts.year), L.signYear.x, L.signYear.y, 10, 32);
 
   // 9. Leave Statistics Table (สถิติการลา ปีงบประมาณ ...)
   const fInfo = getFiscalYearInfo(req.startDate || req.appliedDate || appliedParts);
   const fiscalYearText = String(req.fiscalYear || fInfo.fiscalYearBE);
-  drawFittedCentered(fiscalYearText, 235, 251, 10, 90, true);
+  drawFittedCentered(fiscalYearText, L.fiscalYear.x, L.fiscalYear.y, 10, 90, true);
 
   const statRows = [
-    { key: 'sick', y: 210 },
-    { key: 'personal', y: 195 },
-    { key: 'maternity', y: 180 },
+    { key: 'sick', y: L.statRowSick.y },
+    { key: 'personal', y: L.statRowPersonal.y },
+    { key: 'maternity', y: L.statRowMaternity.y },
   ];
-  const statCols = [148, 172.5, 197, 221, 245, 269];
+  const statCols = [
+    L.statCol0.x,
+    L.statCol1.x,
+    L.statCol2.x,
+    L.statCol3.x,
+    L.statCol4.x,
+    L.statCol5.x,
+  ];
 
   statRows.forEach(({ key, y }) => {
     const row = data.stats[key];
@@ -1300,7 +1466,7 @@ function getSlipFilenamePrefix(category) {
 /**
  * Fill the official "ใบยกเลิกวันลา.pdf" template directly using pdf-lib & Sarabun Thai font
  */
-export async function generateCancelLeavePdfBytes(req) {
+export async function generateCancelLeavePdfBytes(req, options = {}) {
   const { templateBytes, fontRegBytes, fontBoldBytes } = await loadCancelLeaveAssets();
 
   const templateDoc = await PDFDocument.load(templateBytes);
@@ -1386,50 +1552,51 @@ export async function generateCancelLeavePdfBytes(req) {
   const origDays = Number(req.days) || cancelDays;
 
   const data = resolveEmployeeBaseProfile(req);
+  const L = getPdfLayouts(options.layoutOverrides).cancel;
 
   // 1. Top-right date (เขียนที่ สำนักงานสหกรณ์จังหวัดขอนแก่น วันที่ ... เดือน ... พ.ศ. ...)
-  drawFittedCentered(String(appliedParts.day), 382, 737.86, 11, 30);
-  drawFittedCentered(String(appliedParts.month), 460, 737.86, 11, 65);
-  drawFittedCentered(String(appliedParts.year), 538, 737.86, 11, 40);
+  drawFittedCentered(String(appliedParts.day), L.dateDay.x, L.dateDay.y, 10.5, 21);
+  drawFittedCentered(String(appliedParts.month), L.dateMonth.x, L.dateMonth.y, 10.5, 45);
+  drawFittedCentered(String(appliedParts.year), L.dateYear.x, L.dateYear.y, 10, 24);
 
   // 2. Main Body Paragraph Line 1 (ข้าพเจ้า ... )
-  drawFittedCentered(data.employeeName, 362, 647.98, 11, 280, true);
+  drawFittedCentered(data.employeeName, L.name.x, L.name.y, 11, 280, true);
 
   // 3. Line 2 (ตำแหน่ง ... สังกัด ...)
-  drawFittedCentered(data.title, 182, 628.42, 10.5, 115);
-  drawFittedCentered(data.department, 398, 628.42, 10.5, 235);
+  drawFittedCentered(data.title, L.title.x, L.title.y, 10.5, 146);
+  drawFittedCentered(data.department, L.department.x, L.department.y, 10.5, 234);
 
   // 4. Line 3 (ได้รับอนุญาตให้ลา ... ตั้งแต่วันที่ ...)
   const cleanLeaveType = (req.type || 'พักผ่อน').replace(/^ลา/, '').trim();
-  drawFittedCentered(cleanLeaveType, 235, 608.98, 11, 135);
+  drawFittedCentered(cleanLeaveType, L.leaveType.x, L.leaveType.y, 11, 144);
   const origStartStr = `${origStartParts.day} ${origStartParts.month} ${origStartParts.year}`;
-  drawFittedCentered(origStartStr, 445, 608.98, 10.5, 155);
+  drawFittedCentered(origStartStr, L.origStart.x, L.origStart.y, 10.5, 174);
 
   // 5. Line 4 (ถึงวันที่ ... รวม ... วัน นั้น)
   const origEndStr = `${origEndParts.day} ${origEndParts.month} ${origEndParts.year}`;
-  drawFittedCentered(origEndStr, 235, 589.42, 10.5, 215);
-  drawFittedCentered(formatLeaveDays(origDays), 408, 589.42, 11, 55, true);
+  drawFittedCentered(origEndStr, L.origEnd.x, L.origEnd.y, 10.5, 188);
+  drawFittedCentered(formatLeaveDays(origDays), L.origDays.x, L.origDays.y, 11, 36, true);
 
   // 6. Reason for cancellation (เนื่องจาก (ระบุเหตุผล) ...)
   const cleanReason = (req.cancelReason || req.reason || 'มีความจำเป็นเร่งด่วนในการปฏิบัติภารกิจราชการ')
     .replace(/[\r\n]+/g, ' ')
     .trim();
-  const [r1, r2, r3] = wrapTextForLines(font, cleanReason, 10.5, [275, 450, 450]);
-  if (r1) drawFittedLeft(r1, 260, 563.95, 10.5, 275);
-  if (r2) drawFittedLeft(r2, 85.1, 544.51, 10.5, 450);
-  if (r3) drawFittedLeft(r3, 85.1, 524.95, 10.5, 450);
+  const [r1, r2, r3] = wrapTextForLines(font, cleanReason, 10.5, [272, 446, 446]);
+  if (r1) drawFittedLeft(r1, L.reasonL1.x, L.reasonL1.y, 10.5, 272);
+  if (r2) drawFittedLeft(r2, L.reasonL2.x, L.reasonL2.y, 10.5, 446);
+  if (r3) drawFittedLeft(r3, L.reasonL3.x, L.reasonL3.y, 10.5, 446);
 
   // 7. Cancellation details (จึงขอยกเลิกวันลา ... ตั้งแต่วันที่ ... ถึงวันที่ ... จำนวน ... วัน)
-  drawFittedCentered(cleanLeaveType, 235, 505.51, 11, 135);
+  drawFittedCentered(cleanLeaveType, L.cancelType.x, L.cancelType.y, 11, 144);
   const cancelStartStr = `${cancelStartParts.day} ${cancelStartParts.month} ${cancelStartParts.year}`;
-  drawFittedCentered(cancelStartStr, 445, 505.51, 10.5, 160);
+  drawFittedCentered(cancelStartStr, L.cancelStart.x, L.cancelStart.y, 10.5, 176);
 
   const cancelEndStr = `${cancelEndParts.day} ${cancelEndParts.month} ${cancelEndParts.year}`;
-  drawFittedCentered(cancelEndStr, 235, 485.95, 10.5, 215);
-  drawFittedCentered(formatLeaveDays(cancelDays), 420, 485.95, 11, 60, true);
+  drawFittedCentered(cancelEndStr, L.cancelEnd.x, L.cancelEnd.y, 10.5, 186);
+  drawFittedCentered(formatLeaveDays(cancelDays), L.cancelDays.x, L.cancelDays.y, 11, 36, true);
 
   // 8. Applicant Signature (ลงชื่อ ... (ชื่อเต็ม))
-  drawFittedCentered(data.employeeName, 405, 421.03, 11, 140);
+  drawFittedCentered(data.employeeName, L.signName.x, L.signName.y, 11, 136);
 
   // 9. Supervisor Opinion & Command Checkbox (หากได้รับการพิจารณาแล้ว)
   const isCancelApproved =
@@ -1439,23 +1606,23 @@ export async function generateCancelLeavePdfBytes(req) {
   const isCancelRejected = req.cancelStatus === 'rejected';
 
   if (isCancelApproved) {
-    drawCheck(166.7, 222);
+    drawCheck(L.checkApproved.x, L.checkApproved.y);
     const approverName = req.cancelApprover || req.approver || 'นายทะเบียน สหกรณ์เจริญ';
-    drawFittedCentered(approverName, 405, 127.5, 10.5, 140);
-    drawFittedCentered('สหกรณ์จังหวัดขอนแก่น', 405, 110.5, 10.5, 140);
+    drawFittedCentered(approverName, L.approverName.x, L.approverName.y, 10.5, 126);
+    drawFittedCentered('สหกรณ์จังหวัดขอนแก่น', L.approverDept.x, L.approverDept.y, 10.5, 130);
     const decParts = parseDateParts(req.cancelDecidedAt || now, now);
-    drawFittedCentered(String(decParts.day), 346, 93.5, 10.5, 25);
-    drawFittedCentered(String(decParts.month), 422, 93.5, 10.5, 65);
-    drawFittedCentered(String(decParts.year), 502, 93.5, 10.5, 35);
+    drawFittedCentered(String(decParts.day), L.approverDay.x, L.approverDay.y, 10, 19);
+    drawFittedCentered(String(decParts.month), L.approverMonth.x, L.approverMonth.y, 10, 52);
+    drawFittedCentered(String(decParts.year), L.approverYear.x, L.approverYear.y, 9.5, 24);
   } else if (isCancelRejected) {
-    drawCheck(235.4, 222);
+    drawCheck(L.checkRejected.x, L.checkRejected.y);
     const approverName = req.cancelApprover || req.approver || 'นายทะเบียน สหกรณ์เจริญ';
-    drawFittedCentered(approverName, 405, 127.5, 10.5, 140);
-    drawFittedCentered('สหกรณ์จังหวัดขอนแก่น', 405, 110.5, 10.5, 140);
+    drawFittedCentered(approverName, L.approverName.x, L.approverName.y, 10.5, 126);
+    drawFittedCentered('สหกรณ์จังหวัดขอนแก่น', L.approverDept.x, L.approverDept.y, 10.5, 130);
     const decParts = parseDateParts(req.cancelDecidedAt || now, now);
-    drawFittedCentered(String(decParts.day), 346, 93.5, 10.5, 25);
-    drawFittedCentered(String(decParts.month), 422, 93.5, 10.5, 65);
-    drawFittedCentered(String(decParts.year), 502, 93.5, 10.5, 35);
+    drawFittedCentered(String(decParts.day), L.approverDay.x, L.approverDay.y, 10, 19);
+    drawFittedCentered(String(decParts.month), L.approverMonth.x, L.approverMonth.y, 10, 52);
+    drawFittedCentered(String(decParts.year), L.approverYear.x, L.approverYear.y, 9.5, 24);
   }
 
   await fixZeroWidthGlyphs(pdfDoc, font);
@@ -1770,4 +1937,74 @@ export async function downloadLeaveSummaryPdf(requests, title = 'รายงา
     console.error('Error downloading summary PDF:', e);
     return false;
   }
+}
+
+/**
+ * Generate a sample filled PDF with mock data for Admin live layout preview
+ */
+export async function generateSamplePdfBytes(formKey, layoutOverrides = null) {
+  const sampleBase = {
+    id: 'SAMPLE-001',
+    employeeName: 'นายสมชาย ใจดี',
+    title: 'นักวิชาการสหกรณ์ชำนาญการ',
+    department: 'กลุ่มส่งเสริมสหกรณ์ 1',
+    phone: '081-234-5678',
+    email: 'somchai@cpd.go.th',
+    appliedDate: '2026-04-01',
+    startDate: '2026-04-10',
+    endDate: '2026-04-12',
+    days: 3,
+    accumulatedVacation: 5,
+    previouslyUsed: 2,
+    substitute: 'นางสาวสมหญิง รักงาน',
+    contactAddress: '123 ถ.มิตรภาพ ต.ในเมือง อ.เมือง จ.ขอนแก่น 40000',
+  };
+
+  if (formKey === 'sick') {
+    return generateSickPersonalMaternityPdfBytes(
+      {
+        ...sampleBase,
+        type: 'ลาป่วย',
+        reason: 'มีไข้สูง ปวดศีรษะ แพทย์แนะนำให้พักผ่อน',
+        allRequests: [
+          {
+            id: 'PREV-001',
+            employeeName: sampleBase.employeeName,
+            type: 'ลาป่วย',
+            status: 'อนุมัติ',
+            startDate: '2026-02-02',
+            endDate: '2026-02-03',
+            days: 2,
+          },
+        ],
+      },
+      { layoutOverrides }
+    );
+  }
+
+  if (formKey === 'cancel') {
+    return generateCancelLeavePdfBytes(
+      {
+        ...sampleBase,
+        type: 'ลาพักผ่อน',
+        cancelRequestedAt: '2026-04-03',
+        cancelStartDate: '2026-04-11',
+        cancelEndDate: '2026-04-12',
+        cancelDays: 2,
+        cancelReason: 'มีภารกิจเร่งด่วนในการประชุมตรวจติดตามสหกรณ์ในพื้นที่จังหวัดขอนแก่น',
+        cancelStatus: 'approved',
+        cancelApprover: 'นายวิทยา ผู้อำนวยการ',
+      },
+      { layoutOverrides }
+    );
+  }
+
+  return generateVacationPdfBytes(
+    {
+      ...sampleBase,
+      type: 'ลาพักผ่อน',
+      reason: 'พักผ่อนประจำปี กลับภูมิลำเนา',
+    },
+    { layoutOverrides }
+  );
 }

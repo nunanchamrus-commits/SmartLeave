@@ -304,6 +304,20 @@ class ApiService {
       }),
     });
   }
+
+  // ==========================================
+  // 5. การตั้งค่าพิกัดแบบฟอร์ม PDF (PDF Layout Calibration)
+  // ==========================================
+  async getPdfLayouts() {
+    return this.request('/settings/pdf-layouts');
+  }
+
+  async savePdfLayouts(layouts) {
+    return this.request('/settings/pdf-layouts', {
+      method: 'POST',
+      body: JSON.stringify(layouts === null ? { reset: true, layouts: null } : { layouts }),
+    });
+  }
 }
 
 export const api = new ApiService();

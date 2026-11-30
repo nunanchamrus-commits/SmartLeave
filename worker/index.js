@@ -2405,6 +2405,65 @@ export async function onRequest(context) {
     }
 
     // -------------------------------------------------------------
+    // 1.5 การตั้งค่าพิกัดกรอกแบบฟอร์ม PDF (PDF Layout Settings)
+    // GET /api/settings/pdf-layouts, POST /api/settings/pdf-layouts
+    // -------------------------------------------------------------
+    if (path === '/settings/pdf-layouts' && method === 'GET') {
+      let layouts = null;
+      let updatedAt = null;
+      try {
+        const row = await env.DB.prepare(
+          "SELECT setting_value, updated_at FROM system_settings WHERE setting_key = 'pdf_layouts_v1'"
+        ).first().catch(() => null);
+        if (row && row.setting_value) {
+          layouts = JSON.parse(row.setting_value);
+          updatedAt = row.updated_at || null;
+        }
+      } catch (err) {
+        layouts = null;
+      }
+      return jsonResponse({
+        success: true,
+        layouts,
+        updatedAt,
+      });
+    }
+
+    if (path === '/settings/pdf-layouts' && method === 'POST') {
+      const body = await request.json().catch(() => ({}));
+      const { layouts, reset } = body;
+
+      if (reset || layouts === null) {
+        await env.DB.prepare("DELETE FROM system_settings WHERE setting_key = 'pdf_layouts_v1'")
+          .run()
+          .catch(() => { });
+        return jsonResponse({
+          success: true,
+          layouts: null,
+          message: 'รีเซ็ตพิกัดแบบฟอร์ม PDF กลับเป็นค่าเริ่มต้นเรียบร้อยแล้ว',
+        });
+      }
+
+      if (!layouts || typeof layouts !== 'object') {
+        return jsonResponse({ success: false, message: 'รูปแบบข้อมูลพิกัด PDF ไม่ถูกต้อง' }, 400);
+      }
+
+      const serialized = JSON.stringify(layouts);
+      await env.DB.prepare(
+        "INSERT INTO system_settings (setting_key, setting_value, updated_at) VALUES ('pdf_layouts_v1', ?, datetime('now', 'localtime')) ON CONFLICT(setting_key) DO UPDATE SET setting_value = excluded.setting_value, updated_at = excluded.updated_at"
+      )
+        .bind(serialized)
+        .run()
+        .catch(() => { });
+
+      return jsonResponse({
+        success: true,
+        layouts,
+        message: 'บันทึกตำแหน่งกรอกแบบฟอร์ม PDF ลงฐานข้อมูลเรียบร้อยแล้ว',
+      });
+    }
+
+    // -------------------------------------------------------------
     // ทดสอบส่งอีเมลระบบ (Test Email Dispatcher)
     // POST /api/settings/test-email
     // -------------------------------------------------------------

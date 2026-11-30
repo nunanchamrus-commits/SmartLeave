@@ -15,6 +15,7 @@ import {
   User,
   X,
   FileSpreadsheet,
+  FileSliders,
 } from 'lucide-react';
 import { useLeave } from '../context/LeaveContext';
 
@@ -64,6 +65,7 @@ export default function Sidebar({ mobileOpen, setMobileOpen }) {
     { id: 'employees', label: 'จัดการพนักงาน & โควตา', icon: Users },
     { id: 'calendar', label: 'ปฏิทินการลา', icon: Calendar },
     { id: 'reports', label: 'รายงานสถิติการลา', icon: BarChart3 },
+    { id: 'pdf-layout', label: 'ตั้งค่าฟอร์ม PDF', icon: FileSliders },
     { id: 'settings', label: 'ตั้งค่าระบบ', icon: Settings },
   ];
 
