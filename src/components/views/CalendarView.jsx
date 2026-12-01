@@ -8,9 +8,12 @@ import {
   RotateCcw,
   X,
   FileText,
+  CalendarPlus,
+  CalendarX2,
 } from 'lucide-react';
 import { useLeave } from '../../context/LeaveContext';
 import { getHolidaysMap } from '../../data/holidays';
+import { isLeaveCancellable } from '../../utils/thaiDate';
 import EmptyState from '../EmptyState';
 
 export default function CalendarView() {
@@ -19,6 +22,8 @@ export default function CalendarView() {
     doesLeaveBelongToUser,
     setSelectedLeaveDetail,
     setIsRequestModalOpen,
+    openCancelLeaveModal,
+    openLeaveRequestForDate,
     currentUser,
     isAdmin,
     customHolidays,
@@ -221,6 +226,23 @@ export default function CalendarView() {
     ? days.find((item) => item.isCurrent && item.dateStr === selectedDayStr) || null
     : null;
 
+  // ตรวจสอบว่าผู้ใช้ปัจจุบันมีการลา (ที่ได้รับอนุมัติแล้ว) ในวันที่เลือกหรือไม่
+  const isOwnLeave = (req) => {
+    if (!req || !currentUser) return false;
+    return doesLeaveBelongToUser
+      ? doesLeaveBelongToUser(req, currentUser)
+      : (
+        (currentUser?.id && req.employeeId === currentUser.id) ||
+        (currentUser?.employeeId && req.employeeId === currentUser.employeeId) ||
+        (currentUser?.email && req.employeeEmail && req.employeeEmail.toLowerCase() === currentUser.email.toLowerCase()) ||
+        (req.employeeName && currentUser?.name && req.employeeName.trim() === currentUser.name.trim())
+      );
+  };
+
+  const myLeaveOnSelectedDay = selectedDayItem
+    ? (selectedDayItem.events || []).find((ev) => isOwnLeave(ev)) || null
+    : null;
+
   const getStatusBadgeClass = (status) => {
     switch (status) {
       case 'อนุมัติ':
@@ -288,7 +310,7 @@ export default function CalendarView() {
           )}
 
           <button
-            onClick={() => setIsRequestModalOpen(true)}
+            onClick={() => openLeaveRequestForDate ? openLeaveRequestForDate(null) : setIsRequestModalOpen(true)}
             className="px-4 py-2 bg-[#2F855A] hover:bg-[#256F4A] text-white rounded-xl text-xs sm:text-sm font-semibold transition-all shadow-sm"
           >
             + ขอลา
@@ -602,18 +624,48 @@ export default function CalendarView() {
                   <span>🚫</span>
                   <span>เป็นวันหยุดราชการ (ไม่สามารถขอลาได้)</span>
                 </div>
+              ) : myLeaveOnSelectedDay ? (
+                isLeaveCancellable(myLeaveOnSelectedDay, todayStr) ? (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setSelectedDayStr(null);
+                      if (openCancelLeaveModal) {
+                        openCancelLeaveModal(myLeaveOnSelectedDay.id);
+                      } else {
+                        setIsRequestModalOpen(true);
+                      }
+                    }}
+                    className="inline-flex items-center space-x-1.5 px-4 py-2 rounded-xl bg-rose-600 hover:bg-rose-700 text-white text-xs font-semibold transition-colors shadow-xs cursor-pointer"
+                  >
+                    <CalendarX2 className="w-3.5 h-3.5" />
+                    <span>ยกเลิกวันลา</span>
+                  </button>
+                ) : myLeaveOnSelectedDay.cancelStatus === 'pending' ? (
+                  <span className="inline-flex items-center px-3 py-1.5 rounded-xl bg-amber-50 text-amber-700 border border-amber-200 text-xs font-medium">
+                    รออนุมัติการยกเลิกวันลา
+                  </span>
+                ) : (
+                  <div />
+                )
               ) : selectedDayItem.isPast ? (
                 <div />
               ) : (
                 <button
                   type="button"
                   onClick={() => {
+                    const targetDate = selectedDayItem.dateStr;
                     setSelectedDayStr(null);
-                    setIsRequestModalOpen(true);
+                    if (openLeaveRequestForDate) {
+                      openLeaveRequestForDate(targetDate);
+                    } else {
+                      setIsRequestModalOpen(true);
+                    }
                   }}
-                  className="px-4 py-2 rounded-xl bg-[#2F855A] hover:bg-[#256F4A] text-white text-xs font-semibold transition-colors shadow-xs"
+                  className="inline-flex items-center space-x-1.5 px-4 py-2 rounded-xl bg-[#2F855A] hover:bg-[#256F4A] text-white text-xs font-semibold transition-colors shadow-xs cursor-pointer"
                 >
-                  + ขอลา / ยกเลิกวันลา
+                  <CalendarPlus className="w-3.5 h-3.5" />
+                  <span>ขอลา</span>
                 </button>
               )}
               <button

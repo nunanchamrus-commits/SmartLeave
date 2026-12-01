@@ -728,14 +728,22 @@ export function LeaveProvider({ children }) {
 
   const [isRequestModalOpen, setIsRequestModalOpen] = useState(false);
   const [preselectedCancelId, setPreselectedCancelId] = useState(null);
+  const [preselectedLeaveDate, setPreselectedLeaveDate] = useState(null);
   const [selectedLeaveDetail, setSelectedLeaveDetail] = useState(null);
   const [isAnnouncementModalOpen, setIsAnnouncementModalOpen] = useState(false);
   const [isNotificationsOpen, setIsNotificationsOpen] = useState(false);
 
   const openCancelLeaveModal = (leaveId) => {
+    setPreselectedLeaveDate(null);
     if (leaveId) {
       setPreselectedCancelId(String(leaveId));
     }
+    setIsRequestModalOpen(true);
+  };
+
+  const openLeaveRequestForDate = (isoDate = null) => {
+    setPreselectedCancelId(null);
+    setPreselectedLeaveDate(isoDate || null);
     setIsRequestModalOpen(true);
   };
 
@@ -3138,7 +3146,10 @@ export function LeaveProvider({ children }) {
         setIsRequestModalOpen,
         preselectedCancelId,
         setPreselectedCancelId,
+        preselectedLeaveDate,
+        setPreselectedLeaveDate,
         openCancelLeaveModal,
+        openLeaveRequestForDate,
         selectedLeaveDetail,
         setSelectedLeaveDetail,
         isAnnouncementModalOpen,

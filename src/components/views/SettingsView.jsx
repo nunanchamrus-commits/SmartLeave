@@ -568,14 +568,14 @@ export default function SettingsView() {
       {/* Page Header */}
       <div>
         <div className="flex items-center space-x-2">
-          <span className="px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-emerald-100 text-emerald-800">
+          <span className="px-2.5 py-0.5 rounded-full text-[11px] font-medium bg-emerald-100 text-emerald-800">
             โปรไฟล์ & ข้อมูลเจ้าหน้าที่
           </span>
         </div>
-        <h2 className="text-2xl font-bold text-slate-800 mt-1">
+        <h2 className="text-2xl font-medium text-slate-700 mt-1">
           ข้อมูลส่วนตัว
         </h2>
-        <p className="text-xs sm:text-sm text-slate-500 mt-1">
+        <p className="text-xs sm:text-sm text-slate-500 mt-1 font-normal">
           สำนักงานสหกรณ์จังหวัดขอนแก่น — ตรวจสอบและจัดการข้อมูลส่วนบุคคล
         </p>
       </div>
@@ -585,8 +585,8 @@ export default function SettingsView() {
         <div className="p-4 bg-emerald-50 border border-emerald-300 rounded-2xl flex items-center space-x-3 text-emerald-900 text-sm shadow-xs animate-in fade-in slide-in-from-top-2">
           <CheckCircle2 className="w-5 h-5 text-emerald-600 flex-shrink-0" />
           <div>
-            <p className="font-semibold">บันทึกข้อมูลส่วนบุคคลเรียบร้อยแล้ว!</p>
-            <p className="text-xs text-emerald-700">
+            <p className="font-medium">บันทึกข้อมูลส่วนบุคคลเรียบร้อยแล้ว!</p>
+            <p className="text-xs text-emerald-700 font-normal">
               ข้อมูลชื่อ เพศ ตำแหน่ง และแผนกของท่านได้รับการอัปเดตลงระบบเรียบร้อยแล้ว
             </p>
           </div>
@@ -608,20 +608,20 @@ export default function SettingsView() {
 
             <div>
               <div className="flex items-center space-x-2 flex-wrap gap-y-1">
-                <h3 className="font-bold text-lg text-slate-800">{displayUser.name || 'เจ้าหน้าที่สหกรณ์'}</h3>
-                <span className={`px-2.5 py-0.5 rounded-full text-[11px] font-semibold ${
+                <h3 className="font-medium text-lg text-slate-700">{displayUser.name || 'เจ้าหน้าที่สหกรณ์'}</h3>
+                <span className={`px-2.5 py-0.5 rounded-full text-[11px] font-normal ${
                   (displayUser.gender === 'ชาย') ? 'bg-blue-50 text-blue-700 border border-blue-200' : 'bg-rose-50 text-rose-700 border border-rose-200'
                 }`}>
                   {displayUser.gender === 'ชาย' ? 'ชาย' : 'หญิง'}
                 </span>
-                <span className="px-2.5 py-0.5 rounded-full text-[11px] font-semibold bg-emerald-50 text-emerald-800 border border-emerald-200">
+                <span className="px-2.5 py-0.5 rounded-full text-[11px] font-normal bg-emerald-50 text-emerald-800 border border-emerald-200">
                   {displayUser.employmentType || 'ข้าราชการ'}
                 </span>
-                <span className="px-2.5 py-0.5 rounded-full text-[10px] font-semibold bg-slate-100 text-slate-700">
+                <span className="px-2.5 py-0.5 rounded-full text-[10px] font-normal bg-slate-100 text-slate-600">
                   {currentUser?.role === 'approver' || currentUser?.role === 'admin' ? 'ผู้อนุมัติ' : 'เจ้าหน้าที่'}
                 </span>
               </div>
-              <p className="text-xs text-slate-500 mt-1">
+              <p className="text-xs text-slate-500 font-normal mt-1">
                 {displayUser.title || displayUser.position || 'เจ้าหน้าที่'} • {displayUser.department || 'สำนักงานสหกรณ์จังหวัดขอนแก่น'}
               </p>
             </div>
@@ -632,15 +632,15 @@ export default function SettingsView() {
         <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
           {/* 1. ชื่อ-สกุล */}
           <div className="p-4 bg-slate-50/80 rounded-2xl border border-slate-200/70 hover:bg-slate-50 transition-colors">
-            <div className="flex items-center space-x-2 text-slate-500 text-xs mb-1.5 font-medium">
+            <div className="flex items-center space-x-2 text-slate-400 text-xs mb-1.5 font-normal">
               <User className="w-4 h-4 text-emerald-600" />
               <span>ชื่อ - สกุล</span>
             </div>
-            <p className="text-sm sm:text-base font-bold text-slate-800">
+            <p className="text-sm sm:text-base font-normal text-slate-700">
               {displayUser.name || '-'}
             </p>
             {displayUser.englishName && (
-              <p className="text-xs text-slate-500 font-medium mt-0.5">
+              <p className="text-xs text-slate-500 font-normal mt-0.5">
                 (EN: {displayUser.englishName})
               </p>
             )}
@@ -648,12 +648,12 @@ export default function SettingsView() {
 
           {/* 2. เพศ */}
           <div className="p-4 bg-slate-50/80 rounded-2xl border border-slate-200/70 hover:bg-slate-50 transition-colors">
-            <div className="flex items-center space-x-2 text-slate-500 text-xs mb-1.5 font-medium">
+            <div className="flex items-center space-x-2 text-slate-400 text-xs mb-1.5 font-normal">
               <User className="w-4 h-4 text-emerald-600" />
               <span>เพศ</span>
             </div>
             <div>
-              <span className={`inline-flex items-center px-3 py-1 rounded-full text-xs font-bold ${
+              <span className={`inline-flex items-center px-3 py-1 rounded-full text-xs font-normal ${
                 displayUser.gender === 'ชาย'
                   ? 'bg-blue-100 text-blue-800'
                   : 'bg-rose-100 text-rose-800'
@@ -665,55 +665,55 @@ export default function SettingsView() {
 
           {/* 3. ประเภทการจ้างงาน */}
           <div className="p-4 bg-slate-50/80 rounded-2xl border border-slate-200/70 hover:bg-slate-50 transition-colors">
-            <div className="flex items-center space-x-2 text-slate-500 text-xs mb-1.5 font-medium">
+            <div className="flex items-center space-x-2 text-slate-400 text-xs mb-1.5 font-normal">
               <Briefcase className="w-4 h-4 text-emerald-600" />
               <span>ประเภทการจ้างงาน</span>
             </div>
-            <p className="text-sm sm:text-base font-bold text-slate-800">
+            <p className="text-sm sm:text-base font-normal text-slate-700">
               {displayUser.employmentType || 'ข้าราชการ'}
             </p>
           </div>
 
           {/* 4. ตำแหน่งงาน */}
           <div className="p-4 bg-slate-50/80 rounded-2xl border border-slate-200/70 hover:bg-slate-50 transition-colors">
-            <div className="flex items-center space-x-2 text-slate-500 text-xs mb-1.5 font-medium">
+            <div className="flex items-center space-x-2 text-slate-400 text-xs mb-1.5 font-normal">
               <Shield className="w-4 h-4 text-emerald-600" />
               <span>ตำแหน่งงาน</span>
             </div>
-            <p className="text-sm sm:text-base font-bold text-slate-800">
+            <p className="text-sm sm:text-base font-normal text-slate-700">
               {displayUser.title || displayUser.position || '-'}
             </p>
           </div>
 
           {/* 5. ฝ่าย / กลุ่มงาน */}
           <div className="p-4 bg-slate-50/80 rounded-2xl border border-slate-200/70 hover:bg-slate-50 transition-colors md:col-span-2">
-            <div className="flex items-center space-x-2 text-slate-500 text-xs mb-1.5 font-medium">
+            <div className="flex items-center space-x-2 text-slate-400 text-xs mb-1.5 font-normal">
               <Building className="w-4 h-4 text-emerald-600" />
               <span>ฝ่าย / กลุ่มงาน</span>
             </div>
-            <p className="text-sm sm:text-base font-bold text-slate-800">
+            <p className="text-sm sm:text-base font-normal text-slate-700">
               {displayUser.department || '-'}
             </p>
           </div>
 
           {/* 6. อีเมลติดต่อ */}
           <div className="p-4 bg-slate-50/80 rounded-2xl border border-slate-200/70 hover:bg-slate-50 transition-colors">
-            <div className="flex items-center space-x-2 text-slate-500 text-xs mb-1.5 font-medium">
+            <div className="flex items-center space-x-2 text-slate-400 text-xs mb-1.5 font-normal">
               <Mail className="w-4 h-4 text-emerald-600" />
               <span>อีเมลติดต่อ</span>
             </div>
-            <p className="text-sm sm:text-base font-bold text-slate-800 break-all">
+            <p className="text-sm sm:text-base font-normal text-slate-700 break-all">
               {displayUser.email || '-'}
             </p>
           </div>
 
           {/* 7. เบอร์โทรศัพท์ติดต่อ */}
           <div className="p-4 bg-slate-50/80 rounded-2xl border border-slate-200/70 hover:bg-slate-50 transition-colors">
-            <div className="flex items-center space-x-2 text-slate-500 text-xs mb-1.5 font-medium">
+            <div className="flex items-center space-x-2 text-slate-400 text-xs mb-1.5 font-normal">
               <Phone className="w-4 h-4 text-emerald-600" />
               <span>เบอร์โทรศัพท์ติดต่อ</span>
             </div>
-            <p className="text-sm sm:text-base font-bold text-slate-800">
+            <p className="text-sm sm:text-base font-normal text-slate-700">
               {displayUser.phone || '-'}
             </p>
           </div>
@@ -725,7 +725,7 @@ export default function SettingsView() {
             type="button"
             onClick={() => fetchFreshProfileFromDb(true)}
             disabled={isRefreshing}
-            className="flex items-center justify-center space-x-2 text-xs text-slate-500 hover:text-slate-800 py-2 transition-colors cursor-pointer"
+            className="flex items-center justify-center space-x-2 text-xs font-normal text-slate-500 hover:text-slate-700 py-2 transition-colors cursor-pointer"
           >
             <RotateCcw className={`w-4 h-4 ${isRefreshing ? 'animate-spin text-emerald-600' : ''}`} />
             <span>{isRefreshing ? 'กำลังดึงข้อมูลล่าสุด...' : 'รีเฟรชข้อมูลจากระบบ'}</span>
@@ -734,7 +734,7 @@ export default function SettingsView() {
           <button
             type="button"
             onClick={openEditModal}
-            className="flex items-center justify-center space-x-2 px-6 py-2.5 text-white font-semibold rounded-xl text-xs sm:text-sm bg-[#2F855A] hover:bg-[#256F4A] shadow-md transition-all active:scale-[0.98] cursor-pointer"
+            className="flex items-center justify-center space-x-2 px-6 py-2.5 text-white font-medium rounded-xl text-xs sm:text-sm bg-[#2F855A] hover:bg-[#256F4A] shadow-md transition-all active:scale-[0.98] cursor-pointer"
           >
             <Edit3 className="w-4 h-4" />
             <span>แก้ไขข้อมูล</span>
@@ -1226,14 +1226,14 @@ export default function SettingsView() {
       <div className="bg-white rounded-3xl p-6 sm:p-8 shadow-sm border border-slate-100">
         <div className="flex items-center justify-between pb-5 border-b border-slate-100 mb-6">
           <div className="flex items-center space-x-3">
-            <div className="w-10 h-10 rounded-2xl bg-amber-50 text-amber-700 flex items-center justify-center font-bold">
+            <div className="w-10 h-10 rounded-2xl bg-amber-50 text-amber-700 flex items-center justify-center">
               <KeyRound className="w-5 h-5" />
             </div>
             <div>
-              <h3 className="text-base sm:text-lg font-bold text-slate-800">
+              <h3 className="text-base sm:text-lg font-medium text-slate-700">
                 เปลี่ยนรหัสผ่าน (Change Password)
               </h3>
-              <p className="text-xs text-slate-400">
+              <p className="text-xs text-slate-400 font-normal">
                 อัปเดตรหัสผ่านสำหรับเข้าสู่ระบบของท่าน (ความยาวอย่างน้อย 8 ตัวอักษร)
               </p>
             </div>
@@ -1243,7 +1243,7 @@ export default function SettingsView() {
         <form onSubmit={handlePasswordSubmit} className="space-y-4 text-xs sm:text-sm">
           {/* Current Password */}
           <div>
-            <label className="block font-semibold text-slate-700 mb-1">
+            <label className="block font-normal text-slate-600 mb-1">
               รหัสผ่านปัจจุบัน <span className="text-red-500">*</span>
             </label>
             <div className="relative">
@@ -1252,7 +1252,7 @@ export default function SettingsView() {
                 type={showCurrentPassword ? 'text' : 'password'}
                 value={passwordData.currentPassword}
                 onChange={(e) => setPasswordData({ ...passwordData, currentPassword: e.target.value })}
-                className="w-full pl-10 pr-10 py-2.5 bg-slate-50 border border-slate-200 rounded-xl outline-none focus:bg-white focus:ring-2 focus:ring-emerald-500/20 focus:border-emerald-600 text-slate-800 transition-all"
+                className="w-full pl-10 pr-10 py-2.5 bg-slate-50 border border-slate-200 rounded-xl outline-none focus:bg-white focus:ring-2 focus:ring-emerald-500/20 focus:border-emerald-600 text-slate-700 font-normal transition-all"
                 placeholder="ระบุรหัสผ่านเดิมที่ใช้งานอยู่"
               />
               <button
@@ -1268,7 +1268,7 @@ export default function SettingsView() {
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
             {/* New Password */}
             <div>
-              <label className="block font-semibold text-slate-700 mb-1">
+              <label className="block font-normal text-slate-600 mb-1">
                 รหัสผ่านใหม่ <span className="text-red-500">*</span>
               </label>
               <div className="relative">
@@ -1277,7 +1277,7 @@ export default function SettingsView() {
                   type={showNewPassword ? 'text' : 'password'}
                   value={passwordData.newPassword}
                   onChange={(e) => setPasswordData({ ...passwordData, newPassword: e.target.value })}
-                  className="w-full pl-10 pr-10 py-2.5 bg-slate-50 border border-slate-200 rounded-xl outline-none focus:bg-white focus:ring-2 focus:ring-emerald-500/20 focus:border-emerald-600 text-slate-800 transition-all"
+                  className="w-full pl-10 pr-10 py-2.5 bg-slate-50 border border-slate-200 rounded-xl outline-none focus:bg-white focus:ring-2 focus:ring-emerald-500/20 focus:border-emerald-600 text-slate-700 font-normal transition-all"
                   placeholder="รหัสผ่านใหม่อย่างน้อย 8 ตัวอักษร"
                 />
                 <button
@@ -1292,7 +1292,7 @@ export default function SettingsView() {
 
             {/* Confirm New Password */}
             <div>
-              <label className="block font-semibold text-slate-700 mb-1">
+              <label className="block font-normal text-slate-600 mb-1">
                 ยืนยันรหัสผ่านใหม่ <span className="text-red-500">*</span>
               </label>
               <div className="relative">
@@ -1301,7 +1301,7 @@ export default function SettingsView() {
                   type={showConfirmPassword ? 'text' : 'password'}
                   value={passwordData.confirmPassword}
                   onChange={(e) => setPasswordData({ ...passwordData, confirmPassword: e.target.value })}
-                  className="w-full pl-10 pr-10 py-2.5 bg-slate-50 border border-slate-200 rounded-xl outline-none focus:bg-white focus:ring-2 focus:ring-emerald-500/20 focus:border-emerald-600 text-slate-800 transition-all"
+                  className="w-full pl-10 pr-10 py-2.5 bg-slate-50 border border-slate-200 rounded-xl outline-none focus:bg-white focus:ring-2 focus:ring-emerald-500/20 focus:border-emerald-600 text-slate-700 font-normal transition-all"
                   placeholder="กรอกรหัสผ่านใหม่อีกครั้ง"
                 />
                 <button
@@ -1320,7 +1320,7 @@ export default function SettingsView() {
             <button
               type="submit"
               disabled={isUpdatingPassword}
-              className={`flex items-center justify-center space-x-2 px-6 py-2.5 text-white font-semibold rounded-xl text-xs sm:text-sm shadow-md transition-all active:scale-[0.98] disabled:opacity-60 ${passwordSuccess
+              className={`flex items-center justify-center space-x-2 px-6 py-2.5 text-white font-medium rounded-xl text-xs sm:text-sm shadow-md transition-all active:scale-[0.98] disabled:opacity-60 ${passwordSuccess
                 ? 'bg-emerald-600 ring-2 ring-emerald-400'
                 : 'bg-[#2F855A] hover:bg-[#256F4A]'
                 }`}

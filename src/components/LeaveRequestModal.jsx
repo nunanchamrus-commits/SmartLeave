@@ -45,6 +45,8 @@ export default function LeaveRequestModal() {
     currentUser,
     preselectedCancelId,
     setPreselectedCancelId,
+    preselectedLeaveDate,
+    setPreselectedLeaveDate,
     customHolidays,
   } = useLeave();
 
@@ -187,32 +189,46 @@ export default function LeaveRequestModal() {
     (r) => r.cancelStatus === 'pending'
   );
 
-  // Reset modal errors/selection when opened
+  // Reset modal errors/selection when opened or closed
   useEffect(() => {
-    if (isRequestModalOpen) {
-      setErrorMsg('');
-      setCancelErrorMsg('');
-      setIsSuccess(false);
-      setIsCancelSuccess(false);
+    if (!isRequestModalOpen) {
+      const initDate = getInitialStartDate();
+      setStartDate(initDate);
+      setEndDate(initDate);
+      setModalTab('leave');
+      if (typeof setPreselectedCancelId === 'function' && preselectedCancelId) {
+        setPreselectedCancelId(null);
+      }
+      if (typeof setPreselectedLeaveDate === 'function' && preselectedLeaveDate) {
+        setPreselectedLeaveDate(null);
+      }
+      return;
+    }
 
-      if (preselectedCancelId) {
-        setModalTab('cancel');
-        setSelectedCancelId(String(preselectedCancelId));
+    setErrorMsg('');
+    setCancelErrorMsg('');
+    setIsSuccess(false);
+    setIsCancelSuccess(false);
+
+    if (preselectedCancelId) {
+      setModalTab('cancel');
+      setSelectedCancelId(String(preselectedCancelId));
+      setIsSelectingCancelItem(false);
+    } else {
+      setModalTab('leave');
+      if (preselectedLeaveDate) {
+        setStartDate(preselectedLeaveDate);
+        setEndDate(preselectedLeaveDate);
+      }
+      if (cancellableLeaves.length === 1) {
+        setSelectedCancelId(String(cancellableLeaves[0].id));
         setIsSelectingCancelItem(false);
-        if (typeof setPreselectedCancelId === 'function') {
-          setPreselectedCancelId(null);
-        }
       } else {
-        if (cancellableLeaves.length === 1) {
-          setSelectedCancelId(String(cancellableLeaves[0].id));
-          setIsSelectingCancelItem(false);
-        } else {
-          setSelectedCancelId('');
-          setIsSelectingCancelItem(true);
-        }
+        setSelectedCancelId('');
+        setIsSelectingCancelItem(true);
       }
     }
-  }, [isRequestModalOpen, preselectedCancelId]);
+  }, [isRequestModalOpen, preselectedCancelId, preselectedLeaveDate]);
 
   // Auto-select if only 1 cancellable leave exists when switching to cancel tab
   useEffect(() => {
