@@ -5,7 +5,6 @@ import {
   ChevronRight,
   Users,
   User,
-  Clock,
   RotateCcw,
   X,
   FileText,
@@ -71,13 +70,6 @@ export default function CalendarView() {
     () => getHolidaysMap(displayYear, customHolidays || []),
     [displayYear, customHolidays]
   );
-
-  const todayDescription = `${thaiDayNames[realToday.getDay()]}ที่ ${realDate} ${monthsThai[realMonth]} ${realYear + 543}`;
-  const formattedTime = currentTime.toLocaleTimeString('th-TH', {
-    hour: '2-digit',
-    minute: '2-digit',
-    second: '2-digit',
-  });
 
   // Calculate days for the month grid
   const firstDayIndex = new Date(displayYear, displayMonth, 1).getDay();
@@ -260,15 +252,6 @@ export default function CalendarView() {
         </div>
 
         <div className="flex items-center space-x-3">
-          {/* Live Clock Chip */}
-          <div className="hidden lg:flex items-center space-x-2 bg-white px-3.5 py-1.5 rounded-xl border border-slate-200/80 shadow-xs text-xs">
-            <Clock className="w-3.5 h-3.5 text-emerald-600" />
-            <span className="text-slate-600">{todayDescription}</span>
-            <span className="font-mono font-bold text-[#2F855A] pl-1 border-l border-slate-200">
-              {formattedTime} น.
-            </span>
-          </div>
-
           {/* Filter toggle: Admin ดูของทุกคน/ของตนเองได้ ส่วน User ถูกล็อกเป็นของตนเอง */}
           {isAdmin ? (
             <div className="bg-white p-1 rounded-xl border border-slate-200 flex space-x-1 shadow-xs">
@@ -620,10 +603,7 @@ export default function CalendarView() {
                   <span>เป็นวันหยุดราชการ (ไม่สามารถขอลาได้)</span>
                 </div>
               ) : selectedDayItem.isPast ? (
-                <div className="flex items-center gap-2 text-xs font-semibold text-slate-500 bg-slate-100 border border-slate-200 px-3.5 py-2 rounded-xl">
-                  <span>🚫</span>
-                  <span>ผ่านวันที่นี้มาแล้ว (ไม่สามารถกดขอลาได้)</span>
-                </div>
+                <div />
               ) : (
                 <button
                   type="button"

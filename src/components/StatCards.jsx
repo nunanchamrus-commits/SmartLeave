@@ -521,8 +521,8 @@ export default function StatCards() {
 
                 {/* Middle Info: Title & Big Highlight Value */}
                 <div className="mt-3.5 relative z-10">
-                  <div className="flex items-center gap-1.5">
-                    <span className="text-xs font-semibold text-slate-500 line-clamp-1" title={card.title}>
+                  <div className="flex items-start justify-between gap-1.5">
+                    <span className="text-xs font-semibold text-slate-500 leading-snug break-words" title={card.title}>
                       {card.title}
                     </span>
                     <span
