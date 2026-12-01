@@ -20,6 +20,8 @@ import {
   Shield,
   BadgeCheck,
   Maximize2,
+  PanelLeftOpen,
+  PanelLeftClose,
 } from 'lucide-react';
 import { useLeave } from '../context/LeaveContext';
 
@@ -89,7 +91,7 @@ export const getCleanDisplayName = (user) => {
   return name;
 };
 
-export default function Header({ onMenuClick }) {
+export default function Header({ onMenuClick, desktopSidebarOpen = true, onToggleDesktopSidebar }) {
   const {
     currentUser,
     notifications,
@@ -145,22 +147,51 @@ export default function Header({ onMenuClick }) {
   return (
     <>
     <header className="sticky top-0 z-30 flex items-center justify-between px-3 sm:px-6 py-2.5 sm:py-4 bg-[#F4F7F5]/90 backdrop-blur-md">
-      {/* Left: Mobile Menu */}
+      {/* Left: Mobile Menu & Desktop Sidebar Toggle */}
       <div className="flex items-center space-x-3">
         <button
+          type="button"
           onClick={onMenuClick}
-          className="lg:hidden p-2 text-slate-600 hover:text-emerald-700 hover:bg-emerald-50 rounded-xl transition-colors"
+          className="lg:hidden p-2 text-slate-600 hover:text-emerald-700 hover:bg-emerald-50 rounded-xl transition-colors cursor-pointer"
           title="เปิดเมนู"
         >
           <Menu className="w-6 h-6" />
         </button>
 
-        <div className="flex items-center space-x-2 lg:hidden flex-shrink-0">
+        {onToggleDesktopSidebar && (
+          <button
+            type="button"
+            onClick={onToggleDesktopSidebar}
+            className={`hidden lg:inline-flex items-center space-x-2 px-3 py-2 rounded-xl border transition-all text-xs font-semibold cursor-pointer shadow-2xs ${
+              desktopSidebarOpen
+                ? 'bg-white border-slate-200/80 text-slate-600 hover:text-emerald-700 hover:border-emerald-300 hover:bg-emerald-50/50'
+                : 'bg-[#2F855A] border-[#2F855A] text-white hover:bg-[#256F4A]'
+            }`}
+            title={desktopSidebarOpen ? 'ปิดแถบเมนูด้านซ้าย' : 'เปิดแถบเมนูด้านซ้าย'}
+            aria-label={desktopSidebarOpen ? 'ปิดแถบเมนูด้านซ้าย' : 'เปิดแถบเมนูด้านซ้าย'}
+          >
+            {desktopSidebarOpen ? (
+              <PanelLeftClose className="w-4 h-4" />
+            ) : (
+              <>
+                <PanelLeftOpen className="w-4 h-4" />
+                <span>เปิดเมนู</span>
+              </>
+            )}
+          </button>
+        )}
+
+        <div className={`flex items-center space-x-2 flex-shrink-0 ${desktopSidebarOpen ? 'lg:hidden' : 'lg:flex'}`}>
           <img
             src="/logo.png"
             alt="โลโก้สำนักงานสหกรณ์จังหวัดขอนแก่น"
             className="w-8 h-8 object-contain"
           />
+          {!desktopSidebarOpen && (
+            <span className="hidden lg:inline font-bold text-sm text-[#2E6F4E] font-prompt">
+              SmartLeave
+            </span>
+          )}
         </div>
       </div>
 

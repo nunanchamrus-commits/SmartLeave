@@ -25,6 +25,7 @@ import MobileBottomNav from './components/MobileBottomNav';
 
 function MainLayout() {
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
+  const [desktopSidebarOpen, setDesktopSidebarOpen] = useState(true);
   const { activeTab, isAdmin } = useLeave();
 
   const renderActiveView = () => {
@@ -61,12 +62,18 @@ function MainLayout() {
       <Sidebar
         mobileOpen={mobileMenuOpen}
         setMobileOpen={setMobileMenuOpen}
+        desktopOpen={desktopSidebarOpen}
+        setDesktopOpen={setDesktopSidebarOpen}
       />
 
       {/* Main Content Area */}
       <div className="flex-1 flex flex-col min-w-0 overflow-y-auto">
         {/* Top Navbar */}
-        <Header onMenuClick={() => setMobileMenuOpen(true)} />
+        <Header
+          onMenuClick={() => setMobileMenuOpen(true)}
+          desktopSidebarOpen={desktopSidebarOpen}
+          onToggleDesktopSidebar={() => setDesktopSidebarOpen((prev) => !prev)}
+        />
 
         {/* Content Body */}
         <main className="flex-1 px-3 sm:px-6 lg:px-8 pb-24 lg:pb-10">

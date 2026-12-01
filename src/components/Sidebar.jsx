@@ -16,10 +16,11 @@ import {
   X,
   FileSpreadsheet,
   FileSliders,
+  PanelLeftClose,
 } from 'lucide-react';
 import { useLeave } from '../context/LeaveContext';
 
-export default function Sidebar({ mobileOpen, setMobileOpen }) {
+export default function Sidebar({ mobileOpen, setMobileOpen, desktopOpen = true, setDesktopOpen }) {
   const {
     activeTab,
     setActiveTab,
@@ -91,10 +92,15 @@ export default function Sidebar({ mobileOpen, setMobileOpen }) {
       )}
 
       <aside
-        className={`fixed inset-y-0 left-0 z-50 flex w-64 flex-col bg-gradient-to-b from-[#2E6F4E] via-[#347B57] to-[#2B6849] text-white transition-transform duration-300 ease-in-out lg:relative lg:translate-x-0 overflow-hidden ${
-          mobileOpen ? 'translate-x-0 shadow-2xl' : '-translate-x-full'
+        className={`fixed inset-y-0 left-0 z-50 flex flex-col bg-gradient-to-b from-[#2E6F4E] via-[#347B57] to-[#2B6849] text-white transition-all duration-300 ease-in-out overflow-hidden flex-shrink-0 ${
+          mobileOpen ? 'w-64 translate-x-0 shadow-2xl' : 'w-64 -translate-x-full'
+        } ${
+          desktopOpen
+            ? 'lg:relative lg:w-64 lg:translate-x-0 lg:shadow-none'
+            : 'lg:relative lg:w-0 lg:-translate-x-full lg:opacity-0 lg:pointer-events-none'
         }`}
       >
+        <div className="w-64 flex flex-col h-full relative">
         {/* ==================== MODERN LUXURY LAYERED PATTERNS (เรียบหรู ไม่มีจุด) ==================== */}
         {/* Layer 1: Ultra-Fine Architectural Diagonal Silk Lines */}
         <div className="absolute inset-0 pointer-events-none select-none opacity-[0.055]">
@@ -145,10 +151,23 @@ export default function Sidebar({ mobileOpen, setMobileOpen }) {
             <button
               type="button"
               onClick={() => setMobileOpen(false)}
-              className="lg:hidden absolute top-4 right-4 p-2 rounded-xl bg-white/10 hover:bg-white/20 active:bg-white/30 text-white transition-colors"
+              className="lg:hidden absolute top-4 right-4 p-2 rounded-xl bg-white/10 hover:bg-white/20 active:bg-white/30 text-white transition-colors cursor-pointer"
               title="ปิดเมนู"
             >
               <X className="w-5 h-5" />
+            </button>
+          )}
+
+          {/* Desktop Close Button */}
+          {setDesktopOpen && (
+            <button
+              type="button"
+              onClick={() => setDesktopOpen(false)}
+              className="hidden lg:flex items-center justify-center absolute top-4 right-4 p-2 rounded-xl bg-white/10 hover:bg-white/20 active:bg-white/30 text-white transition-colors cursor-pointer"
+              title="ปิดแถบเมนูด้านซ้าย"
+              aria-label="ปิดแถบเมนูด้านซ้าย"
+            >
+              <PanelLeftClose className="w-4 h-4" />
             </button>
           )}
 
@@ -274,6 +293,7 @@ export default function Sidebar({ mobileOpen, setMobileOpen }) {
               </span>
             </div>
           </button>
+        </div>
         </div>
       </aside>
     </>
