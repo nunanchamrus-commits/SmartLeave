@@ -58,6 +58,7 @@ export default function CalendarView() {
   const realYear = realToday.getFullYear();
   const realMonth = realToday.getMonth();
   const realDate = realToday.getDate();
+  const todayStr = `${realYear}-${String(realMonth + 1).padStart(2, '0')}-${String(realDate).padStart(2, '0')}`;
 
   // Target display month & year based on monthOffset
   const displayDate = new Date(realYear, realMonth + monthOffset, 1);
@@ -160,13 +161,19 @@ export default function CalendarView() {
     const dayStr = `${displayYear}-${String(displayMonth + 1).padStart(2, '0')}-${String(day).padStart(2, '0')}`;
     return (leaveRequests || []).filter((req) => {
       if (!req.startDate || !req.endDate) return false;
-      const inRange = dayStr >= req.startDate && dayStr <= req.endDate;
+      const startStr = String(req.startDate).slice(0, 10);
+      const endStr = String(req.endDate).slice(0, 10);
+      const inRange = dayStr >= startStr && dayStr <= endStr;
       if (!inRange) return false;
 
-      // ในส่วนของ user (หรือเมื่อเลือกเฉพาะของฉัน): ถ้าไม่อนุมัติกับยกเลิกลา ไม่ต้องขึ้นโชว์ในปฏิทิน
-      if (!isAdmin || filterMode === 'my') {
-        if (isLeaveInactiveOnDate(req, dayStr)) return false;
+      // แสดงเฉพาะรายการที่แอดมินอนุมัติแล้วเท่านั้น (ถ้ายังไม่อนุมัติ / ไม่อนุมัติ / ยกเลิก ไม่ต้องขึ้นโชว์ในปฏิทิน)
+      const statusStr = String(req.status || '').trim().toLowerCase();
+      const isApproved = statusStr === 'อนุมัติ' || statusStr === 'approved';
+      if (!isApproved) return false;
+      if (isLeaveInactiveOnDate(req, dayStr)) return false;
 
+      // ในส่วนของ user (หรือเมื่อเลือกเฉพาะของฉัน) แสดงเฉพาะของตัวเอง
+      if (!isAdmin || filterMode === 'my') {
         return doesLeaveBelongToUser
           ? doesLeaveBelongToUser(req, currentUser)
           : (
@@ -184,7 +191,7 @@ export default function CalendarView() {
 
   // Previous month trailing days
   for (let i = firstDayIndex - 1; i >= 0; i--) {
-    days.push({ day: daysInPrevMonth - i, isCurrent: false, isToday: false, events: [] });
+    days.push({ day: daysInPrevMonth - i, isCurrent: false, isToday: false, isPast: false, events: [] });
   }
 
   // Current month days
@@ -195,6 +202,7 @@ export default function CalendarView() {
       displayYear === realYear;
 
     const dayStr = `${displayYear}-${String(displayMonth + 1).padStart(2, '0')}-${String(d).padStart(2, '0')}`;
+    const isPast = dayStr < todayStr;
     const dayEvents = getEventsForDay(d);
     const holiday = holidaysMap[dayStr] || null;
     days.push({
@@ -203,6 +211,7 @@ export default function CalendarView() {
       dayOfWeek: new Date(displayYear, displayMonth, d).getDay(),
       isCurrent: true,
       isToday,
+      isPast,
       holiday,
       events: dayEvents,
     });
@@ -212,7 +221,7 @@ export default function CalendarView() {
   const targetTotal = days.length <= 35 ? 35 : 42;
   const remaining = targetTotal - days.length;
   for (let d = 1; d <= remaining; d++) {
-    days.push({ day: d, isCurrent: false, isToday: false, events: [] });
+    days.push({ day: d, isCurrent: false, isToday: false, isPast: false, events: [] });
   }
 
   // ข้อมูลวันแบบสดที่ถูกคลิกเลือกเปิดดู
@@ -374,6 +383,8 @@ export default function CalendarView() {
                       ? 'bg-emerald-50/40 border-emerald-400 ring-2 ring-emerald-500/20 shadow-xs cursor-pointer hover:bg-emerald-50/70'
                       : item.holiday
                       ? 'bg-purple-50/30 border-purple-200/90 hover:border-purple-300 hover:bg-purple-50/60 hover:shadow-sm cursor-pointer'
+                      : item.isPast
+                      ? 'bg-slate-50/70 border-slate-100 hover:border-slate-200 hover:bg-slate-100/60 cursor-pointer'
                       : 'bg-white border-slate-100 hover:border-emerald-300 hover:bg-emerald-50/20 hover:shadow-sm cursor-pointer'
                     : 'bg-slate-50/50 border-slate-50 text-slate-300'
                 }`}
@@ -381,6 +392,10 @@ export default function CalendarView() {
                   item.isCurrent
                     ? item.holiday
                       ? `วันหยุดราชการ: ${item.holiday.name} (คลิกดูรายละเอียด)`
+                      : item.isPast
+                      ? item.events?.length > 0
+                        ? 'ผ่านวันที่นี้มาแล้ว (คลิกดูรายละเอียดการลา)'
+                        : 'ผ่านวันที่นี้มาแล้ว (ไม่สามารถกดขอลาได้)'
                       : 'คลิกเพื่อดูรายละเอียดการลาในวันนี้'
                     : undefined
                 }
@@ -393,6 +408,8 @@ export default function CalendarView() {
                         : item.isCurrent
                         ? item.holiday
                           ? 'text-purple-900 font-extrabold'
+                          : item.isPast
+                          ? 'text-slate-400'
                           : 'text-slate-700'
                         : 'text-slate-300'
                     }`}
@@ -601,6 +618,11 @@ export default function CalendarView() {
                 <div className="flex items-center gap-2 text-xs font-semibold text-rose-600 bg-rose-50 border border-rose-200 px-3.5 py-2 rounded-xl">
                   <span>🚫</span>
                   <span>เป็นวันหยุดราชการ (ไม่สามารถขอลาได้)</span>
+                </div>
+              ) : selectedDayItem.isPast ? (
+                <div className="flex items-center gap-2 text-xs font-semibold text-slate-500 bg-slate-100 border border-slate-200 px-3.5 py-2 rounded-xl">
+                  <span>🚫</span>
+                  <span>ผ่านวันที่นี้มาแล้ว (ไม่สามารถกดขอลาได้)</span>
                 </div>
               ) : (
                 <button

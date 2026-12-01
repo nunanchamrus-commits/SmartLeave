@@ -94,13 +94,19 @@ export default function CalendarWidget() {
     const dayStr = `${displayYear}-${String(displayMonth + 1).padStart(2, '0')}-${String(day).padStart(2, '0')}`;
     const matches = (leaveRequests || []).filter((req) => {
       if (!req.startDate || !req.endDate) return false;
-      const inRange = dayStr >= req.startDate && dayStr <= req.endDate;
+      const startStr = String(req.startDate).slice(0, 10);
+      const endStr = String(req.endDate).slice(0, 10);
+      const inRange = dayStr >= startStr && dayStr <= endStr;
       if (!inRange) return false;
 
-      // User ทั่วไป: ถ้าไม่อนุมัติกับยกเลิกลา ไม่ต้องขึ้นโชว์ในปฏิทิน
-      if (!isAdmin) {
-        if (isLeaveInactiveOnDate(req, dayStr)) return false;
+      // แสดงเฉพาะรายการที่แอดมินอนุมัติแล้วเท่านั้น (ถ้ายังไม่อนุมัติ / ไม่อนุมัติ / ยกเลิก ไม่ต้องขึ้นโชว์ในปฏิทิน)
+      const statusStr = String(req.status || '').trim().toLowerCase();
+      const isApproved = statusStr === 'อนุมัติ' || statusStr === 'approved';
+      if (!isApproved) return false;
+      if (isLeaveInactiveOnDate(req, dayStr)) return false;
 
+      // User ทั่วไป: แสดงเฉพาะของตัวเอง
+      if (!isAdmin) {
         return doesLeaveBelongToUser
           ? doesLeaveBelongToUser(req, currentUser)
           : (req.employeeId === currentUser?.id || req.employeeName === currentUser?.name);
