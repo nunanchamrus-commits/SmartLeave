@@ -247,7 +247,7 @@ function parseDateParts(dateVal, fallbackDate = new Date()) {
   };
 }
 
-function getLeaveCategory(req) {
+export function getLeaveCategory(req) {
   if (!req) return 'other';
   if (
     req.typeKey === 'vacation' ||
@@ -271,7 +271,7 @@ function isVacationLeaveRequest(req) {
   return getLeaveCategory(req) === 'vacation';
 }
 
-function isSickPersonalMaternityRequest(req) {
+export function isSickPersonalMaternityRequest(req) {
   const cat = getLeaveCategory(req);
   return cat === 'sick' || cat === 'personal' || cat === 'maternity';
 }

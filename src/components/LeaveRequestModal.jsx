@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import {
   X,
   Calendar,
@@ -11,8 +11,15 @@ import {
   Clock,
   FileText,
   FileDown,
+  Eye,
 } from 'lucide-react';
-import { downloadCancelLeaveSlipPdf } from '../utils/exportPdf';
+import {
+  downloadCancelLeaveSlipPdf,
+  generateVacationPdfBytes,
+  generateSickPersonalMaternityPdfBytes,
+  generateCancelLeavePdfBytes,
+  getLeaveCategory,
+} from '../utils/exportPdf';
 import confetti from 'canvas-confetti';
 import { useLeave } from '../context/LeaveContext';
 import { getHolidaysMap } from '../data/holidays';
@@ -282,6 +289,170 @@ export default function LeaveRequestModal() {
     setFileData('');
   };
 
+  // จำนวนวันที่ขอลา ( ใช้ทั้งในฟอร์มและ Live Preview )
+  const allowsHalfDayInCalc = ['vacation', 'personal', 'sick'].includes(leaveType);
+  const calculateDays = () => {
+    if (allowsHalfDayInCalc && (durationMode === 'half-morning' || durationMode === 'half-afternoon')) {
+      return 0.5;
+    }
+    const start = new Date(startDate);
+    const end = new Date(endDate);
+    if (isNaN(start.getTime()) || isNaN(end.getTime())) return 1;
+    const diffTime = end - start;
+    const diffDays = Math.ceil(diffTime / (1000 * 60 * 60 * 24)) + 1;
+    return diffDays > 0 ? diffDays : 1;
+  };
+  const daysCount = calculateDays();
+
+  // ===== Live Preview: ตัวอย่างเอกสาร PDF จริงของแบบฟอร์มแต่ละประเภท (Panel ซ้าย) =====
+  const [previewUrl, setPreviewUrl] = useState('');
+  const [previewFormKey, setPreviewFormKey] = useState('');
+  const [isPreviewLoading, setIsPreviewLoading] = useState(false);
+  const previewUrlRef = useRef('');
+
+  const previewFormLabels = {
+    vacation: 'แบบใบลาพักผ่อน',
+    sick: 'แบบใบลาป่วย',
+    personal: 'แบบใบลากิจส่วนตัว',
+    maternity: 'แบบใบลาคลอดบุตร',
+    cancel: 'แบบใบขอยกเลิกวันลา',
+  };
+
+  // คืนค่า preview เมื่อปิด/เปิดหน้าต่างใหม่ และปล่อย blob url ตอน unmount
+  useEffect(() => {
+    if (!isRequestModalOpen) {
+      if (previewUrlRef.current) {
+        URL.revokeObjectURL(previewUrlRef.current);
+        previewUrlRef.current = '';
+      }
+      setPreviewUrl('');
+      setPreviewFormKey('');
+      setIsPreviewLoading(false);
+    }
+    return undefined;
+  }, [isRequestModalOpen]);
+
+  useEffect(() => () => {
+    if (previewUrlRef.current) URL.revokeObjectURL(previewUrlRef.current);
+  }, []);
+
+  // รายการลาเดิมของฉัน (สำหรับคำนวณ "ลาครั้งล่าสุด" และสถิติในใบลาป่วย/กิจ/คลอด)
+  const allRequestsForPdf = (myLeaveRequests || []).map((r) => ({
+    ...r,
+    employeeName: r.employeeName || currentUser?.name,
+  }));
+
+  // สัญญาณที่ทำให้ preview ต้องสร้างใหม่ (debounce ผ่าน useEffect ด้านล่าง)
+  const previewInputsKey = JSON.stringify([
+    isRequestModalOpen,
+    modalTab,
+    isSuccess,
+    isCancelSuccess,
+    leaveType,
+    startDate,
+    endDate,
+    durationMode,
+    reason,
+    substitute,
+    currentUser?.name,
+    currentUser?.accumulatedVacation,
+    quotas?.vacation?.limit,
+    selectedCancelId,
+    [...activeCancelDates].join(','),
+    cancelReason,
+  ]);
+
+  useEffect(() => {
+    if (!isRequestModalOpen) return undefined;
+    if (isSuccess || isCancelSuccess) return undefined;
+
+    // เงื่อนไขก่อนสร้าง preview: แท็บขอลาต้องมีแบบฟอร์มทางการ / แท็บยกเลิกต้องมีรายการที่เลือก
+    const previewCategory =
+      modalTab === 'leave'
+        ? getLeaveCategory({ typeKey: leaveType, type: leaveType })
+        : 'cancel';
+    const hasPreviewTarget =
+      modalTab === 'leave'
+        ? ['vacation', 'sick', 'personal', 'maternity'].includes(previewCategory)
+        : Boolean(selectedLeave);
+    if (!hasPreviewTarget) {
+      setIsPreviewLoading(false);
+      if (previewUrlRef.current) {
+        URL.revokeObjectURL(previewUrlRef.current);
+        previewUrlRef.current = '';
+      }
+      setPreviewUrl('');
+      return undefined;
+    }
+
+    let cancelled = false;
+    setIsPreviewLoading(true);
+
+    const timer = setTimeout(async () => {
+      try {
+        let pdfBytes = null;
+        let previewKey = null;
+
+        if (modalTab === 'leave') {
+          const previewReq = {
+            id: 'PREVIEW',
+            employeeName: currentUser?.name,
+            department: currentUser?.department,
+            appliedDate: getTodayISO(),
+            startDate,
+            endDate,
+            days: daysCount,
+            reason: reason.trim(),
+            substitute: substitute.trim(),
+            accumulatedVacation: currentUser?.accumulatedVacation,
+            allRequests: allRequestsForPdf,
+            typeKey: leaveType,
+            type: availableLeaveTypes.find((t) => t.id === leaveType)?.label || leaveType,
+          };
+          pdfBytes =
+            previewCategory === 'vacation'
+              ? await generateVacationPdfBytes(previewReq)
+              : await generateSickPersonalMaternityPdfBytes(previewReq);
+          previewKey = previewCategory;
+        } else {
+          const effDates =
+            activeCancelDates.length > 0 ? activeCancelDates : [selectedLeave.startDate];
+          const reqToPreview = {
+            ...selectedLeave,
+            employeeName: selectedLeave.employeeName || currentUser?.name,
+            cancelReason: cancelReason.trim() || 'มีความจำเป็นเร่งด่วนในการปฏิบัติภารกิจราชการ',
+            cancelStartDate: effDates[0],
+            cancelEndDate: effDates[effDates.length - 1],
+            cancelDates: effDates,
+            cancelDays: computedCancelDays > 0 ? computedCancelDays : selectedLeave.days || 1,
+            cancelRequestedAt: selectedLeave.cancelRequestedAt || formatThaiDateBE(new Date()),
+            cancelStatus: selectedLeave.cancelStatus || 'pending',
+          };
+          pdfBytes = await generateCancelLeavePdfBytes(reqToPreview);
+          previewKey = 'cancel';
+        }
+
+        if (cancelled || !pdfBytes) return;
+        const blob = new Blob([pdfBytes], { type: 'application/pdf' });
+        const url = URL.createObjectURL(blob);
+        if (previewUrlRef.current) URL.revokeObjectURL(previewUrlRef.current);
+        previewUrlRef.current = url;
+        setPreviewUrl(url);
+        setPreviewFormKey(previewKey);
+      } catch (err) {
+        console.error('Error generating live preview PDF:', err);
+        if (!cancelled) setPreviewUrl('');
+      } finally {
+        if (!cancelled) setIsPreviewLoading(false);
+      }
+    }, 600);
+
+    return () => {
+      cancelled = true;
+      clearTimeout(timer);
+    };
+  }, [previewInputsKey]);
+
   const handleDownloadCancelPdf = async (customReq = null) => {
     const target = customReq || selectedLeave;
     if (!target) return;
@@ -349,21 +520,6 @@ export default function LeaveRequestModal() {
   }
 
   if (!isRequestModalOpen) return null;
-
-  // Calculate duration in days
-  const calculateDays = () => {
-    if (allowsHalfDay && (durationMode === 'half-morning' || durationMode === 'half-afternoon')) {
-      return 0.5;
-    }
-    const start = new Date(startDate);
-    const end = new Date(endDate);
-    if (isNaN(start.getTime()) || isNaN(end.getTime())) return 1;
-    const diffTime = end - start;
-    const diffDays = Math.ceil(diffTime / (1000 * 60 * 60 * 24)) + 1;
-    return diffDays > 0 ? diffDays : 1;
-  };
-
-  const daysCount = calculateDays();
 
   // Get quota info
   const getCurrentQuota = () => {
@@ -585,7 +741,7 @@ export default function LeaveRequestModal() {
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center p-2.5 sm:p-4 bg-slate-900/60 backdrop-blur-sm animate-in fade-in duration-200">
-      <div className="bg-white rounded-2xl sm:rounded-3xl max-w-xl w-full shadow-2xl border border-slate-100 overflow-hidden flex flex-col max-h-[92dvh] sm:max-h-[90vh]">
+      <div className="bg-white rounded-2xl sm:rounded-3xl max-w-xl lg:max-w-[1180px] w-full shadow-2xl border border-slate-100 overflow-hidden flex flex-col max-h-[92dvh] sm:max-h-[90vh]">
         {/* Header */}
         <div className="flex items-center justify-between px-4 sm:px-6 py-3.5 sm:py-4 bg-[#2E6F4E] text-white">
           <div className="flex items-center space-x-2.5">
@@ -658,7 +814,7 @@ export default function LeaveRequestModal() {
           </div>
         </div>
 
-        {/* ==================== TAB 1: ขอลา (ซ้าย) ==================== */}
+        {/* ==================== TAB 1: ขอลา (Preview ซ้าย | ฟอร์มขวา) ==================== */}
         {modalTab === 'leave' && (
           <>
             {isSuccess ? (
@@ -676,7 +832,47 @@ export default function LeaveRequestModal() {
                 </p>
               </div>
             ) : (
-              <form onSubmit={handleSubmit} className="p-6 overflow-y-auto space-y-4 text-xs sm:text-sm">
+              <div className="flex flex-col lg:flex-row flex-1 min-h-0">
+                {/* Panel ซ้าย: ตัวอย่างเอกสาร (เฉพาะหน้าจอใหญ่) */}
+                <div className="hidden lg:flex flex-col w-[400px] xl:w-[460px] flex-shrink-0 bg-slate-100/80 border-r border-slate-200">
+                  <div className="flex items-center justify-between px-4 py-2.5 border-b border-slate-200 bg-slate-50/90 flex-shrink-0">
+                    <div className="flex items-center space-x-1.5 text-slate-600">
+                      <Eye className="w-4 h-4 text-emerald-700" />
+                      <span className="text-xs font-bold">
+                        ตัวอย่างเอกสาร — {previewFormLabels[previewFormKey] || 'ใบขออนุมัติการลา'}
+                      </span>
+                    </div>
+                    {isPreviewLoading && (
+                      <div className="w-3.5 h-3.5 border-2 border-emerald-600/30 border-t-emerald-700 rounded-full animate-spin" />
+                    )}
+                  </div>
+                  <div className="flex-1 min-h-0 p-3">
+                    {previewUrl ? (
+                      <iframe
+                        key={previewUrl}
+                        src={previewUrl}
+                        title="ตัวอย่างเอกสารการลา"
+                        className="w-full h-full rounded-lg border border-slate-200 bg-white"
+                      />
+                    ) : (
+                      <div className="h-full rounded-xl border border-dashed border-slate-300 bg-white/70 flex flex-col items-center justify-center text-center px-6 space-y-2">
+                        <FileText className="w-9 h-9 text-slate-300" />
+                        <p className="text-xs font-semibold text-slate-500">
+                          {isPreviewLoading ? 'กำลังสร้างตัวอย่างเอกสาร...' : 'ยังไม่มีตัวอย่างเอกสารแบบฟอร์มทางการ'}
+                        </p>
+                        {!isPreviewLoading && (
+                          <p className="text-[11px] text-slate-400 leading-relaxed">
+                            การลาประเภทนี้ไม่มีแบบฟอร์ม PDF ทางการ ระบบจะออกใบอนุมัติการลาแบบมาตรฐานให้แทน
+                          </p>
+                        )}
+                      </div>
+                    )}
+                  </div>
+                  <div className="px-4 py-2 border-t border-slate-200 bg-slate-50/90 text-[10px] text-slate-400 flex-shrink-0">
+                    * ตัวอย่างนี้คือฉบับจริงที่จะพิมพ์ออกเป็น PDF และจะอัปเดตอัตโนมัติเมื่อคุณแก้ไขข้อมูลในฟอร์ม
+                  </div>
+                </div>
+                <form onSubmit={handleSubmit} className="flex-1 min-w-0 p-6 overflow-y-auto space-y-4 text-xs sm:text-sm">
                 {errorMsg && (
                   <div className="p-3 bg-red-50 border border-red-200 rounded-xl text-red-600 flex items-center space-x-2 text-xs">
                     <AlertCircle className="w-4 h-4 flex-shrink-0" />
@@ -944,12 +1140,13 @@ export default function LeaveRequestModal() {
                     ยืนยันการขอลา
                   </button>
                 </div>
-              </form>
+                </form>
+              </div>
             )}
           </>
         )}
 
-        {/* ==================== TAB 2: ขอยกเลิกการลา (ขวา) ==================== */}
+        {/* ==================== TAB 2: ขอยกเลิกการลา (Preview ซ้าย | ฟอร์มขวา) ==================== */}
         {modalTab === 'cancel' && (
           <>
             {isCancelSuccess ? (
@@ -998,7 +1195,45 @@ export default function LeaveRequestModal() {
                 </button>
               </div>
             ) : (
-              <form onSubmit={handleCancelSubmit} className="p-6 overflow-y-auto space-y-4 text-xs sm:text-sm">
+              <div className="flex flex-col lg:flex-row flex-1 min-h-0">
+                {/* Panel ซ้าย: ตัวอย่างใบขอยกเลิกวันลา (เฉพาะหน้าจอใหญ่) */}
+                <div className="hidden lg:flex flex-col w-[400px] xl:w-[460px] flex-shrink-0 bg-slate-100/80 border-r border-slate-200">
+                  <div className="flex items-center justify-between px-4 py-2.5 border-b border-slate-200 bg-slate-50/90 flex-shrink-0">
+                    <div className="flex items-center space-x-1.5 text-slate-600">
+                      <Eye className="w-4 h-4 text-rose-600" />
+                      <span className="text-xs font-bold">
+                        ตัวอย่างเอกสาร — {previewFormLabels[previewFormKey] || 'แบบใบขอยกเลิกวันลา'}
+                      </span>
+                    </div>
+                    {isPreviewLoading && (
+                      <div className="w-3.5 h-3.5 border-2 border-rose-600/30 border-t-rose-600 rounded-full animate-spin" />
+                    )}
+                  </div>
+                  <div className="flex-1 min-h-0 p-3">
+                    {previewUrl ? (
+                      <iframe
+                        key={previewUrl}
+                        src={previewUrl}
+                        title="ตัวอย่างใบขอยกเลิกวันลา"
+                        className="w-full h-full rounded-lg border border-slate-200 bg-white"
+                      />
+                    ) : (
+                      <div className="h-full rounded-xl border border-dashed border-slate-300 bg-white/70 flex flex-col items-center justify-center text-center px-6 space-y-2">
+                        <FileText className="w-9 h-9 text-slate-300" />
+                        <p className="text-xs font-semibold text-slate-500">
+                          {isPreviewLoading
+                            ? 'กำลังสร้างตัวอย่างเอกสาร...'
+                            : selectedLeave
+                            ? 'กำลังเตรียมตัวอย่างใบขอยกเลิก...' : 'เลือกรายการลาที่ต้องการยกเลิกก่อน'}
+                        </p>
+                      </div>
+                    )}
+                  </div>
+                  <div className="px-4 py-2 border-t border-slate-200 bg-slate-50/90 text-[10px] text-slate-400 flex-shrink-0">
+                    * ตัวอย่างนี้คือฉบับจริงที่จะพิมพ์ออกเป็น PDF และจะอัปเดตอัตโนมัติเมื่อคุณแก้ไขข้อมูลในฟอร์ม
+                  </div>
+                </div>
+                <form onSubmit={handleCancelSubmit} className="flex-1 min-w-0 p-6 overflow-y-auto space-y-4 text-xs sm:text-sm">
                 {cancelErrorMsg && (
                   <div className="p-3 bg-red-50 border border-red-200 rounded-xl text-red-600 flex items-center space-x-2 text-xs">
                     <AlertCircle className="w-4 h-4 flex-shrink-0" />
@@ -1356,7 +1591,8 @@ export default function LeaveRequestModal() {
                     </button>
                   </div>
                 </div>
-              </form>
+                </form>
+              </div>
             )}
           </>
         )}
