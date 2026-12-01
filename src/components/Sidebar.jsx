@@ -91,12 +91,12 @@ export default function Sidebar({ mobileOpen, setMobileOpen, desktopOpen = true 
       )}
 
       <aside
-        className={`fixed inset-y-0 left-0 z-50 flex flex-col bg-gradient-to-b from-[#2E6F4E] via-[#347B57] to-[#2B6849] text-white transition-all duration-300 ease-in-out overflow-hidden flex-shrink-0 ${
-          mobileOpen ? 'w-64 translate-x-0 shadow-2xl' : 'w-64 -translate-x-full'
+        className={`fixed inset-y-0 left-0 z-50 flex w-64 flex-col bg-gradient-to-b from-[#2E6F4E] via-[#347B57] to-[#2B6849] text-white transition-transform duration-150 ease-out will-change-transform overflow-hidden ${
+          mobileOpen ? 'translate-x-0 shadow-2xl' : '-translate-x-full'
         } ${
           desktopOpen
-            ? 'lg:relative lg:w-64 lg:translate-x-0 lg:shadow-none'
-            : 'lg:relative lg:w-0 lg:-translate-x-full lg:opacity-0 lg:pointer-events-none'
+            ? 'lg:translate-x-0 lg:shadow-none'
+            : 'lg:-translate-x-full lg:pointer-events-none'
         }`}
       >
         <div className="w-64 flex flex-col h-full relative">

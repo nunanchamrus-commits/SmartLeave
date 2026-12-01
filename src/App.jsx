@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useMemo } from 'react';
 import { CheckCircle2, AlertCircle } from 'lucide-react';
 import { LeaveProvider, useLeave } from './context/LeaveContext';
 import Sidebar from './components/Sidebar';
@@ -28,7 +28,7 @@ function MainLayout() {
   const [desktopSidebarOpen, setDesktopSidebarOpen] = useState(true);
   const { activeTab, isAdmin } = useLeave();
 
-  const renderActiveView = () => {
+  const activeView = useMemo(() => {
     switch (activeTab) {
       case 'dashboard':
         return isAdmin ? <AdminDashboardView /> : <DashboardView />;
@@ -54,7 +54,7 @@ function MainLayout() {
       default:
         return isAdmin ? <AdminDashboardView /> : <DashboardView />;
     }
-  };
+  }, [activeTab, isAdmin]);
 
   return (
     <div className="flex h-screen h-[100dvh] bg-[#F4F7F5] overflow-hidden">
@@ -63,11 +63,14 @@ function MainLayout() {
         mobileOpen={mobileMenuOpen}
         setMobileOpen={setMobileMenuOpen}
         desktopOpen={desktopSidebarOpen}
-        setDesktopOpen={setDesktopSidebarOpen}
       />
 
       {/* Main Content Area */}
-      <div className="flex-1 flex flex-col min-w-0 overflow-y-auto">
+      <div
+        className={`flex-1 flex flex-col min-w-0 overflow-y-auto ${
+          desktopSidebarOpen ? 'lg:pl-64' : 'lg:pl-0'
+        }`}
+      >
         {/* Top Navbar */}
         <Header
           onMenuClick={() => setMobileMenuOpen(true)}
@@ -79,7 +82,7 @@ function MainLayout() {
         <main className="flex-1 px-3 sm:px-6 lg:px-8 pb-24 lg:pb-10">
           <div className="max-w-7xl mx-auto">
             <div key={activeTab} className="animate-fade-in-up">
-              {renderActiveView()}
+              {activeView}
             </div>
           </div>
         </main>
