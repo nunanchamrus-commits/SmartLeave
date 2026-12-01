@@ -516,9 +516,9 @@ export default function LeaveSummaryTable({ requests = null }) {
       {/* Main Table */}
       <div className="bg-white rounded-2xl border border-slate-200 overflow-hidden shadow-xs">
         <div className="overflow-x-auto">
-          <table className="w-full text-left text-xs">
+          <table className="w-full text-left text-xs border-collapse">
             <thead className="bg-slate-50 border-b border-slate-200 text-slate-600 font-semibold uppercase tracking-wider text-[11px]">
-              <tr>
+              <tr className="divide-x divide-slate-200">
                 <th className="py-3 px-3 sm:px-4 whitespace-nowrap">เลขที่คำขอ</th>
                 <th className="py-3 px-3 sm:px-4 whitespace-nowrap">ผู้ยื่นคำขอ</th>
                 <th className="py-3 px-3 sm:px-4 whitespace-nowrap">ประเภทการลา</th>
@@ -528,7 +528,7 @@ export default function LeaveSummaryTable({ requests = null }) {
                 <th className="py-3 px-3 sm:px-4 text-right whitespace-nowrap">สถานะ / การจัดการ</th>
               </tr>
             </thead>
-            <tbody className="divide-y divide-slate-100 text-slate-700">
+            <tbody className="divide-y divide-slate-200 text-slate-700">
               {paginatedRequests.length === 0 ? (
                 <tr>
                   <td colSpan={7} className="py-12 text-center text-slate-400">
@@ -557,7 +557,7 @@ export default function LeaveSummaryTable({ requests = null }) {
                     <tr
                       key={req.id}
                       onClick={() => openDetailReadOnly(req)}
-                      className="hover:bg-slate-50/80 transition-colors cursor-pointer group"
+                      className="divide-x divide-slate-200 hover:bg-slate-50/80 transition-colors cursor-pointer group"
                     >
                       {/* Request ID */}
                       <td className="py-3 px-3 sm:px-4 whitespace-nowrap">
