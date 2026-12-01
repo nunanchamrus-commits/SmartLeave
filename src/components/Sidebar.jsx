@@ -16,11 +16,10 @@ import {
   X,
   FileSpreadsheet,
   FileSliders,
-  PanelLeftClose,
 } from 'lucide-react';
 import { useLeave } from '../context/LeaveContext';
 
-export default function Sidebar({ mobileOpen, setMobileOpen, desktopOpen = true, setDesktopOpen }) {
+export default function Sidebar({ mobileOpen, setMobileOpen, desktopOpen = true }) {
   const {
     activeTab,
     setActiveTab,
@@ -155,19 +154,6 @@ export default function Sidebar({ mobileOpen, setMobileOpen, desktopOpen = true,
               title="ปิดเมนู"
             >
               <X className="w-5 h-5" />
-            </button>
-          )}
-
-          {/* Desktop Close Button */}
-          {setDesktopOpen && (
-            <button
-              type="button"
-              onClick={() => setDesktopOpen(false)}
-              className="hidden lg:flex items-center justify-center absolute top-4 right-4 p-2 rounded-xl bg-white/10 hover:bg-white/20 active:bg-white/30 text-white transition-colors cursor-pointer"
-              title="ปิดแถบเมนูด้านซ้าย"
-              aria-label="ปิดแถบเมนูด้านซ้าย"
-            >
-              <PanelLeftClose className="w-4 h-4" />
             </button>
           )}
 
