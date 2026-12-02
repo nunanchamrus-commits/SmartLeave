@@ -732,8 +732,8 @@ async function loadFontBytes() {
   }
 
   const [fontRegBuf, fontBoldBuf] = await Promise.all([
-    fetchFirstOk(['/fonts/Sarabun-Regular.ttf']),
-    fetchFirstOk(['/fonts/Sarabun-Bold.ttf']),
+    fetchFirstOk(['/fonts/THSarabunNew.ttf', '/fonts/Sarabun-Regular.ttf']),
+    fetchFirstOk(['/fonts/THSarabunNew-Bold.ttf', '/fonts/Sarabun-Bold.ttf']),
   ]);
 
   cachedFonts = {
@@ -1094,7 +1094,7 @@ export function generateGovernmentVacationLeaveHTML(req) {
   const data = resolveVacationEmployeeData(req);
 
   return `
-    <div style="font-family: 'Sarabun', 'Prompt', 'TH Sarabun New', sans-serif; color: #000000; padding: 30px 48px 24px 48px; background: #ffffff; width: 794px; min-height: 1120px; box-sizing: border-box; line-height: 1.62; font-size: 13.5pt;">
+    <div style="font-family: 'TH Sarabun New', 'THSarabunNew', 'Sarabun', sans-serif; color: #000000; padding: 30px 48px 24px 48px; background: #ffffff; width: 794px; min-height: 1120px; box-sizing: border-box; line-height: 1.62; font-size: 16pt;">
       <!-- Official Emblem of Khonkaen Provincial Cooperative Office -->
       <div style="text-align: center; margin-bottom: 6px;">
         <img
@@ -1300,7 +1300,7 @@ export function generateStandardElectronicLeaveSlipHTML(req) {
   const sc = statusColors[req.status] || statusColors['ยังไม่ยื่นเอกสาร'];
 
   return `
-    <div style="font-family: 'Prompt', 'Sarabun', 'Segoe UI', Tahoma, sans-serif; color: #1e293b; padding: 28px 32px; background: #ffffff; width: 100%; box-sizing: border-box; line-height: 1.4;">
+    <div style="font-family: 'TH Sarabun New', 'THSarabunNew', 'Sarabun', sans-serif; color: #1e293b; padding: 28px 32px; background: #ffffff; width: 100%; box-sizing: border-box; line-height: 1.4;">
       <!-- Header Banner with Official Emblem -->
       <div style="display: flex; justify-content: space-between; align-items: flex-start; border-bottom: 2.5px solid #15803d; padding-bottom: 16px; margin-bottom: 22px;">
         <div style="display: flex; align-items: center; gap: 14px;">
@@ -1626,6 +1626,7 @@ export async function generateCancelLeavePdfBytes(req, options = {}) {
   }
 
   await fixZeroWidthGlyphs(pdfDoc, font);
+  await fixZeroWidthGlyphs(pdfDoc, fontBold);
   return await pdfDoc.save();
 }
 
@@ -1821,6 +1822,18 @@ export async function printLeaveSlip(req, options = {}) {
         <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
         <link href="https://fonts.googleapis.com/css2?family=Prompt:wght@300;400;500;600;700&family=Sarabun:wght@300;400;500;600;700&display=swap" rel="stylesheet">
         <style>
+          @font-face {
+            font-family: 'TH Sarabun New';
+            src: url('${window.location.origin}/fonts/THSarabunNew.ttf') format('truetype');
+            font-weight: 400;
+            font-style: normal;
+          }
+          @font-face {
+            font-family: 'TH Sarabun New';
+            src: url('${window.location.origin}/fonts/THSarabunNew-Bold.ttf') format('truetype');
+            font-weight: 700;
+            font-style: normal;
+          }
           @page {
             size: A4 portrait;
             margin: 10mm;
@@ -1829,7 +1842,7 @@ export async function printLeaveSlip(req, options = {}) {
             margin: 0;
             padding: 0;
             background: #ffffff;
-            font-family: 'Sarabun', 'Prompt', sans-serif;
+            font-family: 'TH Sarabun New', 'THSarabunNew', 'Sarabun', sans-serif;
             -webkit-print-color-adjust: exact;
             print-color-adjust: exact;
           }
@@ -1885,7 +1898,7 @@ export async function downloadLeaveSummaryPdf(requests, title = 'รายงา
   `).join('');
 
   const html = `
-    <div style="font-family: 'Prompt', 'Sarabun', sans-serif; color: #1e293b; padding: 32px 36px; background: #ffffff;">
+    <div style="font-family: 'TH Sarabun New', 'THSarabunNew', 'Sarabun', sans-serif; color: #1e293b; padding: 32px 36px; background: #ffffff;">
       <div style="display: flex; justify-content: space-between; align-items: center; border-bottom: 2px solid #15803d; padding-bottom: 14px; margin-bottom: 18px;">
         <div style="display: flex; align-items: center; gap: 12px;">
           <img src="/logo.png" style="width: 44px; height: 44px; object-fit: contain;" />
