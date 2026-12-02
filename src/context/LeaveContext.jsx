@@ -2,7 +2,7 @@ import React, { createContext, useContext, useState, useEffect, useMemo, useRef 
 import { initialQuotas, initialPDPAPolicy } from '../data/mockData';
 import { generateHolidayAnnouncements } from '../data/holidays';
 import api from '../services/api';
-import { savePdfLayoutsToLocal } from '../utils/exportPdf';
+import { savePdfLayoutsToLocal, syncPdfContextData } from '../utils/exportPdf';
 import {
   formatThaiDateRangeBE,
   replaceIsoDatesWithThaiBE,
@@ -754,6 +754,11 @@ export function LeaveProvider({ children }) {
       localStorage.setItem('smartleave_user', JSON.stringify(currentUser));
     }
   }, [currentUser]);
+
+  // ซิงก์ข้อมูลสดจากฐานข้อมูล (leaveRequests, employees, currentUser, quotas) ให้ระบบส่งออก PDF ใช้คำนวณสถิติ "ลามาแล้ว" ให้ตรง 100%
+  useEffect(() => {
+    syncPdfContextData({ leaveRequests, employees, currentUser, quotas });
+  }, [leaveRequests, employees, currentUser, quotas]);
 
   // -------------------------------------------------------------
   // Live Database Sync (Cloudflare D1 Integration 100%)

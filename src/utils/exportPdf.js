@@ -339,43 +339,151 @@ async function fixZeroWidthGlyphs(pdfDoc, pdfFont) {
   }
 }
 
+// Live in-memory context snapshot synced from LeaveContext (Cloudflare D1 live state)
+let livePdfContext = {
+  leaveRequests: [],
+  employees: [],
+  currentUser: null,
+  quotas: null,
+};
+
+export function syncPdfContextData({ leaveRequests, employees, currentUser, quotas } = {}) {
+  if (Array.isArray(leaveRequests)) livePdfContext.leaveRequests = leaveRequests;
+  if (Array.isArray(employees)) livePdfContext.employees = employees;
+  if (currentUser !== undefined) livePdfContext.currentUser = currentUser;
+  if (quotas !== undefined) livePdfContext.quotas = quotas;
+}
+
+function cleanNumericId(val) {
+  if (val === null || val === undefined || val === '') return '';
+  const m = String(val).match(/\d+/);
+  return m ? m[0] : '';
+}
+
+function isApprovedLeaveStatus(status) {
+  const s = String(status || '').trim().toLowerCase();
+  return s === 'อนุมัติ' || s === 'approved';
+}
+
+function isSameEmployeeEntity(emp, req) {
+  if (!emp || !req) return false;
+  const reqUid = cleanNumericId(req.userId ?? req.user_id);
+  const empUid = cleanNumericId(emp.raw_id ?? emp.userId ?? emp.id);
+  if (reqUid && empUid && reqUid === empUid) return true;
+  if (
+    req.employeeId &&
+    ((emp.employeeId && String(emp.employeeId).toLowerCase() === String(req.employeeId).toLowerCase()) ||
+      (emp.id && String(emp.id).toLowerCase() === String(req.employeeId).toLowerCase()))
+  ) {
+    return true;
+  }
+  const reqEmail = String(req.employeeEmail || req.email || '').trim().toLowerCase();
+  const empEmail = String(emp.email || '').trim().toLowerCase();
+  if (reqEmail && empEmail && reqEmail === empEmail) return true;
+  const reqName = String(req.employeeName || '').trim();
+  const empName = String(emp.name || '').trim();
+  if (reqName && empName && reqName === empName) return true;
+  return false;
+}
+
+function isSameEmployeeRequest(r, req, empFromList, employeeName) {
+  if (!r || !req) return false;
+  const rUid = cleanNumericId(r.userId ?? r.user_id);
+  const reqUid = cleanNumericId(req.userId ?? req.user_id ?? empFromList?.raw_id);
+  if (rUid && reqUid && rUid === reqUid) return true;
+  if (
+    r.employeeId &&
+    ((req.employeeId && String(r.employeeId).toLowerCase() === String(req.employeeId).toLowerCase()) ||
+      (empFromList?.employeeId && String(r.employeeId).toLowerCase() === String(empFromList.employeeId).toLowerCase()) ||
+      (empFromList?.id && String(r.employeeId).toLowerCase() === String(empFromList.id).toLowerCase()))
+  ) {
+    return true;
+  }
+  const rEmail = String(r.employeeEmail || r.email || '').trim().toLowerCase();
+  const reqEmail = String(req.employeeEmail || req.email || empFromList?.email || '').trim().toLowerCase();
+  if (rEmail && reqEmail && rEmail === reqEmail) return true;
+  const rName = String(r.employeeName || '').trim();
+  const targetName = String(req.employeeName || employeeName || empFromList?.name || '').trim();
+  if (rName && targetName && rName === targetName) return true;
+  return false;
+}
+
+function isRequestPriorTo(r, req) {
+  const rTime = parseComparableTimestamp(r);
+  const reqTime = parseComparableTimestamp(req);
+  if (rTime && reqTime) {
+    if (rTime < reqTime) return true;
+    if (rTime > reqTime) return false;
+  }
+  // Same startDate (or missing date): break tie using createdAt or numeric ID so only earlier requests count
+  const rCreated = r.createdAt ? new Date(r.createdAt).getTime() : 0;
+  const reqCreated = req.createdAt ? new Date(req.createdAt).getTime() : 0;
+  if (rCreated && reqCreated && rCreated !== reqCreated) {
+    return rCreated < reqCreated;
+  }
+  const rIdNum = Number(cleanNumericId(r.raw_id ?? r.id) || 0);
+  const reqIdNum = Number(cleanNumericId(req.raw_id ?? req.id) || 0);
+  if (rIdNum && reqIdNum && rIdNum !== reqIdNum) {
+    return rIdNum < reqIdNum;
+  }
+  return false;
+}
+
+function getAllLiveRequests(req) {
+  if (Array.isArray(req?.allRequests) && req.allRequests.length > 0) {
+    return req.allRequests;
+  }
+  if (Array.isArray(livePdfContext.leaveRequests) && livePdfContext.leaveRequests.length > 0) {
+    return livePdfContext.leaveRequests;
+  }
+  try {
+    const rawReqs = localStorage.getItem('smartleave_requests');
+    if (rawReqs) {
+      const parsed = JSON.parse(rawReqs);
+      if (Array.isArray(parsed)) return parsed;
+    }
+  } catch (e) {}
+  return [];
+}
+
 /**
- * Resolve shared base employee profile from SmartLeave state / localStorage / req
+ * Resolve shared base employee profile from SmartLeave live state / localStorage / req
  */
 function resolveEmployeeBaseProfile(req) {
-  let savedUser = null;
-  let savedEmployees = [];
-  let savedQuotas = null;
+  let savedUser = livePdfContext.currentUser || null;
+  let savedEmployees = Array.isArray(livePdfContext.employees) && livePdfContext.employees.length > 0
+    ? livePdfContext.employees
+    : [];
+  let savedQuotas = livePdfContext.quotas || null;
 
-  try {
-    const rawUser = localStorage.getItem('smartleave_user');
-    if (rawUser) savedUser = JSON.parse(rawUser);
-  } catch (e) {}
+  if (!savedUser) {
+    try {
+      const rawUser = localStorage.getItem('smartleave_user');
+      if (rawUser) savedUser = JSON.parse(rawUser);
+    } catch (e) {}
+  }
 
-  try {
-    const rawEmployees =
-      localStorage.getItem('smartleave_employees') || localStorage.getItem('leaveflow_employees');
-    if (rawEmployees) savedEmployees = JSON.parse(rawEmployees) || [];
-  } catch (e) {}
+  if (savedEmployees.length === 0) {
+    try {
+      const rawEmployees =
+        localStorage.getItem('smartleave_employees') || localStorage.getItem('leaveflow_employees');
+      if (rawEmployees) savedEmployees = JSON.parse(rawEmployees) || [];
+    } catch (e) {}
+  }
 
-  try {
-    const rawQuotas =
-      localStorage.getItem('smartleave_quotas') || localStorage.getItem('leaveflow_quotas');
-    if (rawQuotas) savedQuotas = JSON.parse(rawQuotas);
-  } catch (e) {}
+  if (!savedQuotas) {
+    try {
+      const rawQuotas =
+        localStorage.getItem('smartleave_quotas') || localStorage.getItem('leaveflow_quotas');
+      if (rawQuotas) savedQuotas = JSON.parse(rawQuotas);
+    } catch (e) {}
+  }
 
   const empFromList = Array.isArray(savedEmployees)
-    ? savedEmployees.find(
-        (e) =>
-          (req.employeeId && e.id === req.employeeId) ||
-          (req.employeeName && e.name === req.employeeName)
-      )
+    ? savedEmployees.find((e) => isSameEmployeeEntity(e, req))
     : null;
 
-  const isCurrentUser =
-    savedUser &&
-    ((req.employeeId && savedUser.id === req.employeeId) ||
-      (req.employeeName && savedUser.name === req.employeeName));
+  const isCurrentUser = Boolean(savedUser && isSameEmployeeEntity(savedUser, req));
 
   // Merge user profile: active savedUser takes priority if matching, then employee directory, then req itself
   const employeeName =
@@ -411,7 +519,7 @@ function resolveEmployeeBaseProfile(req) {
 }
 
 /**
- * Resolve full existing employee profile, leave balance, and statistics from state/localStorage
+ * Resolve full existing employee profile, leave balance, and statistics from live D1 state
  */
 function resolveVacationEmployeeData(req) {
   const {
@@ -427,33 +535,75 @@ function resolveVacationEmployeeData(req) {
     approverName,
   } = resolveEmployeeBaseProfile(req);
 
-  const annualQuota = Number(savedQuotas?.vacation?.limit ?? 10);
-  const accumulatedDays = Number(
-    req.accumulatedVacation ?? (isCurrentUser ? savedUser?.accumulatedVacation : null) ?? empFromList?.accumulatedVacation ?? 0
-  );
+  const empVacLimit =
+    empFromList?.vacationLimit !== undefined && empFromList?.vacationLimit !== null
+      ? Number(empFromList.vacationLimit)
+      : isCurrentUser && savedQuotas?.vacation?.limit !== undefined
+      ? Number(savedQuotas.vacation.limit)
+      : 10;
+
+  const explicitAccumulated =
+    req.accumulatedVacation ??
+    (isCurrentUser ? savedUser?.accumulatedVacation : null) ??
+    empFromList?.accumulatedVacation;
+
+  let annualQuota = 10;
+  let accumulatedDays = 0;
+  if (explicitAccumulated !== undefined && explicitAccumulated !== null) {
+    accumulatedDays = Math.max(0, Number(explicitAccumulated) || 0);
+    annualQuota = Math.max(0, empVacLimit > accumulatedDays ? empVacLimit - accumulatedDays : 10);
+  } else if (empVacLimit > 10) {
+    annualQuota = 10;
+    accumulatedDays = empVacLimit - 10;
+  } else {
+    annualQuota = empVacLimit;
+    accumulatedDays = 0;
+  }
   const totalQuota = accumulatedDays + annualQuota;
   const thisLeaveDays = Number(req.days) || 1;
 
-  // Determine previously used vacation days cleanly and consistently with dashboard/admin tables
-  const isDefaultMainEmployee = false;
+  // คำนวณ "ลามาแล้ว" จากประวัติคำขอลาพักผ่อนที่ได้รับอนุมัติจริงในปีงบประมาณเดียวกัน (ก่อนคำขอนี้)
+  const allRequests = getAllLiveRequests(req);
+  const reqFiscalYearBE = getFiscalYearInfo(req.startDate || req.appliedDate || new Date()).fiscalYearBE;
+
+  const sameEmpApprovedVacationsInFY = allRequests.filter((r) => {
+    if (!r || !isApprovedLeaveStatus(r.status)) return false;
+    if (getLeaveCategory(r) !== 'vacation') return false;
+    if (!isSameEmployeeRequest(r, req, empFromList, employeeName)) return false;
+    if (Number(r.days || 0) <= 0) return false;
+    const rFy = getFiscalYearInfo(r.startDate || r.appliedDate || new Date()).fiscalYearBE;
+    return rFy === reqFiscalYearBE;
+  });
+
+  const priorApprovedVacations = sameEmpApprovedVacationsInFY.filter(
+    (r) => String(r.id) !== String(req.id) && isRequestPriorTo(r, req)
+  );
+
+  const priorDaysFromRequests = priorApprovedVacations.reduce(
+    (sum, r) => sum + (Number(r.days) || 0),
+    0
+  );
+  const allApprovedVacDaysInRequests = sameEmpApprovedVacationsInFY.reduce(
+    (sum, r) => sum + (Number(r.days) || 0),
+    0
+  );
 
   let previouslyUsed = 0;
   if (req.previouslyUsed !== undefined && req.previouslyUsed !== null) {
     previouslyUsed = Number(req.previouslyUsed) || 0;
-  } else if (isDefaultMainEmployee && savedQuotas?.vacation?.used !== undefined) {
-    const usedTotal = Number(savedQuotas.vacation.used) || 0;
-    previouslyUsed =
-      req.status === 'อนุมัติ' ? Math.max(0, usedTotal - thisLeaveDays) : usedTotal;
-  } else if (empFromList && empFromList.vacationRem !== undefined) {
-    const baseUsed = Math.max(0, annualQuota - Number(empFromList.vacationRem));
-    previouslyUsed = baseUsed;
-  } else if (isCurrentUser && savedQuotas?.vacation?.used !== undefined) {
-    const usedTotal = Number(savedQuotas.vacation.used) || 0;
-    previouslyUsed =
-      req.status === 'อนุมัติ' ? Math.max(0, usedTotal - thisLeaveDays) : usedTotal;
+  } else {
+    // ตรวจสอบกรณีแอดมินตั้งค่ายอดใช้ไปเริ่มต้นแบบ manual (มากกว่ายอดคำขอในระบบ)
+    const empUsedTotal =
+      empFromList?.vacationUsed !== undefined && empFromList?.vacationUsed !== null
+        ? Number(empFromList.vacationUsed) || 0
+        : isCurrentUser && savedQuotas?.vacation?.used !== undefined
+        ? Number(savedQuotas.vacation.used) || 0
+        : 0;
+    const manualBaselineExtra = Math.max(0, empUsedTotal - allApprovedVacDaysInRequests);
+    previouslyUsed = Number((priorDaysFromRequests + manualBaselineExtra).toFixed(2));
   }
 
-  const totalUsedWithThis = previouslyUsed + thisLeaveDays;
+  const totalUsedWithThis = Number((previouslyUsed + thisLeaveDays).toFixed(2));
 
   const substitute =
     req.substitute && req.substitute !== '-' && req.substitute !== 'ไม่มี'
@@ -501,6 +651,9 @@ function resolveVacationEmployeeData(req) {
 function resolveSickPersonalMaternityData(req) {
   const category = getLeaveCategory(req);
   const {
+    empFromList,
+    isCurrentUser,
+    savedQuotas,
     employeeName,
     title,
     department,
@@ -523,33 +676,20 @@ function resolveSickPersonalMaternityData(req) {
 
   const phoneText = phone || '-';
 
-  // Load saved requests from localStorage (or explicit req.allRequests) to find last leave & stats
-  let allRequests = [];
-  if (Array.isArray(req.allRequests)) {
-    allRequests = req.allRequests;
-  } else {
-    try {
-      const rawReqs = localStorage.getItem('smartleave_requests');
-      if (rawReqs) {
-        const parsed = JSON.parse(rawReqs);
-        if (Array.isArray(parsed)) allRequests = parsed;
-      }
-    } catch (e) {}
-  }
+  // ดึงคำขอลาทั้งหมดจากฐานข้อมูลสด (livePdfContext) เพื่อคำนวณสถิติ "ลามาแล้ว" ให้ตรง 100%
+  const allRequests = getAllLiveRequests(req);
+  const reqFiscalYearBE = getFiscalYearInfo(req.startDate || req.appliedDate || new Date()).fiscalYearBE;
 
-  const reqTime = parseComparableTimestamp(req);
+  const sameEmpApprovedInFY = allRequests.filter((r) => {
+    if (!r || !isApprovedLeaveStatus(r.status)) return false;
+    if (!isSameEmployeeRequest(r, req, empFromList, employeeName)) return false;
+    if (Number(r.days || 0) <= 0) return false;
+    const rFy = getFiscalYearInfo(r.startDate || r.appliedDate || new Date()).fiscalYearBE;
+    return rFy === reqFiscalYearBE;
+  });
 
-  const priorApproved = allRequests
-    .filter((r) => {
-      if (!r || r.id === req.id || r.status !== 'อนุมัติ') return false;
-      const sameEmp =
-        (req.employeeId && r.employeeId && r.employeeId === req.employeeId) ||
-        (employeeName && r.employeeName === employeeName);
-      if (!sameEmp) return false;
-      const rTime = parseComparableTimestamp(r);
-      if (reqTime && rTime && rTime > reqTime) return false;
-      return true;
-    })
+  const priorApproved = sameEmpApprovedInFY
+    .filter((r) => String(r.id) !== String(req.id) && isRequestPriorTo(r, req))
     .sort((a, b) => parseComparableTimestamp(b) - parseComparableTimestamp(a));
 
   // Previous leave of the SAME category (for "ข้าพเจ้าได้ลา ... ครั้งสุดท้ายตั้งแต่วันที่ ...")
@@ -566,8 +706,20 @@ function resolveSickPersonalMaternityData(req) {
   // Build statistics rows for ป่วย / กิจส่วนตัว / คลอดบุตร
   const buildRowStats = (cat) => {
     const catPrior = priorApproved.filter((r) => getLeaveCategory(r) === cat);
+    const catAllApproved = sameEmpApprovedInFY.filter((r) => getLeaveCategory(r) === cat);
     const prevCount = catPrior.length;
-    const prevDays = catPrior.reduce((sum, r) => sum + (Number(r.days) || 0), 0);
+    const priorDaysFromReqs = catPrior.reduce((sum, r) => sum + (Number(r.days) || 0), 0);
+    const allDaysFromReqs = catAllApproved.reduce((sum, r) => sum + (Number(r.days) || 0), 0);
+
+    const empCatUsed =
+      cat === 'sick'
+        ? Number(empFromList?.sickUsed ?? (isCurrentUser ? savedQuotas?.sick?.used : 0) ?? 0)
+        : cat === 'personal'
+        ? Number(empFromList?.personalUsed ?? (isCurrentUser ? savedQuotas?.personal?.used : 0) ?? 0)
+        : Number(empFromList?.maternityUsed ?? (isCurrentUser ? savedQuotas?.maternity?.used : 0) ?? 0);
+
+    const manualExtra = Math.max(0, empCatUsed - allDaysFromReqs);
+    const prevDays = Number((priorDaysFromReqs + manualExtra).toFixed(2));
     const isActive = cat === category;
 
     if (isActive) {
@@ -803,8 +955,8 @@ export async function generateVacationPdfBytes(req, options = {}) {
 
   const inkColor = rgb(0.04, 0.08, 0.2);
 
-  const drawFittedCentered = (text, centerX, y, baseSize = 11, maxWidth = 300, useBold = false) => {
-    const f = useBold ? fontBold : font;
+  const drawFittedCentered = (text, centerX, y, baseSize = 11, maxWidth = 300) => {
+    const f = font;
     const str = sanitizeTextForFont(f, text);
     if (!str) return;
     let size = baseSize;
@@ -822,8 +974,8 @@ export async function generateVacationPdfBytes(req, options = {}) {
     });
   };
 
-  const drawFittedLeft = (text, x, y, baseSize = 10.5, maxWidth = 300, useBold = false) => {
-    const f = useBold ? fontBold : font;
+  const drawFittedLeft = (text, x, y, baseSize = 10.5, maxWidth = 300) => {
+    const f = font;
     const str = sanitizeTextForFont(f, text);
     if (!str) return;
     let size = baseSize;
@@ -880,9 +1032,9 @@ export async function generateVacationPdfBytes(req, options = {}) {
   drawFittedCentered(data.title, L.signTitle.x, L.signTitle.y, 10.5, 128);
 
   // 8. Leave Statistics Table (สถิติการลาในปีงบประมาณนี้)
-  drawFittedCentered(String(data.previouslyUsed), L.statPrev.x, L.statPrev.y, 12, 50, true);
-  drawFittedCentered(String(data.thisLeaveDays), L.statThis.x, L.statThis.y, 12, 50, true);
-  drawFittedCentered(String(data.totalUsedWithThis), L.statTotal.x, L.statTotal.y, 12, 50, true);
+  drawFittedCentered(formatLeaveDays(data.previouslyUsed), L.statPrev.x, L.statPrev.y, 12, 50);
+  drawFittedCentered(formatLeaveDays(data.thisLeaveDays), L.statThis.x, L.statThis.y, 12, 50);
+  drawFittedCentered(formatLeaveDays(data.totalUsedWithThis), L.statTotal.x, L.statTotal.y, 12, 50);
 
   // 9. Handover / Substitute (ในระหว่างที่ข้าพเจ้าลาพักผ่อนมอบหมายให้ ...) - leave upper (ลงชื่อ) dotted lines blank for hand-signing
   if (data.substitute) {
@@ -924,8 +1076,8 @@ export async function generateSickPersonalMaternityPdfBytes(req, options = {}) {
 
   const inkColor = rgb(0.04, 0.08, 0.2);
 
-  const drawFittedCentered = (text, centerX, y, baseSize = 10.5, maxWidth = 300, useBold = false) => {
-    const f = useBold ? fontBold : font;
+  const drawFittedCentered = (text, centerX, y, baseSize = 10.5, maxWidth = 300) => {
+    const f = font;
     const str = sanitizeTextForFont(f, text);
     if (!str) return;
     let size = baseSize;
@@ -943,8 +1095,8 @@ export async function generateSickPersonalMaternityPdfBytes(req, options = {}) {
     });
   };
 
-  const drawFittedLeft = (text, x, y, baseSize = 10.5, maxWidth = 300, useBold = false) => {
-    const f = useBold ? fontBold : font;
+  const drawFittedLeft = (text, x, y, baseSize = 10.5, maxWidth = 300) => {
+    const f = font;
     const str = sanitizeTextForFont(f, text);
     if (!str) return;
     let size = baseSize;
@@ -1484,8 +1636,8 @@ export async function generateCancelLeavePdfBytes(req, options = {}) {
 
   const inkColor = rgb(0.04, 0.08, 0.2);
 
-  const drawFittedCentered = (text, centerX, y, baseSize = 11, maxWidth = 300, useBold = false) => {
-    const f = useBold ? fontBold : font;
+  const drawFittedCentered = (text, centerX, y, baseSize = 11, maxWidth = 300) => {
+    const f = font;
     const str = sanitizeTextForFont(f, text);
     if (!str) return;
     let size = baseSize;
@@ -1503,8 +1655,8 @@ export async function generateCancelLeavePdfBytes(req, options = {}) {
     });
   };
 
-  const drawFittedLeft = (text, x, y, baseSize = 10.5, maxWidth = 300, useBold = false) => {
-    const f = useBold ? fontBold : font;
+  const drawFittedLeft = (text, x, y, baseSize = 10.5, maxWidth = 300) => {
+    const f = font;
     const str = sanitizeTextForFont(f, text);
     if (!str) return;
     let size = baseSize;

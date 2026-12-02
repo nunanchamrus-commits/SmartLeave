@@ -80,7 +80,7 @@ function MainLayout() {
 
         {/* Content Body */}
         <main className="flex-1 px-3 sm:px-6 lg:px-8 pb-24 lg:pb-10">
-          <div className="max-w-7xl mx-auto">
+          <div className={desktopSidebarOpen ? 'max-w-7xl mx-auto' : 'max-w-none w-full mx-auto'}>
             <div key={activeTab} className="animate-fade-in-up">
               {activeView}
             </div>
