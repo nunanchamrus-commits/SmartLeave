@@ -365,6 +365,60 @@ function isApprovedLeaveStatus(status) {
   return s === 'อนุมัติ' || s === 'approved';
 }
 
+function normalizePersonName(name) {
+  return String(name || '')
+    .replace(/\s+/g, '')
+    .trim()
+    .toLowerCase();
+}
+
+function parseTimestampAny(val) {
+  if (!val) return 0;
+  if (val instanceof Date && !Number.isNaN(val.getTime())) return val.getTime();
+  if (typeof val === 'string') {
+    const trimmed = val.trim();
+    const isoMatch = trimmed.match(/^(\d{4})-(\d{1,2})-(\d{1,2})(?:[T\s](\d{1,2}):(\d{1,2})(?::(\d{1,2}))?)?/);
+    if (isoMatch) {
+      let y = parseInt(isoMatch[1], 10);
+      if (y > 2400) y -= 543;
+      const m = parseInt(isoMatch[2], 10) - 1;
+      const d = parseInt(isoMatch[3], 10);
+      const hh = isoMatch[4] ? parseInt(isoMatch[4], 10) : 0;
+      const mm = isoMatch[5] ? parseInt(isoMatch[5], 10) : 0;
+      const ss = isoMatch[6] ? parseInt(isoMatch[6], 10) : 0;
+      return new Date(y, m, d, hh, mm, ss).getTime();
+    }
+    const thaiMatch = trimmed.match(/(\d{1,2})\s+([^\s]+)\s+(\d{4})/);
+    if (thaiMatch) {
+      const d = parseInt(thaiMatch[1], 10);
+      const mStr = thaiMatch[2];
+      let y = parseInt(thaiMatch[3], 10);
+      if (y > 2400) y -= 543;
+      const mIdx =
+        MONTHS_THAI_SHORT_MAP[mStr] !== undefined
+          ? MONTHS_THAI_SHORT_MAP[mStr]
+          : MONTHS_THAI_FULL.indexOf(mStr);
+      if (!Number.isNaN(y) && mIdx >= 0 && !Number.isNaN(d)) {
+        const timeMatch = trimmed.match(/(\d{1,2}):(\d{2})/);
+        const hh = timeMatch ? parseInt(timeMatch[1], 10) : 0;
+        const mm = timeMatch ? parseInt(timeMatch[2], 10) : 0;
+        return new Date(y, mIdx, d, hh, mm).getTime();
+      }
+    }
+  }
+  const parsed = new Date(val);
+  return Number.isNaN(parsed.getTime()) ? 0 : parsed.getTime();
+}
+
+function getRequestFiscalYearBE(req) {
+  const ts =
+    parseTimestampAny(req?.startDate) ||
+    parseTimestampAny(req?.dateRange) ||
+    parseTimestampAny(req?.appliedDate) ||
+    Date.now();
+  return getFiscalYearInfo(new Date(ts)).fiscalYearBE;
+}
+
 function isSameEmployeeEntity(emp, req) {
   if (!emp || !req) return false;
   const reqUid = cleanNumericId(req.userId ?? req.user_id);
@@ -380,8 +434,8 @@ function isSameEmployeeEntity(emp, req) {
   const reqEmail = String(req.employeeEmail || req.email || '').trim().toLowerCase();
   const empEmail = String(emp.email || '').trim().toLowerCase();
   if (reqEmail && empEmail && reqEmail === empEmail) return true;
-  const reqName = String(req.employeeName || '').trim();
-  const empName = String(emp.name || '').trim();
+  const reqName = normalizePersonName(req.employeeName);
+  const empName = normalizePersonName(emp.name);
   if (reqName && empName && reqName === empName) return true;
   return false;
 }
@@ -402,22 +456,27 @@ function isSameEmployeeRequest(r, req, empFromList, employeeName) {
   const rEmail = String(r.employeeEmail || r.email || '').trim().toLowerCase();
   const reqEmail = String(req.employeeEmail || req.email || empFromList?.email || '').trim().toLowerCase();
   if (rEmail && reqEmail && rEmail === reqEmail) return true;
-  const rName = String(r.employeeName || '').trim();
-  const targetName = String(req.employeeName || employeeName || empFromList?.name || '').trim();
+  const rName = normalizePersonName(r.employeeName);
+  const targetName = normalizePersonName(req.employeeName || employeeName || empFromList?.name);
   if (rName && targetName && rName === targetName) return true;
   return false;
 }
 
 function isRequestPriorTo(r, req) {
+  // หากคำขอปัจจุบันยังไม่ได้รับอนุมัติ (เช่น PREVIEW / ยังไม่ยื่นเอกสาร / อยู่ระหว่างตรวจสอบ)
+  // คำขออื่นที่ได้รับอนุมัติแล้วในปีงบประมาณเดียวกันทั้งหมดถือว่า "ลามาแล้ว"
+  if (!isApprovedLeaveStatus(req?.status) || String(req?.id) === 'PREVIEW') {
+    return true;
+  }
   const rTime = parseComparableTimestamp(r);
   const reqTime = parseComparableTimestamp(req);
   if (rTime && reqTime) {
     if (rTime < reqTime) return true;
     if (rTime > reqTime) return false;
   }
-  // Same startDate (or missing date): break tie using createdAt or numeric ID so only earlier requests count
-  const rCreated = r.createdAt ? new Date(r.createdAt).getTime() : 0;
-  const reqCreated = req.createdAt ? new Date(req.createdAt).getTime() : 0;
+  // Same startDate (or missing date): break tie using createdAt/appliedDate or numeric ID
+  const rCreated = parseTimestampAny(r.createdAt || r.appliedDate);
+  const reqCreated = parseTimestampAny(req.createdAt || req.appliedDate);
   if (rCreated && reqCreated && rCreated !== reqCreated) {
     return rCreated < reqCreated;
   }
@@ -564,14 +623,15 @@ function resolveVacationEmployeeData(req) {
 
   // คำนวณ "ลามาแล้ว" จากประวัติคำขอลาพักผ่อนที่ได้รับอนุมัติจริงในปีงบประมาณเดียวกัน (ก่อนคำขอนี้)
   const allRequests = getAllLiveRequests(req);
-  const reqFiscalYearBE = getFiscalYearInfo(req.startDate || req.appliedDate || new Date()).fiscalYearBE;
+  const reqFiscalYearBE = getRequestFiscalYearBE(req);
+  const currentFiscalYearBE = getFiscalYearInfo(new Date()).fiscalYearBE;
 
   const sameEmpApprovedVacationsInFY = allRequests.filter((r) => {
     if (!r || !isApprovedLeaveStatus(r.status)) return false;
     if (getLeaveCategory(r) !== 'vacation') return false;
     if (!isSameEmployeeRequest(r, req, empFromList, employeeName)) return false;
     if (Number(r.days || 0) <= 0) return false;
-    const rFy = getFiscalYearInfo(r.startDate || r.appliedDate || new Date()).fiscalYearBE;
+    const rFy = getRequestFiscalYearBE(r);
     return rFy === reqFiscalYearBE;
   });
 
@@ -592,15 +652,24 @@ function resolveVacationEmployeeData(req) {
   if (req.previouslyUsed !== undefined && req.previouslyUsed !== null) {
     previouslyUsed = Number(req.previouslyUsed) || 0;
   } else {
-    // ตรวจสอบกรณีแอดมินตั้งค่ายอดใช้ไปเริ่มต้นแบบ manual (มากกว่ายอดคำขอในระบบ)
+    // ตรวจสอบยอดใช้ไปจากโควตาพนักงาน (เฉพาะปีงบประมาณปัจจุบัน) เพื่อรองรับกรณีแอดมินตั้งค่ายอดใช้ไปเริ่มต้นแบบ manual
     const empUsedTotal =
-      empFromList?.vacationUsed !== undefined && empFromList?.vacationUsed !== null
-        ? Number(empFromList.vacationUsed) || 0
-        : isCurrentUser && savedQuotas?.vacation?.used !== undefined
-        ? Number(savedQuotas.vacation.used) || 0
+      reqFiscalYearBE === currentFiscalYearBE
+        ? empFromList?.vacationUsed !== undefined && empFromList?.vacationUsed !== null
+          ? Number(empFromList.vacationUsed) || 0
+          : isCurrentUser && savedQuotas?.vacation?.used !== undefined
+          ? Number(savedQuotas.vacation.used) || 0
+          : 0
         : 0;
-    const manualBaselineExtra = Math.max(0, empUsedTotal - allApprovedVacDaysInRequests);
-    previouslyUsed = Number((priorDaysFromRequests + manualBaselineExtra).toFixed(2));
+
+    if (sameEmpApprovedVacationsInFY.length === 0 && empUsedTotal > 0) {
+      previouslyUsed = isApprovedLeaveStatus(req.status)
+        ? Math.max(0, Number((empUsedTotal - thisLeaveDays).toFixed(2)))
+        : Number(empUsedTotal.toFixed(2));
+    } else {
+      const manualBaselineExtra = Math.max(0, empUsedTotal - allApprovedVacDaysInRequests);
+      previouslyUsed = Number((priorDaysFromRequests + manualBaselineExtra).toFixed(2));
+    }
   }
 
   const totalUsedWithThis = Number((previouslyUsed + thisLeaveDays).toFixed(2));
@@ -678,13 +747,13 @@ function resolveSickPersonalMaternityData(req) {
 
   // ดึงคำขอลาทั้งหมดจากฐานข้อมูลสด (livePdfContext) เพื่อคำนวณสถิติ "ลามาแล้ว" ให้ตรง 100%
   const allRequests = getAllLiveRequests(req);
-  const reqFiscalYearBE = getFiscalYearInfo(req.startDate || req.appliedDate || new Date()).fiscalYearBE;
+  const reqFiscalYearBE = getRequestFiscalYearBE(req);
 
   const sameEmpApprovedInFY = allRequests.filter((r) => {
     if (!r || !isApprovedLeaveStatus(r.status)) return false;
     if (!isSameEmployeeRequest(r, req, empFromList, employeeName)) return false;
     if (Number(r.days || 0) <= 0) return false;
-    const rFy = getFiscalYearInfo(r.startDate || r.appliedDate || new Date()).fiscalYearBE;
+    const rFy = getRequestFiscalYearBE(r);
     return rFy === reqFiscalYearBE;
   });
 
