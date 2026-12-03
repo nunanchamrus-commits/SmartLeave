@@ -132,6 +132,70 @@ export const PDF_LAYOUT_DEFAULTS = {
     approverMonth: { label: 'วันที่อนุมัติ (เดือน)', x: 395.7, y: 96.0 },
     approverYear: { label: 'วันที่อนุมัติ (พ.ศ.)', x: 458.4, y: 96.0 },
   },
+  ordination: {
+    writtenAt: { label: 'เขียนที่', x: 460.7, y: 732.5 },
+    dateDay: { label: 'วันที่ (วัน)', x: 337.0, y: 713.5 },
+    dateMonth: { label: 'วันที่ (เดือน)', x: 414.8, y: 713.5 },
+    dateYear: { label: 'วันที่ (พ.ศ.)', x: 512.3, y: 713.5 },
+    name: { label: 'ชื่อผู้ขอลา', x: 268.8, y: 632.5 },
+    title: { label: 'ตำแหน่ง', x: 471.0, y: 632.5 },
+    department: { label: 'สังกัด', x: 118.0, y: 613.5, align: 'left' },
+    birthDate: { label: 'เกิดวันที่', x: 205.8, y: 594.5 },
+    govStartDate: { label: 'เข้ารับราชการเมื่อวันที่', x: 464.1, y: 594.5 },
+    checkNever: { label: 'ติ๊ก ยังไม่เคยอุปสมบท', x: 178.1, y: 577.5, type: 'check' },
+    checkEver: { label: 'ติ๊ก เคยอุปสมบท', x: 260.0, y: 577.5, type: 'check' },
+    templeName: { label: 'อุปสมบท ณ วัด', x: 187.8, y: 556.5 },
+    templeLoc: { label: 'วัดตั้งอยู่ ณ', x: 352.1, y: 556.5 },
+    ordainDate: { label: 'กำหนดวันที่อุปสมบท', x: 500.1, y: 556.5 },
+    stayTempleName: { label: 'จำพรรษาอยู่ ณ วัด', x: 282.0, y: 537.5 },
+    stayTempleLoc: { label: 'วัดจำพรรษาตั้งอยู่ ณ', x: 475.8, y: 537.5 },
+    thisDays: { label: 'มีกำหนด (วัน)', x: 246.2, y: 518.5 },
+    startDate: { label: 'ตั้งแต่วันที่', x: 365.2, y: 518.5 },
+    endDate: { label: 'ถึงวันที่', x: 494.9, y: 518.5 },
+    signName: { label: 'ชื่อผู้ลงนาม', x: 402.5, y: 430.5 },
+  },
+  hajj: {
+    writtenAt: { label: 'เขียนที่', x: 460.7, y: 737.0 },
+    dateDay: { label: 'วันที่ (วัน)', x: 337.0, y: 718.0 },
+    dateMonth: { label: 'วันที่ (เดือน)', x: 414.8, y: 718.0 },
+    dateYear: { label: 'วันที่ (พ.ศ.)', x: 512.3, y: 718.0 },
+    name: { label: 'ชื่อผู้ขอลา', x: 268.8, y: 637.0 },
+    title: { label: 'ตำแหน่ง', x: 471.0, y: 637.0 },
+    department: { label: 'สังกัด', x: 118.0, y: 618.0, align: 'left' },
+    govStartDate: { label: 'เข้ารับราชการเมื่อวันที่', x: 188.0, y: 599.5, align: 'left' },
+    checkNever: { label: 'ติ๊ก ยังไม่เคยไปฮัจย์', x: 178.1, y: 582.0, type: 'check' },
+    checkEver: { label: 'ติ๊ก เคยไปฮัจย์', x: 260.0, y: 582.0, type: 'check' },
+    startDate: { label: 'ตั้งแต่วันที่', x: 480.3, y: 561.0 },
+    endDate: { label: 'ถึงวันที่', x: 200.8, y: 542.0 },
+    thisDays: { label: 'มีกำหนด (วัน)', x: 343.0, y: 542.0 },
+    signName: { label: 'ชื่อผู้ลงนาม', x: 402.5, y: 454.0 },
+  },
+  paternity: {
+    writtenAt: { label: 'เขียนที่', x: 460.8, y: 770.0 },
+    dateDay: { label: 'วันที่ (วัน)', x: 349.5, y: 746.0 },
+    dateMonth: { label: 'วันที่ (เดือน)', x: 429.1, y: 746.0 },
+    dateYear: { label: 'วันที่ (พ.ศ.)', x: 514.1, y: 746.0 },
+    addressee: { label: 'เรียน', x: 122.0, y: 698.0, align: 'left' },
+    name: { label: 'ชื่อผู้ขอลา', x: 285.7, y: 674.0 },
+    title: { label: 'ตำแหน่ง', x: 471.7, y: 674.0 },
+    level: { label: 'ระดับ', x: 176.2, y: 649.5 },
+    department: { label: 'สังกัด', x: 266.0, y: 649.5, align: 'left' },
+    wifeName: { label: 'ชื่อภริยา', x: 439.3, y: 625.5 },
+    deliveryDay: { label: 'วันคลอดบุตร (วัน)', x: 190.8, y: 601.5 },
+    deliveryMonth: { label: 'วันคลอดบุตร (เดือน)', x: 249.2, y: 601.5 },
+    deliveryYear: { label: 'วันคลอดบุตร (พ.ศ.)', x: 307.9, y: 601.5 },
+    startDay: { label: 'วันเริ่มลา (วัน)', x: 121.2, y: 577.5 },
+    startMonth: { label: 'วันเริ่มลา (เดือน)', x: 179.6, y: 577.5 },
+    startYear: { label: 'วันเริ่มลา (พ.ศ.)', x: 238.2, y: 577.5 },
+    endDay: { label: 'วันสิ้นสุดลา (วัน)', x: 296.2, y: 577.5 },
+    endMonth: { label: 'วันสิ้นสุดลา (เดือน)', x: 354.4, y: 577.5 },
+    endYear: { label: 'วันสิ้นสุดลา (พ.ศ.)', x: 413.1, y: 577.5 },
+    thisDays: { label: 'มีกำหนด (วันทำการ)', x: 481.8, y: 577.5 },
+    contactL1: { label: 'ติดต่อได้ที่ (บรรทัด 1)', x: 234.0, y: 553.5, align: 'left' },
+    contactL2: { label: 'ติดต่อได้ที่ (บรรทัด 2)', x: 94.0, y: 529.5, align: 'left' },
+    phone: { label: 'หมายเลขโทรศัพท์', x: 412.0, y: 529.5, align: 'left' },
+    signName: { label: 'ชื่อผู้ลงนาม', x: 429.6, y: 457.0 },
+  },
 };
 
 /**
@@ -254,6 +318,26 @@ export function getLeaveCategory(req) {
     (req.type && (req.type.includes('พักผ่อน') || req.type.includes('พักร้อน')))
   ) {
     return 'vacation';
+  }
+  if (req.typeKey === 'paternity' || (req.type && req.type.includes('ภริยา'))) {
+    return 'paternity';
+  }
+  if (
+    req.ordinationSubType === 'hajj' ||
+    req.typeKey === 'hajj' ||
+    (req.type && req.type.includes('ฮัจย์') && !req.type.includes('อุปสมบท')) ||
+    ((req.typeKey === 'ordination' || (req.type && req.type.includes('อุปสมบท'))) &&
+      typeof req.reason === 'string' &&
+      req.reason.includes('ฮัจย์'))
+  ) {
+    return 'hajj';
+  }
+  if (
+    req.ordinationSubType === 'ordination' ||
+    req.typeKey === 'ordination' ||
+    (req.type && req.type.includes('อุปสมบท'))
+  ) {
+    return 'ordination';
   }
   if (req.typeKey === 'sick' || (req.type && req.type.includes('ป่วย'))) {
     return 'sick';
@@ -1003,6 +1087,39 @@ async function loadCancelLeaveAssets() {
   return { templateBytes, fontRegBytes, fontBoldBytes };
 }
 
+async function loadOrdinationAssets() {
+  const [{ fontRegBytes, fontBoldBytes }, templateBytes] = await Promise.all([
+    loadFontBytes(),
+    loadTemplateBytes('ordination', [
+      '/ordination-leave-template.pdf',
+      encodeURI('/แบบใบลาอุปสมบท.pdf'),
+    ]),
+  ]);
+  return { templateBytes, fontRegBytes, fontBoldBytes };
+}
+
+async function loadHajjAssets() {
+  const [{ fontRegBytes, fontBoldBytes }, templateBytes] = await Promise.all([
+    loadFontBytes(),
+    loadTemplateBytes('hajj', [
+      '/hajj-leave-template.pdf',
+      encodeURI('/แบบใบลาไปประกอบพิธีฮัจย์.pdf'),
+    ]),
+  ]);
+  return { templateBytes, fontRegBytes, fontBoldBytes };
+}
+
+async function loadPaternityAssets() {
+  const [{ fontRegBytes, fontBoldBytes }, templateBytes] = await Promise.all([
+    loadFontBytes(),
+    loadTemplateBytes('paternity', [
+      '/paternity-leave-template.pdf',
+      encodeURI('/แบบใบลาไปช่วยเหลือภริยาที่คลอดบุตร.pdf'),
+    ]),
+  ]);
+  return { templateBytes, fontRegBytes, fontBoldBytes };
+}
+
 /**
  * Fill the official "ใบลาพักผ่อน.pdf" template directly using pdf-lib & Sarabun Thai font
  */
@@ -1674,9 +1791,304 @@ function getSlipFilenamePrefix(category) {
       return 'แบบใบลากิจส่วนตัว';
     case 'maternity':
       return 'แบบใบลาคลอดบุตร';
+    case 'ordination':
+      return 'แบบใบลาอุปสมบท';
+    case 'hajj':
+      return 'แบบใบลาไปประกอบพิธีฮัจย์';
+    case 'paternity':
+      return 'แบบใบลาไปช่วยเหลือภริยาที่คลอดบุตร';
     default:
       return 'ใบขออนุมัติการลา';
   }
+}
+
+/**
+ * Fill the official "แบบใบลาอุปสมบท.pdf" template
+ */
+export async function generateOrdinationPdfBytes(req, options = {}) {
+  const { templateBytes, fontRegBytes, fontBoldBytes } = await loadOrdinationAssets();
+  const templateDoc = await PDFDocument.load(templateBytes);
+  const { width, height } = templateDoc.getPages()[0].getSize();
+
+  const pdfDoc = await PDFDocument.create();
+  pdfDoc.registerFontkit(fontkit);
+  const [embeddedPage] = await pdfDoc.embedPdf(templateBytes, [0]);
+  const page = pdfDoc.addPage([width, height]);
+  page.drawPage(embeddedPage, { x: 0, y: 0, width, height });
+
+  const font = await pdfDoc.embedFont(fontRegBytes, { subset: false });
+  const fontBold = await pdfDoc.embedFont(fontBoldBytes, { subset: false });
+  const inkColor = rgb(0.04, 0.08, 0.2);
+
+  const drawFittedCentered = (text, centerX, y, baseSize = 11, maxWidth = 300) => {
+    const str = sanitizeTextForFont(font, text);
+    if (!str) return;
+    let size = baseSize;
+    let w = font.widthOfTextAtSize(str, size);
+    while (w > maxWidth && size > 6.5) {
+      size -= 0.4;
+      w = font.widthOfTextAtSize(str, size);
+    }
+    page.drawText(str, { x: Math.round((centerX - w / 2) * 10) / 10, y, size, font, color: inkColor });
+  };
+
+  const drawFittedLeft = (text, x, y, baseSize = 11, maxWidth = 300) => {
+    const str = sanitizeTextForFont(font, text);
+    if (!str) return;
+    let size = baseSize;
+    let w = font.widthOfTextAtSize(str, size);
+    while (w > maxWidth && size > 6.5) {
+      size -= 0.4;
+      w = font.widthOfTextAtSize(str, size);
+    }
+    page.drawText(str, { x, y, size, font, color: inkColor });
+  };
+
+  const drawCheck = (cx, cy) => {
+    page.drawLine({ start: { x: cx - 3.2, y: cy + 0.2 }, end: { x: cx - 0.6, y: cy - 2.6 }, thickness: 1.6, color: inkColor });
+    page.drawLine({ start: { x: cx - 0.6, y: cy - 2.6 }, end: { x: cx + 4.0, y: cy + 3.4 }, thickness: 1.6, color: inkColor });
+  };
+
+  const now = new Date();
+  const appliedParts = parseDateParts(req.appliedDate, now);
+  const startParts = parseDateParts(req.startDate, now);
+  const endParts = parseDateParts(req.endDate, req.startDate ? new Date(req.startDate) : now);
+  const data = resolveEmployeeBaseProfile(req);
+  const L = getPdfLayouts(options.layoutOverrides).ordination;
+
+  const deptFull = data.department.includes('สำนักงานสหกรณ์จังหวัดขอนแก่น')
+    ? data.department
+    : `${data.department} สำนักงานสหกรณ์จังหวัดขอนแก่น`;
+
+  drawFittedCentered('สำนักงานสหกรณ์จังหวัดขอนแก่น', L.writtenAt.x, L.writtenAt.y, 11, 168);
+  drawFittedCentered(String(appliedParts.day), L.dateDay.x, L.dateDay.y, 11, 24);
+  drawFittedCentered(String(appliedParts.month), L.dateMonth.x, L.dateMonth.y, 11, 84);
+  drawFittedCentered(String(appliedParts.year), L.dateYear.x, L.dateYear.y, 11, 68);
+
+  drawFittedCentered(data.employeeName, L.name.x, L.name.y, 11, 176);
+  drawFittedCentered(data.title, L.title.x, L.title.y, 11, 150);
+  drawFittedLeft(deptFull, L.department.x, L.department.y, 11, 424);
+
+  if (req.birthDate) drawFittedCentered(req.birthDate, L.birthDate.x, L.birthDate.y, 10.5, 158);
+  if (req.govStartDate) drawFittedCentered(req.govStartDate, L.govStartDate.x, L.govStartDate.y, 10.5, 160);
+
+  if (req.hasOrdainedBefore === true) {
+    drawCheck(L.checkEver.x, L.checkEver.y);
+  } else if (req.hasOrdainedBefore === false) {
+    drawCheck(L.checkNever.x, L.checkNever.y);
+  }
+
+  if (req.templeName) drawFittedCentered(req.templeName, L.templeName.x, L.templeName.y, 10.5, 144);
+  if (req.templeLoc) drawFittedCentered(req.templeLoc, L.templeLoc.x, L.templeLoc.y, 10.5, 98);
+  if (req.ordainDate) drawFittedCentered(req.ordainDate, L.ordainDate.x, L.ordainDate.y, 10.5, 92);
+  if (req.stayTempleName) drawFittedCentered(req.stayTempleName, L.stayTempleName.x, L.stayTempleName.y, 10.5, 162);
+  if (req.stayTempleLoc) drawFittedCentered(req.stayTempleLoc, L.stayTempleLoc.x, L.stayTempleLoc.y, 10.5, 140);
+
+  const startStr = `${startParts.day} ${startParts.shortMonth} ${startParts.year}`;
+  const endStr = `${endParts.day} ${endParts.shortMonth} ${endParts.year}`;
+  drawFittedCentered(formatLeaveDays(req.days || 1), L.thisDays.x, L.thisDays.y, 11, 26);
+  drawFittedCentered(startStr, L.startDate.x, L.startDate.y, 10.5, 90);
+  drawFittedCentered(endStr, L.endDate.x, L.endDate.y, 10.5, 102);
+  drawFittedCentered(data.employeeName, L.signName.x, L.signName.y, 11, 160);
+
+  await fixZeroWidthGlyphs(pdfDoc, font);
+  await fixZeroWidthGlyphs(pdfDoc, fontBold);
+  return await pdfDoc.save();
+}
+
+/**
+ * Fill the official "แบบใบลาไปประกอบพิธีฮัจย์.pdf" template
+ */
+export async function generateHajjPdfBytes(req, options = {}) {
+  const { templateBytes, fontRegBytes, fontBoldBytes } = await loadHajjAssets();
+  const templateDoc = await PDFDocument.load(templateBytes);
+  const { width, height } = templateDoc.getPages()[0].getSize();
+
+  const pdfDoc = await PDFDocument.create();
+  pdfDoc.registerFontkit(fontkit);
+  const [embeddedPage] = await pdfDoc.embedPdf(templateBytes, [0]);
+  const page = pdfDoc.addPage([width, height]);
+  page.drawPage(embeddedPage, { x: 0, y: 0, width, height });
+
+  const font = await pdfDoc.embedFont(fontRegBytes, { subset: false });
+  const fontBold = await pdfDoc.embedFont(fontBoldBytes, { subset: false });
+  const inkColor = rgb(0.04, 0.08, 0.2);
+
+  const drawFittedCentered = (text, centerX, y, baseSize = 11, maxWidth = 300) => {
+    const str = sanitizeTextForFont(font, text);
+    if (!str) return;
+    let size = baseSize;
+    let w = font.widthOfTextAtSize(str, size);
+    while (w > maxWidth && size > 6.5) {
+      size -= 0.4;
+      w = font.widthOfTextAtSize(str, size);
+    }
+    page.drawText(str, { x: Math.round((centerX - w / 2) * 10) / 10, y, size, font, color: inkColor });
+  };
+
+  const drawFittedLeft = (text, x, y, baseSize = 11, maxWidth = 300) => {
+    const str = sanitizeTextForFont(font, text);
+    if (!str) return;
+    let size = baseSize;
+    let w = font.widthOfTextAtSize(str, size);
+    while (w > maxWidth && size > 6.5) {
+      size -= 0.4;
+      w = font.widthOfTextAtSize(str, size);
+    }
+    page.drawText(str, { x, y, size, font, color: inkColor });
+  };
+
+  const drawCheck = (cx, cy) => {
+    page.drawLine({ start: { x: cx - 3.2, y: cy + 0.2 }, end: { x: cx - 0.6, y: cy - 2.6 }, thickness: 1.6, color: inkColor });
+    page.drawLine({ start: { x: cx - 0.6, y: cy - 2.6 }, end: { x: cx + 4.0, y: cy + 3.4 }, thickness: 1.6, color: inkColor });
+  };
+
+  const now = new Date();
+  const appliedParts = parseDateParts(req.appliedDate, now);
+  const startParts = parseDateParts(req.startDate, now);
+  const endParts = parseDateParts(req.endDate, req.startDate ? new Date(req.startDate) : now);
+  const data = resolveEmployeeBaseProfile(req);
+  const L = getPdfLayouts(options.layoutOverrides).hajj;
+
+  const deptFull = data.department.includes('สำนักงานสหกรณ์จังหวัดขอนแก่น')
+    ? data.department
+    : `${data.department} สำนักงานสหกรณ์จังหวัดขอนแก่น`;
+
+  drawFittedCentered('สำนักงานสหกรณ์จังหวัดขอนแก่น', L.writtenAt.x, L.writtenAt.y, 11, 168);
+  drawFittedCentered(String(appliedParts.day), L.dateDay.x, L.dateDay.y, 11, 24);
+  drawFittedCentered(String(appliedParts.month), L.dateMonth.x, L.dateMonth.y, 11, 84);
+  drawFittedCentered(String(appliedParts.year), L.dateYear.x, L.dateYear.y, 11, 68);
+
+  drawFittedCentered(data.employeeName, L.name.x, L.name.y, 11, 176);
+  drawFittedCentered(data.title, L.title.x, L.title.y, 11, 150);
+  drawFittedLeft(deptFull, L.department.x, L.department.y, 11, 424);
+
+  if (req.govStartDate) drawFittedLeft(req.govStartDate, L.govStartDate.x, L.govStartDate.y, 10.5, 354);
+
+  if (req.hasHajjBefore === true) {
+    drawCheck(L.checkEver.x, L.checkEver.y);
+  } else if (req.hasHajjBefore === false) {
+    drawCheck(L.checkNever.x, L.checkNever.y);
+  }
+
+  const startStr = `${startParts.day} ${startParts.month} ${startParts.year}`;
+  const endStr = `${endParts.day} ${endParts.month} ${endParts.year}`;
+  drawFittedCentered(startStr, L.startDate.x, L.startDate.y, 10.5, 132);
+  drawFittedCentered(endStr, L.endDate.x, L.endDate.y, 10.5, 158);
+  drawFittedCentered(formatLeaveDays(req.days || 1), L.thisDays.x, L.thisDays.y, 11, 36);
+  drawFittedCentered(data.employeeName, L.signName.x, L.signName.y, 11, 160);
+
+  await fixZeroWidthGlyphs(pdfDoc, font);
+  await fixZeroWidthGlyphs(pdfDoc, fontBold);
+  return await pdfDoc.save();
+}
+
+/**
+ * Fill the official "แบบใบลาไปช่วยเหลือภริยาที่คลอดบุตร.pdf" template
+ */
+export async function generatePaternityPdfBytes(req, options = {}) {
+  const { templateBytes, fontRegBytes, fontBoldBytes } = await loadPaternityAssets();
+  const templateDoc = await PDFDocument.load(templateBytes);
+  const { width, height } = templateDoc.getPages()[0].getSize();
+
+  const pdfDoc = await PDFDocument.create();
+  pdfDoc.registerFontkit(fontkit);
+  const [embeddedPage] = await pdfDoc.embedPdf(templateBytes, [0]);
+  const page = pdfDoc.addPage([width, height]);
+  page.drawPage(embeddedPage, { x: 0, y: 0, width, height });
+
+  const font = await pdfDoc.embedFont(fontRegBytes, { subset: false });
+  const fontBold = await pdfDoc.embedFont(fontBoldBytes, { subset: false });
+  const inkColor = rgb(0.04, 0.08, 0.2);
+
+  const drawFittedCentered = (text, centerX, y, baseSize = 11, maxWidth = 300) => {
+    const str = sanitizeTextForFont(font, text);
+    if (!str) return;
+    let size = baseSize;
+    let w = font.widthOfTextAtSize(str, size);
+    while (w > maxWidth && size > 6.5) {
+      size -= 0.4;
+      w = font.widthOfTextAtSize(str, size);
+    }
+    page.drawText(str, { x: Math.round((centerX - w / 2) * 10) / 10, y, size, font, color: inkColor });
+  };
+
+  const drawFittedLeft = (text, x, y, baseSize = 11, maxWidth = 300) => {
+    const str = sanitizeTextForFont(font, text);
+    if (!str) return;
+    let size = baseSize;
+    let w = font.widthOfTextAtSize(str, size);
+    while (w > maxWidth && size > 6.5) {
+      size -= 0.4;
+      w = font.widthOfTextAtSize(str, size);
+    }
+    page.drawText(str, { x, y, size, font, color: inkColor });
+  };
+
+  const now = new Date();
+  const appliedParts = parseDateParts(req.appliedDate, now);
+  const startParts = parseDateParts(req.startDate, now);
+  const endParts = parseDateParts(req.endDate, req.startDate ? new Date(req.startDate) : now);
+  const data = resolveEmployeeBaseProfile(req);
+  const L = getPdfLayouts(options.layoutOverrides).paternity;
+
+  const deptFull = data.department.includes('สำนักงานสหกรณ์จังหวัดขอนแก่น')
+    ? data.department
+    : `${data.department} สำนักงานสหกรณ์จังหวัดขอนแก่น`;
+
+  drawFittedCentered('สำนักงานสหกรณ์จังหวัดขอนแก่น', L.writtenAt.x, L.writtenAt.y, 10.5, 150);
+  drawFittedCentered(String(appliedParts.day), L.dateDay.x, L.dateDay.y, 11, 26);
+  drawFittedCentered(String(appliedParts.month), L.dateMonth.x, L.dateMonth.y, 11, 84);
+  drawFittedCentered(String(appliedParts.year), L.dateYear.x, L.dateYear.y, 11, 44);
+
+  drawFittedLeft('สหกรณ์จังหวัดขอนแก่น', L.addressee.x, L.addressee.y, 11, 152);
+  drawFittedCentered(data.employeeName, L.name.x, L.name.y, 11, 166);
+  drawFittedCentered(data.title, L.title.x, L.title.y, 10.5, 126);
+  if (req.level) drawFittedCentered(req.level, L.level.x, L.level.y, 10.5, 120);
+  drawFittedLeft(deptFull, L.department.x, L.department.y, 10.5, 268);
+
+  if (req.wifeName) drawFittedCentered(req.wifeName, L.wifeName.x, L.wifeName.y, 11, 192);
+  if (req.deliveryDate) {
+    const delParts = parseDateParts(req.deliveryDate, now);
+    drawFittedCentered(String(delParts.day), L.deliveryDay.x, L.deliveryDay.y, 10.5, 24);
+    drawFittedCentered(String(delParts.month), L.deliveryMonth.x, L.deliveryMonth.y, 10, 46);
+    drawFittedCentered(String(delParts.year), L.deliveryYear.x, L.deliveryYear.y, 10, 28);
+  }
+
+  drawFittedCentered(String(startParts.day), L.startDay.x, L.startDay.y, 10.5, 24);
+  drawFittedCentered(String(startParts.month), L.startMonth.x, L.startMonth.y, 10, 46);
+  drawFittedCentered(String(startParts.year), L.startYear.x, L.startYear.y, 10, 28);
+  drawFittedCentered(String(endParts.day), L.endDay.x, L.endDay.y, 10.5, 24);
+  drawFittedCentered(String(endParts.month), L.endMonth.x, L.endMonth.y, 10, 46);
+  drawFittedCentered(String(endParts.year), L.endYear.x, L.endYear.y, 10, 28);
+  drawFittedCentered(formatLeaveDays(req.days || 1), L.thisDays.x, L.thisDays.y, 11, 28);
+
+  const contactText =
+    (req.contactAddress && String(req.contactAddress).trim()) ||
+    (req.reason && String(req.reason).trim()) ||
+    `ติดต่อได้ทางระบบ SmartLeave (${data.department})`;
+  const [c1, c2] = wrapTextForLines(font, contactText, 10.5, [300, 234]);
+  if (c1) drawFittedLeft(c1, L.contactL1.x, L.contactL1.y, 10.5, 300);
+  if (c2) drawFittedLeft(c2, L.contactL2.x, L.contactL2.y, 10.5, 234);
+  if (data.phone) drawFittedLeft(data.phone, L.phone.x, L.phone.y, 10.5, 124);
+
+  drawFittedCentered(data.employeeName, L.signName.x, L.signName.y, 11, 158);
+
+  await fixZeroWidthGlyphs(pdfDoc, font);
+  await fixZeroWidthGlyphs(pdfDoc, fontBold);
+  return await pdfDoc.save();
+}
+
+export async function generateOfficialLeavePdfBytes(req, options = {}) {
+  const category = getLeaveCategory(req);
+  if (category === 'vacation') return generateVacationPdfBytes(req, options);
+  if (category === 'sick' || category === 'personal' || category === 'maternity') {
+    return generateSickPersonalMaternityPdfBytes(req, options);
+  }
+  if (category === 'ordination') return generateOrdinationPdfBytes(req, options);
+  if (category === 'hajj') return generateHajjPdfBytes(req, options);
+  if (category === 'paternity') return generatePaternityPdfBytes(req, options);
+  return null;
 }
 
 /**
@@ -1928,14 +2340,14 @@ export async function downloadLeaveSlipPdf(req, options = {}) {
     category === 'vacation' ||
     category === 'sick' ||
     category === 'personal' ||
-    category === 'maternity';
+    category === 'maternity' ||
+    category === 'ordination' ||
+    category === 'hajj' ||
+    category === 'paternity';
 
   if (useOfficialTemplate) {
     try {
-      const pdfBytes =
-        category === 'vacation'
-          ? await generateVacationPdfBytes(req)
-          : await generateSickPersonalMaternityPdfBytes(req);
+      const pdfBytes = await generateOfficialLeavePdfBytes(req);
       const blob = new Blob([pdfBytes], { type: 'application/pdf' });
       const url = URL.createObjectURL(blob);
       const link = document.createElement('a');
@@ -1987,7 +2399,10 @@ export async function printLeaveSlip(req, options = {}) {
     category === 'vacation' ||
     category === 'sick' ||
     category === 'personal' ||
-    category === 'maternity';
+    category === 'maternity' ||
+    category === 'ordination' ||
+    category === 'hajj' ||
+    category === 'paternity';
 
   const printWindow = window.open('', '_blank');
 
@@ -2006,10 +2421,7 @@ export async function printLeaveSlip(req, options = {}) {
     }
 
     try {
-      const pdfBytes =
-        category === 'vacation'
-          ? await generateVacationPdfBytes(req)
-          : await generateSickPersonalMaternityPdfBytes(req);
+      const pdfBytes = await generateOfficialLeavePdfBytes(req);
       const blob = new Blob([pdfBytes], { type: 'application/pdf' });
       const url = URL.createObjectURL(blob);
       if (printWindow && !printWindow.closed) {
@@ -2228,6 +2640,52 @@ export async function generateSamplePdfBytes(formKey, layoutOverrides = null) {
         cancelReason: 'มีภารกิจเร่งด่วนในการประชุมตรวจติดตามสหกรณ์ในพื้นที่จังหวัดขอนแก่น',
         cancelStatus: 'approved',
         cancelApprover: 'นายวิทยา ผู้อำนวยการ',
+      },
+      { layoutOverrides }
+    );
+  }
+
+  if (formKey === 'ordination') {
+    return generateOrdinationPdfBytes(
+      {
+        ...sampleBase,
+        typeKey: 'ordination',
+        ordinationSubType: 'ordination',
+        type: 'ลาอุปสมบท',
+        days: 15,
+        startDate: '2026-04-10',
+        endDate: '2026-04-24',
+        hasOrdainedBefore: false,
+      },
+      { layoutOverrides }
+    );
+  }
+
+  if (formKey === 'hajj') {
+    return generateHajjPdfBytes(
+      {
+        ...sampleBase,
+        typeKey: 'ordination',
+        ordinationSubType: 'hajj',
+        type: 'ลาไปประกอบพิธีฮัจย์',
+        days: 30,
+        startDate: '2026-05-01',
+        endDate: '2026-05-30',
+        hasHajjBefore: false,
+      },
+      { layoutOverrides }
+    );
+  }
+
+  if (formKey === 'paternity') {
+    return generatePaternityPdfBytes(
+      {
+        ...sampleBase,
+        typeKey: 'paternity',
+        type: 'ลาไปช่วยเหลือภริยาที่คลอดบุตร',
+        days: 15,
+        startDate: '2026-04-10',
+        endDate: '2026-04-30',
       },
       { layoutOverrides }
     );

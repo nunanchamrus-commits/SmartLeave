@@ -15,8 +15,7 @@ import {
 } from 'lucide-react';
 import {
   downloadCancelLeaveSlipPdf,
-  generateVacationPdfBytes,
-  generateSickPersonalMaternityPdfBytes,
+  generateOfficialLeavePdfBytes,
   generateCancelLeavePdfBytes,
   getLeaveCategory,
 } from '../utils/exportPdf';
@@ -147,6 +146,7 @@ export default function LeaveRequestModal() {
 
   // --- State สำหรับแท็บ "ขอลา" ---
   const [leaveType, setLeaveType] = useState('vacation');
+  const [ordinationSubType, setOrdinationSubType] = useState('ordination'); // 'ordination' | 'hajj'
   const [startDate, setStartDate] = useState(getInitialStartDate);
   const [endDate, setEndDate] = useState(getInitialStartDate);
   const [durationMode, setDurationMode] = useState('full'); // 'full', 'half-morning', 'half-afternoon'
@@ -331,6 +331,9 @@ export default function LeaveRequestModal() {
     sick: 'แบบใบลาป่วย',
     personal: 'แบบใบลากิจส่วนตัว',
     maternity: 'แบบใบลาคลอดบุตร',
+    ordination: 'แบบใบลาอุปสมบท',
+    hajj: 'แบบใบลาไปประกอบพิธีฮัจย์',
+    paternity: 'แบบใบลาไปช่วยเหลือภริยาที่คลอดบุตร',
     cancel: 'แบบใบขอยกเลิกวันลา',
   };
 
@@ -365,6 +368,7 @@ export default function LeaveRequestModal() {
     isSuccess,
     isCancelSuccess,
     leaveType,
+    ordinationSubType,
     startDate,
     endDate,
     durationMode,
@@ -390,11 +394,15 @@ export default function LeaveRequestModal() {
     // เงื่อนไขก่อนสร้าง preview: แท็บขอลาต้องมีแบบฟอร์มทางการ / แท็บยกเลิกต้องมีรายการที่เลือก
     const previewCategory =
       modalTab === 'leave'
-        ? getLeaveCategory({ typeKey: leaveType, type: leaveType })
+        ? getLeaveCategory({
+            typeKey: leaveType,
+            type: leaveType,
+            ordinationSubType: leaveType === 'ordination' ? ordinationSubType : undefined,
+          })
         : 'cancel';
     const hasPreviewTarget =
       modalTab === 'leave'
-        ? ['vacation', 'sick', 'personal', 'maternity'].includes(previewCategory)
+        ? ['vacation', 'sick', 'personal', 'maternity', 'ordination', 'hajj', 'paternity'].includes(previewCategory)
         : Boolean(selectedLeave);
     if (!hasPreviewTarget) {
       setIsPreviewLoading(false);
@@ -434,12 +442,15 @@ export default function LeaveRequestModal() {
             accumulatedVacation: currentUser?.accumulatedVacation,
             allRequests: allRequestsForPdf,
             typeKey: leaveType,
-            type: availableLeaveTypes.find((t) => t.id === leaveType)?.label || leaveType,
+            ordinationSubType: leaveType === 'ordination' ? ordinationSubType : undefined,
+            type:
+              leaveType === 'ordination'
+                ? ordinationSubType === 'hajj'
+                  ? 'ลาไปประกอบพิธีฮัจย์'
+                  : 'ลาอุปสมบท'
+                : availableLeaveTypes.find((t) => t.id === leaveType)?.label || leaveType,
           };
-          pdfBytes =
-            previewCategory === 'vacation'
-              ? await generateVacationPdfBytes(previewReq)
-              : await generateSickPersonalMaternityPdfBytes(previewReq);
+          pdfBytes = await generateOfficialLeavePdfBytes(previewReq);
           previewKey = previewCategory;
         } else {
           const effDates =
@@ -669,14 +680,34 @@ export default function LeaveRequestModal() {
         ? `${formatThaiDate(startDate)}${durationMode !== 'full' ? ' (ครึ่งวัน)' : ''}`
         : `${formatThaiDate(startDate)} – ${formatThaiDate(endDate)}`;
 
+    const submittedTypeLabel =
+      leaveType === 'ordination'
+        ? ordinationSubType === 'hajj'
+          ? 'ลาไปประกอบพิธีฮัจย์'
+          : 'ลาอุปสมบท'
+        : typeLabels[leaveType];
+
+    const trimmedReason = reason.trim();
+    const finalReason =
+      leaveType === 'vacation'
+        ? ''
+        : leaveType === 'ordination' && ordinationSubType === 'hajj'
+        ? trimmedReason
+          ? trimmedReason.includes('ฮัจย์')
+            ? trimmedReason
+            : `[ไปประกอบพิธีฮัจย์] ${trimmedReason}`
+          : '[ไปประกอบพิธีฮัจย์]'
+        : trimmedReason;
+
     submitLeaveRequest({
-      type: typeLabels[leaveType],
+      type: submittedTypeLabel,
       typeKey: leaveType,
+      ordinationSubType: leaveType === 'ordination' ? ordinationSubType : undefined,
       dateRange: dateRangeStr,
       startDate,
       endDate,
       days: daysCount,
-      reason: leaveType === 'vacation' ? '' : reason.trim(),
+      reason: finalReason,
       substitute: leaveType === 'vacation' ? substitute.trim() : '',
       attachment: fileName,
       attachmentName: fileName,
@@ -970,6 +1001,41 @@ export default function LeaveRequestModal() {
                     })}
                   </div>
                 </div>
+
+                {/* Sub-type selector for Ordination vs Hajj (separate PDF forms) */}
+                {leaveType === 'ordination' && (
+                  <div className="bg-emerald-50/70 border border-emerald-200 rounded-2xl p-3">
+                    <label className="block text-xs font-semibold text-emerald-900 mb-2">
+                      เลือกรูปแบบการลา (ระบบจะใช้แบบฟอร์มแยกตามที่เลือก)
+                    </label>
+                    <div className="grid grid-cols-2 gap-2">
+                      {[
+                        { id: 'ordination', label: 'ไปอุปสมบท', desc: 'แบบใบลาอุปสมบท' },
+                        { id: 'hajj', label: 'ไปประกอบพิธีฮัจย์', desc: 'แบบใบลาไปประกอบพิธีฮัจย์' },
+                      ].map((opt) => (
+                        <button
+                          key={opt.id}
+                          type="button"
+                          onClick={() => setOrdinationSubType(opt.id)}
+                          className={`py-2 px-3 rounded-xl border text-left transition-all ${
+                            ordinationSubType === opt.id
+                              ? 'bg-emerald-600 border-emerald-600 text-white shadow-sm'
+                              : 'bg-white border-emerald-200 text-slate-700 hover:bg-emerald-50'
+                          }`}
+                        >
+                          <div className="text-xs font-bold">{opt.label}</div>
+                          <div
+                            className={`text-[10px] mt-0.5 ${
+                              ordinationSubType === opt.id ? 'text-emerald-100' : 'text-slate-400'
+                            }`}
+                          >
+                            {opt.desc}
+                          </div>
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                )}
 
                 {/* Duration Mode */}
                 <div>

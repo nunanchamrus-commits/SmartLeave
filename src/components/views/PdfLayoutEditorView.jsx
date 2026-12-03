@@ -44,6 +44,24 @@ const FORM_TABS = [
     bgImage: '/pdf-bg-cancel.png',
     description: 'แบบใบขอยกเลิกวันลา เหตุผล และคำสั่งผู้อนุมัติ',
   },
+  {
+    id: 'ordination',
+    label: 'ใบลาอุปสมบท',
+    bgImage: '/pdf-bg-ordination.png',
+    description: 'แบบใบลาอุปสมบท (วัด, วันที่อุปสมบท, ระยะเวลาลา)',
+  },
+  {
+    id: 'hajj',
+    label: 'ใบลาไปประกอบพิธีฮัจย์',
+    bgImage: '/pdf-bg-hajj.png',
+    description: 'แบบใบลาไปประกอบพิธีฮัจย์ ณ เมืองเมกกะ ประเทศซาอุดิอาระเบีย',
+  },
+  {
+    id: 'paternity',
+    label: 'ใบลาช่วยเหลือภริยาฯ',
+    bgImage: '/pdf-bg-paternity.png',
+    description: 'แบบใบลาไปช่วยเหลือภริยาที่คลอดบุตร',
+  },
 ];
 
 export default function PdfLayoutEditorView() {
