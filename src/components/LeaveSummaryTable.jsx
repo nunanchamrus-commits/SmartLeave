@@ -16,6 +16,7 @@ import {
 } from 'lucide-react';
 import { useLeave } from '../context/LeaveContext';
 import { downloadLeaveSlipPdf, downloadLeaveSummaryPdf } from '../utils/exportPdf';
+import { downloadLeaveSummaryExcel } from '../utils/exportLeaveSummaryExcel';
 import { DEPARTMENT_OPTIONS } from './RegisterView';
 import EmptyState from './EmptyState';
 
@@ -223,55 +224,19 @@ export default function LeaveSummaryTable({ requests = null }) {
     }
   };
 
-  // Export to Excel / CSV
-  const handleExportCsv = () => {
-    if (filteredRequests.length === 0) {
-      if (showToast) showToast('ไม่มีข้อมูลคำขอลาสำหรับส่งออก', 'warning');
-      return;
+  // Export to Excel (.xlsx) matching official "สรุปวันลา (ส่งกรม).xlsx" format
+  const handleExportExcel = () => {
+    try {
+      downloadLeaveSummaryExcel({
+        employees,
+        leaveRequests: allRequests,
+        departmentFilter,
+      });
+      if (showToast) showToast('ส่งออกบัญชีสรุปวันลา (.xlsx) ตามแบบฟอร์มส่งกรมสำเร็จ', 'success');
+    } catch (err) {
+      console.error('Export summary Excel error:', err);
+      if (showToast) showToast('เกิดข้อผิดพลาดในการส่งออกไฟล์ Excel', 'error');
     }
-
-    const headers = [
-      'เลขที่คำขอลา',
-      'วันที่ยื่นคำขอ',
-      'ชื่อ-สกุลผู้ยื่น',
-      'ฝ่าย/กลุ่มงาน',
-      'ประเภทการลา',
-      'ช่วงวันที่ลา',
-      'จำนวนวันลา (วัน)',
-      'ผู้ปฏิบัติงานแทน',
-      'เหตุผลการลา',
-      'สถานะคำขอ',
-      'วันที่พิจารณา',
-      'หมายเหตุผู้อนุมัติ',
-    ];
-
-    const rows = filteredRequests.map((r) => [
-      formatRequestId(r.id),
-      `"${r.appliedDate || '-'}"`,
-      `"${(r.employeeName || '').replace(/"/g, '""')}"`,
-      `"${(r.department || '').replace(/"/g, '""')}"`,
-      `"${r.type || '-'}"`,
-      `"${(r.dateRange || '').replace(/"/g, '""')}"`,
-      r.days || 0,
-      `"${(r.substitute || '-').replace(/"/g, '""')}"`,
-      `"${(r.reason || '-').replace(/"/g, '""')}"`,
-      `"${r.status || '-'}"`,
-      `"${r.approvedDate || '-'}"`,
-      `"${(r.note || '-').replace(/"/g, '""')}"`,
-    ]);
-
-    const csvContent = '\uFEFF' + [headers.join(','), ...rows.map((e) => e.join(','))].join('\n');
-    const blob = new Blob([csvContent], { type: 'text/csv;charset=utf-8;' });
-    const url = URL.createObjectURL(blob);
-    const link = document.createElement('a');
-    link.href = url;
-    link.setAttribute('download', `ตารางสรุปการลา_${Date.now()}.csv`);
-    document.body.appendChild(link);
-    link.click();
-    document.body.removeChild(link);
-    URL.revokeObjectURL(url);
-
-    if (showToast) showToast('ส่งออกตารางสรุปการลาเป็นไฟล์ Excel/CSV สำเร็จ', 'success');
   };
 
   // Helper for Status Badge styling
@@ -410,12 +375,12 @@ export default function LeaveSummaryTable({ requests = null }) {
         <div className="flex items-center space-x-2 self-start lg:self-auto">
           <button
             type="button"
-            onClick={handleExportCsv}
+            onClick={handleExportExcel}
             className="flex items-center space-x-1.5 px-3 py-1.5 rounded-xl bg-white hover:bg-emerald-50 border border-slate-200 hover:border-emerald-300 text-slate-700 hover:text-emerald-800 text-xs font-semibold transition-colors shadow-2xs cursor-pointer"
-            title="ส่งออกตารางเป็นไฟล์ Excel (CSV)"
+            title="ส่งออกบัญชีสรุปวันลาเป็นไฟล์ Excel (.xlsx) ตามแบบฟอร์มส่งกรม"
           >
             <FileSpreadsheet className="w-3.5 h-3.5 text-emerald-600" />
-            <span>ส่งออก Excel (CSV)</span>
+            <span>ส่งออก Excel (.xlsx)</span>
           </button>
 
           <button
