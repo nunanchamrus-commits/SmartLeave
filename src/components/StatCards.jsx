@@ -98,6 +98,9 @@ export default function StatCards() {
   const vacRemaining = Number(quotas.vacation?.remaining) ?? 10;
   const vacUsed = Math.max(0, Number(quotas.vacation?.used) ?? (vacLimit - vacRemaining));
   const vacUsedPercent = Math.min(100, Math.round((vacUsed / vacLimit) * 100));
+  const vacRuleNote =
+    quotas.vacation?.ruleLabel ||
+    `ประจำปี 10 วัน • สะสมรวมไม่เกิน ${vacLimit} วัน`;
 
   // คำนวณวันลากิจ
   const perDefaultLimit = currentUser?.employmentType === 'พนักงานราชการ' ? 10 : 45;
@@ -159,6 +162,7 @@ export default function StatCards() {
       id: 'vacation',
       category: 'general',
       title: 'ลาพักผ่อน',
+      subtitle: vacRuleNote,
       remainingText: `${vacRemaining} วัน`,
       limitText: `${vacLimit} วัน`,
       usedText: `${vacUsed} วัน`,
@@ -535,6 +539,11 @@ export default function StatCards() {
                   <h3 className="text-xl sm:text-2xl font-extrabold text-slate-800 tracking-tight font-prompt mt-1">
                     {card.remainingText}
                   </h3>
+                  {card.subtitle && (
+                    <p className="text-[11px] text-emerald-700/80 font-medium mt-0.5 leading-snug">
+                      {card.subtitle}
+                    </p>
+                  )}
                 </div>
               </div>
 

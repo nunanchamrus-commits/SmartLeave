@@ -115,6 +115,22 @@ function formatCancelDatesBEWorker(rawCancelDates, cancelStartDate, cancelEndDat
 }
 
 // -------------------------------------------------------------
+// VACATION ENTITLEMENT RULE: คำนวณสิทธิ์ลาพักผ่อนประจำปีและสะสมตามประเภทบุคลากรและอายุงาน
+// - ข้าราชการ / ลูกจ้างประจำ: ประจำปี 10 วัน, อายุงาน 1-10 ปี สะสมรวมไม่เกิน 20 วัน, > 10 ปี สะสมรวมไม่เกิน 30 วัน (< 1 ปี ได้ 10 วัน)
+// - พนักงานราชการ: ประจำปี 10 วัน, อายุงาน >= 1 ปี สะสมรวมไม่เกิน 15 วัน (< 1 ปี ได้ 10 วัน)
+// -------------------------------------------------------------
+function getVacationQuotaByRule(employmentType, yearsOfService = 0) {
+  const empType = String(employmentType || 'ข้าราชการ').trim();
+  const years = Math.max(0, Number(yearsOfService) || 0);
+  if (empType === 'พนักงานราชการ') {
+    return years >= 1 ? 15.0 : 10.0;
+  }
+  if (years > 10) return 30.0;
+  if (years >= 1) return 20.0;
+  return 10.0;
+}
+
+// -------------------------------------------------------------
 // DYNAMIC SQL SCHEMA MIGRATION: ตรวจสอบและสร้างคอลัมน์อัตโนมัติหากยังไม่มีใน D1
 // -------------------------------------------------------------
 const SCHEMA_COLUMNS = {
@@ -125,6 +141,7 @@ const SCHEMA_COLUMNS = {
     english_name: 'TEXT',
     gender: "TEXT DEFAULT 'หญิง'",
     employment_type: "TEXT DEFAULT 'ข้าราชการ'",
+    years_of_service: 'REAL DEFAULT 0',
     phone: "TEXT DEFAULT '081-234-5678'",
     department_id: 'INTEGER',
     position: 'TEXT',
@@ -1443,6 +1460,7 @@ async function autoMigrateDatabase(db) {
       english_name TEXT,
       gender TEXT DEFAULT 'หญิง',
       employment_type TEXT DEFAULT 'ข้าราชการ',
+      years_of_service REAL DEFAULT 0,
       phone TEXT DEFAULT '081-234-5678',
       department_id INTEGER,
       role_id INTEGER NOT NULL DEFAULT 4,
@@ -1850,6 +1868,7 @@ export async function onRequest(context) {
           englishName: fullEnglishName,
           gender,
           employmentType: user.employment_type || 'ข้าราชการ',
+          yearsOfService: Number(user.years_of_service ?? 0),
           email: user.email,
           phone: user.phone || '081-234-5678',
           title: user.position || (user.role_id === 3 ? 'ผู้อำนวยการกลุ่มงานบริหาร / ผู้อนุมัติ' : 'นักวิชาการสหกรณ์ปฏิบัติการ'),
@@ -2039,6 +2058,7 @@ export async function onRequest(context) {
           englishName: fullEnglishName,
           gender,
           employmentType: user.employment_type || 'ข้าราชการ',
+          yearsOfService: Number(user.years_of_service ?? 0),
           email: user.email,
           phone: user.phone || '081-234-5678',
           title: user.position || (user.role_id === 3 ? 'ผู้อำนวยการกลุ่มงานบริหาร / ผู้อนุมัติ' : 'นักวิชาการสหกรณ์ปฏิบัติการ'),
@@ -2550,7 +2570,7 @@ export async function onRequest(context) {
       let {
         firstName, lastName, fullName, prefix,
         prefixEn, firstNameEn, lastNameEn, englishName,
-        employeeCode, email, department, position, title, gender, employmentType, phone, password
+        employeeCode, email, department, position, title, gender, employmentType, yearsOfService, years_of_service, phone, password
       } = body;
 
       const rawThai = (typeof fullName === 'string' && fullName.trim()) || '';
@@ -2579,6 +2599,7 @@ export async function onRequest(context) {
 
       const userGender = gender || (prefix?.includes('นาง') ? 'หญิง' : 'ชาย');
       const empType = employmentType || 'ข้าราชการ';
+      const userYearsOfService = Math.max(0, Number(yearsOfService ?? years_of_service ?? 0) || 0);
       const jobPosition = resolvePositionValue(title, position, 'เจ้าหน้าที่สหกรณ์');
       const avatarUrl = 'https://i.pinimg.com/736x/f5/47/d8/f547d800625af9056d62efe8969aeea0.jpg';
 
@@ -2615,8 +2636,8 @@ export async function onRequest(context) {
       let insert;
       try {
         insert = await env.DB.prepare(`
-          INSERT INTO users (employee_code, email, password_hash, prefix, first_name, last_name, prefix_en, first_name_en, last_name_en, english_name, gender, employment_type, phone, role_id, department_id, position, avatar_url, is_active)
-          VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1)
+          INSERT INTO users (employee_code, email, password_hash, prefix, first_name, last_name, prefix_en, first_name_en, last_name_en, english_name, gender, employment_type, years_of_service, phone, role_id, department_id, position, avatar_url, is_active)
+          VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1)
         `).bind(
           finalEmpCode,
           regEmail,
@@ -2630,6 +2651,7 @@ export async function onRequest(context) {
           fullEnglishName || '',
           userGender,
           empType,
+          userYearsOfService,
           phone || '081-999-8888',
           finalRoleId,
           deptId,
@@ -2655,12 +2677,13 @@ export async function onRequest(context) {
       if (newUserId) {
         const currentYear = extractFiscalYear();
         const isGov = empType === 'พนักงานราชการ';
+        const vacQuota = getVacationQuotaByRule(empType, userYearsOfService);
         const matQuota = userGender === 'ชาย' ? 0.0 : 90.0;
         const sicQuota = isGov ? 999.0 : 60.0;
         const perQuota = isGov ? 10.0 : 45.0;
         try {
           await env.DB.batch([
-            env.DB.prepare('INSERT OR IGNORE INTO employee_leave_quotas (user_id, leave_type_id, fiscal_year, total_quota, used_days, remaining_days) VALUES (?, 1, ?, 10.0, 0.0, 10.0)').bind(newUserId, currentYear),
+            env.DB.prepare('INSERT OR IGNORE INTO employee_leave_quotas (user_id, leave_type_id, fiscal_year, total_quota, used_days, remaining_days) VALUES (?, 1, ?, ?, 0.0, ?)').bind(newUserId, currentYear, vacQuota, vacQuota),
             env.DB.prepare('INSERT OR IGNORE INTO employee_leave_quotas (user_id, leave_type_id, fiscal_year, total_quota, used_days, remaining_days) VALUES (?, 2, ?, ?, 0.0, ?)').bind(newUserId, currentYear, sicQuota, sicQuota),
             env.DB.prepare('INSERT OR IGNORE INTO employee_leave_quotas (user_id, leave_type_id, fiscal_year, total_quota, used_days, remaining_days) VALUES (?, 3, ?, ?, 0.0, ?)').bind(newUserId, currentYear, perQuota, perQuota),
             env.DB.prepare('INSERT OR IGNORE INTO employee_leave_quotas (user_id, leave_type_id, fiscal_year, total_quota, used_days, remaining_days) VALUES (?, 4, ?, ?, 0.0, ?)').bind(newUserId, currentYear, matQuota, matQuota),
@@ -2685,6 +2708,7 @@ export async function onRequest(context) {
           englishName: fullEnglishName,
           gender: userGender,
           employmentType: empType,
+          yearsOfService: userYearsOfService,
           title: jobPosition,
           email: regEmail,
           phone: phone || '081-999-8888',
@@ -2791,6 +2815,7 @@ export async function onRequest(context) {
           COALESCE(u.english_name, ((CASE WHEN u.prefix_en IS NOT NULL AND u.prefix_en != '' THEN u.prefix_en || ' ' ELSE '' END) || COALESCE(u.first_name_en, '') || ' ' || COALESCE(u.last_name_en, ''))) as englishName,
           COALESCE(u.gender, CASE WHEN u.prefix LIKE '%นาง%' THEN 'หญิง' ELSE 'ชาย' END) as gender,
           COALESCE(u.employment_type, 'ข้าราชการ') as employmentType,
+          COALESCE(u.years_of_service, 0) as yearsOfService,
           u.email,
           COALESCE(u.phone, '081-234-5678') as phone,
           u.employee_code as employeeId,
@@ -2798,9 +2823,9 @@ export async function onRequest(context) {
           COALESCE(d.name_th, 'สำนักงานสหกรณ์จังหวัดขอนแก่น') as department,
           COALESCE(u.avatar_url, 'https://i.pinimg.com/736x/f5/47/d8/f547d800625af9056d62efe8969aeea0.jpg') as avatar,
           CASE WHEN u.role_id = 1 THEN 'admin' WHEN u.role_id = 3 THEN 'approver' ELSE 'employee' END as role,
-          COALESCE(q_vacation.total_quota, 10.0) as vacationLimit,
+          COALESCE(q_vacation.total_quota, CASE WHEN u.employment_type = 'พนักงานราชการ' THEN CASE WHEN COALESCE(u.years_of_service, 0) >= 1 THEN 15.0 ELSE 10.0 END ELSE CASE WHEN COALESCE(u.years_of_service, 0) > 10 THEN 30.0 WHEN COALESCE(u.years_of_service, 0) >= 1 THEN 20.0 ELSE 10.0 END END) as vacationLimit,
           COALESCE(q_vacation.used_days, 0.0) as vacationUsed,
-          COALESCE(q_vacation.remaining_days, 10.0) as vacationRem,
+          COALESCE(q_vacation.remaining_days, CASE WHEN u.employment_type = 'พนักงานราชการ' THEN CASE WHEN COALESCE(u.years_of_service, 0) >= 1 THEN 15.0 ELSE 10.0 END ELSE CASE WHEN COALESCE(u.years_of_service, 0) > 10 THEN 30.0 WHEN COALESCE(u.years_of_service, 0) >= 1 THEN 20.0 ELSE 10.0 END END) as vacationRem,
           CASE
             WHEN u.employment_type = 'พนักงานราชการ' THEN COALESCE(NULLIF(q_personal.total_quota, 15.0), 10.0)
             ELSE CASE WHEN q_personal.total_quota = 15.0 THEN 45.0 ELSE COALESCE(q_personal.total_quota, 45.0) END
@@ -2871,7 +2896,7 @@ export async function onRequest(context) {
         prefix, firstName, lastName, fullName,
         prefixEn, firstNameEn, lastNameEn, englishName,
         employeeCode, email, phone, title, position, department,
-        gender, employmentType, role, password,
+        gender, employmentType, yearsOfService, years_of_service, role, password,
         vacationLimit, personalLimit, sickLimit, maternityLimit
       } = body;
 
@@ -2902,6 +2927,7 @@ export async function onRequest(context) {
       const jobPosition = resolvePositionValue(title, position, 'เจ้าหน้าที่สหกรณ์');
       const userGender = gender || (prefix?.includes('นาง') ? 'หญิง' : 'ชาย');
       const empType = employmentType || 'ข้าราชการ';
+      const userYearsOfService = Math.max(0, Number(yearsOfService ?? years_of_service ?? 0) || 0);
       const roleId = (role === 'admin' || role === 'SYSTEM_ADMIN') ? 1 : ((role === 'approver' || role === 'APPROVER') ? 3 : 4);
       const userEmail = email || `${empCode.toLowerCase()}@smartleave.com`;
       const userPhone = phone || '081-234-5678';
@@ -2912,8 +2938,8 @@ export async function onRequest(context) {
       await ensureTableColumns(env.DB, 'users', SCHEMA_COLUMNS.users);
 
       const insertRes = await env.DB.prepare(`
-        INSERT INTO users (employee_code, email, password_hash, prefix, first_name, last_name, prefix_en, first_name_en, last_name_en, english_name, gender, employment_type, phone, role_id, department_id, position, avatar_url, is_active)
-        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1)
+        INSERT INTO users (employee_code, email, password_hash, prefix, first_name, last_name, prefix_en, first_name_en, last_name_en, english_name, gender, employment_type, years_of_service, phone, role_id, department_id, position, avatar_url, is_active)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1)
       `).bind(
         empCode,
         userEmail,
@@ -2927,6 +2953,7 @@ export async function onRequest(context) {
         fullEnglishName || '',
         userGender,
         empType,
+        userYearsOfService,
         userPhone,
         roleId,
         deptId,
@@ -2936,15 +2963,16 @@ export async function onRequest(context) {
 
       const newUserId = insertRes.meta?.last_row_id;
       const isGov = empType === 'พนักงานราชการ';
+      const defaultVac = getVacationQuotaByRule(empType, userYearsOfService);
       const defaultPer = isGov ? 10.0 : 45.0;
       const defaultSic = isGov ? 999.0 : 60.0;
-      const vacLim = vacationLimit !== undefined ? Number(vacationLimit) : 10.0;
+      const vacLim = vacationLimit !== undefined ? Number(vacationLimit) : defaultVac;
       const perLim = personalLimit !== undefined ? Number(personalLimit) : defaultPer;
       const sicLim = sickLimit !== undefined ? Number(sickLimit) : defaultSic;
       const matLim = maternityLimit !== undefined ? Number(maternityLimit) : (userGender === 'ชาย' ? 0.0 : 90.0);
 
       if (newUserId) {
-        const curYear = new Date().getFullYear();
+        const curYear = extractFiscalYear();
         await env.DB.batch([
           env.DB.prepare("INSERT OR REPLACE INTO employee_leave_quotas (user_id, leave_type_id, fiscal_year, total_quota, remaining_days, used_days) VALUES (?, 1, ?, ?, ?, 0.0)")
             .bind(newUserId, curYear, vacLim, vacLim),
@@ -2978,6 +3006,7 @@ export async function onRequest(context) {
           department: department || 'กลุ่มส่งเสริมสหกรณ์ 1',
           gender: userGender,
           employmentType: empType,
+          yearsOfService: userYearsOfService,
           role: roleId === 1 ? 'admin' : (roleId === 3 ? 'approver' : 'employee'),
           vacationLimit: vacLim,
           vacationUsed: 0,
@@ -3008,10 +3037,10 @@ export async function onRequest(context) {
       const cleanId = empIdStr.replace(/^usr-/, '');
       let user = null;
       if (/^\d+$/.test(cleanId)) {
-        user = await env.DB.prepare('SELECT user_id, employee_code, email, gender, prefix FROM users WHERE user_id = ?').bind(Number(cleanId)).first().catch(() => null);
+        user = await env.DB.prepare('SELECT user_id, employee_code, email, gender, prefix, employment_type, years_of_service FROM users WHERE user_id = ?').bind(Number(cleanId)).first().catch(() => null);
       }
       if (!user) {
-        user = await env.DB.prepare('SELECT user_id, employee_code, email, gender, prefix FROM users WHERE employee_code = ? OR LOWER(email) = LOWER(?)')
+        user = await env.DB.prepare('SELECT user_id, employee_code, email, gender, prefix, employment_type, years_of_service FROM users WHERE employee_code = ? OR LOWER(email) = LOWER(?)')
           .bind(empIdStr, empIdStr).first().catch(() => null);
       }
 
@@ -3023,8 +3052,14 @@ export async function onRequest(context) {
       let {
         prefix, firstName, lastName, name, fullName,
         prefixEn, firstNameEn, lastNameEn, englishName,
-        phone, title, position, department, gender, employmentType, role, avatar, email
+        phone, title, position, department, gender, employmentType, yearsOfService, years_of_service, role, avatar, email
       } = body;
+      const parsedYears =
+        yearsOfService !== undefined && yearsOfService !== null && yearsOfService !== ''
+          ? Math.max(0, Number(yearsOfService) || 0)
+          : (years_of_service !== undefined && years_of_service !== null && years_of_service !== ''
+            ? Math.max(0, Number(years_of_service) || 0)
+            : null);
 
       // จัดการตรวจสอบและอัปเดตอีเมล (หากแอดมินแก้ไขอีเมลพนักงาน)
       let updateEmail = (typeof email === 'string' && email.trim()) ? email.trim().toLowerCase() : null;
@@ -3081,6 +3116,7 @@ export async function onRequest(context) {
             english_name = COALESCE(?, english_name),
             gender = COALESCE(?, gender),
             employment_type = COALESCE(?, employment_type),
+            years_of_service = COALESCE(?, years_of_service),
             email = COALESCE(?, email),
             phone = COALESCE(?, phone),
             position = COALESCE(?, position),
@@ -3099,6 +3135,7 @@ export async function onRequest(context) {
         fullEn ?? null,
         gender ?? null,
         employmentType ?? null,
+        parsedYears,
         updateEmail ?? null,
         phone ?? null,
         nextPosition,
@@ -3116,12 +3153,17 @@ export async function onRequest(context) {
       }
 
       // หากมีการส่งโควตาวันลามาด้วย ให้ปรับปรุงพร้อมกัน (รองรับทั้ง Limit, Used, Rem)
-      const curYear = new Date().getFullYear();
+      const curYear = extractFiscalYear();
       const effectiveGender = gender || user.gender || (user.prefix?.includes('นาย') ? 'ชาย' : 'หญิง');
+      const effectiveEmpType = employmentType || user.employment_type || 'ข้าราชการ';
+      const effectiveYears = parsedYears !== null ? parsedYears : Number(user.years_of_service ?? 0);
+      const defaultVac = getVacationQuotaByRule(effectiveEmpType, effectiveYears);
+      const defaultPer = effectiveEmpType === 'พนักงานราชการ' ? 10.0 : 45.0;
+      const defaultSic = effectiveEmpType === 'พนักงานราชการ' ? 999.0 : 60.0;
       const defaultMat = effectiveGender === 'ชาย' ? 0.0 : 90.0;
-      await upsertEmployeeQuotaType(env.DB, uId, 1, curYear, 10.0, body.vacationLimit, body.vacationUsed, body.vacationRem);
-      await upsertEmployeeQuotaType(env.DB, uId, 2, curYear, 30.0, body.sickLimit, body.sickUsed, body.sickRem);
-      await upsertEmployeeQuotaType(env.DB, uId, 3, curYear, 15.0, body.personalLimit, body.personalUsed, body.personalRem);
+      await upsertEmployeeQuotaType(env.DB, uId, 1, curYear, defaultVac, body.vacationLimit, body.vacationUsed, body.vacationRem);
+      await upsertEmployeeQuotaType(env.DB, uId, 2, curYear, defaultSic, body.sickLimit, body.sickUsed, body.sickRem);
+      await upsertEmployeeQuotaType(env.DB, uId, 3, curYear, defaultPer, body.personalLimit, body.personalUsed, body.personalRem);
       await upsertEmployeeQuotaType(env.DB, uId, 4, curYear, defaultMat, body.maternityLimit, body.maternityUsed, body.maternityRem);
 
       return jsonResponse({
@@ -4329,9 +4371,16 @@ export async function onRequest(context) {
       const body = await request.json().catch(() => ({}));
       let {
         name, fullName, email, phone, title, position, department, avatar, employeeId, gender, employmentType,
+        yearsOfService, years_of_service,
         prefix, firstName, lastName,
         prefixEn, firstNameEn, lastNameEn, englishName
       } = body;
+      const parsedProfileYears =
+        yearsOfService !== undefined && yearsOfService !== null && yearsOfService !== ''
+          ? Math.max(0, Number(yearsOfService) || 0)
+          : (years_of_service !== undefined && years_of_service !== null && years_of_service !== ''
+            ? Math.max(0, Number(years_of_service) || 0)
+            : null);
 
       const rawThaiName = (typeof name === 'string' && name.trim()) || (typeof fullName === 'string' && fullName.trim()) || '';
       if (firstName || lastName) {
@@ -4457,6 +4506,7 @@ export async function onRequest(context) {
               english_name = COALESCE(?, english_name),
               gender = COALESCE(?, gender),
               employment_type = COALESCE(?, employment_type),
+              years_of_service = COALESCE(?, years_of_service),
               email = COALESCE(?, email),
               phone = COALESCE(?, phone),
               position = COALESCE(?, position),
@@ -4474,6 +4524,7 @@ export async function onRequest(context) {
           fullEnglishName || null,
           gender || null,
           employmentType || null,
+          parsedProfileYears,
           updateEmail || null,
           phone || null,
           nextPosition,
@@ -4481,6 +4532,20 @@ export async function onRequest(context) {
           avatar || null,
           targetUserId
         ).run();
+
+        // อัปเดตโควตาลาพักผ่อนใน employee_leave_quotas อัตโนมัติเมื่อมีการอัปเดตอายุงานหรือประเภทบุคลากร
+        if (parsedProfileYears !== null || employmentType) {
+          const nextEmpType = employmentType || user.employment_type || 'ข้าราชการ';
+          const nextYears = parsedProfileYears !== null ? parsedProfileYears : Number(user.years_of_service ?? 0);
+          const nextVacLimit = getVacationQuotaByRule(nextEmpType, nextYears);
+          const curYear = extractFiscalYear();
+          const curVacRow = await env.DB.prepare(
+            'SELECT used_days FROM employee_leave_quotas WHERE user_id = ? AND leave_type_id = 1 AND fiscal_year = ? LIMIT 1'
+          ).bind(targetUserId, curYear).first().catch(() => null);
+          const usedVac = Number(curVacRow?.used_days ?? 0);
+          const remVac = Math.max(0, nextVacLimit - usedVac);
+          await upsertEmployeeQuotaType(env.DB, targetUserId, 1, curYear, nextVacLimit, nextVacLimit, usedVac, remVac);
+        }
 
         // ดึงข้อมูลผู้ใช้ล่าสุดหลังอัปเดตจาก D1 โดยตรงเพื่อส่งกลับให้ Frontend
         const freshUser = await env.DB.prepare(`
@@ -4509,6 +4574,7 @@ export async function onRequest(context) {
             englishName: freshUser.english_name,
             gender: freshUser.gender,
             employmentType: freshUser.employment_type,
+            yearsOfService: Number(freshUser.years_of_service ?? 0),
             email: freshUser.email,
             phone: freshUser.phone,
             title: freshUser.position,

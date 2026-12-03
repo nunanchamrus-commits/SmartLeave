@@ -26,7 +26,7 @@ import {
   Camera,
   Upload,
 } from 'lucide-react';
-import { useLeave } from '../../context/LeaveContext';
+import { useLeave, getVacationEntitlement } from '../../context/LeaveContext';
 import { POSITIONS_BY_EMPLOYMENT_TYPE, JOB_TITLE_OPTIONS, DEPARTMENT_OPTIONS } from '../RegisterView';
 
 const LEAVE_QUOTA_TYPES = [
@@ -144,6 +144,7 @@ export default function AdminEmployeesView() {
     englishName: '',
     gender: 'หญิง',
     employmentType: 'ข้าราชการ',
+    yearsOfService: 0,
     title: '',
     department: '',
     role: 'employee',
@@ -195,6 +196,7 @@ export default function AdminEmployeesView() {
     lastNameEn: '',
     gender: 'หญิง',
     employmentType: 'ข้าราชการ',
+    yearsOfService: 0,
     title: 'นักวิชาการสหกรณ์ปฏิบัติการ',
     department: 'กลุ่มส่งเสริมสหกรณ์ 1',
     role: 'employee',
@@ -217,6 +219,8 @@ export default function AdminEmployeesView() {
   const getEmployeeLeaveStats = (emp) => {
     const isMale = isMaleEmployee(emp);
     const empType = emp.employmentType || 'ข้าราชการ';
+    const yearsOfService = Math.max(0, Number(emp.yearsOfService ?? emp.years_of_service ?? 0) || 0);
+    const vacEntitlement = getVacationEntitlement(empType, yearsOfService);
     const isSickAsActual = empType === 'พนักงานราชการ' || emp.isSickAsActual || Number(emp.sickLimit) === 999;
     const defaultPersonal = empType === 'พนักงานราชการ' ? 10 : 45;
     const defaultSick = isSickAsActual ? 999 : 60;
@@ -238,7 +242,7 @@ export default function AdminEmployeesView() {
       rehab: approvedLeaves.filter((r) => r.typeKey === 'rehab').length,
     };
 
-    const vacationLimit = Number(emp.vacationLimit ?? 10);
+    const vacationLimit = Number(emp.vacationLimit ?? vacEntitlement.maxTotal);
     const vacationRem = Number(emp.vacationRem ?? vacationLimit);
     const vacationUsed = Number(emp.vacationUsed ?? Math.max(0, vacationLimit - vacationRem));
 
@@ -342,6 +346,8 @@ export default function AdminEmployeesView() {
       generalLimit,
       isMale,
       isSickAsActual,
+      yearsOfService,
+      vacEntitlement,
     };
   };
 
@@ -405,6 +411,7 @@ export default function AdminEmployeesView() {
       englishName: emp.englishName || `${prefixEn} ${firstNameEn} ${lastNameEn}`.trim(),
       gender: emp.gender || (isMale ? 'ชาย' : 'หญิง'),
       employmentType: emp.employmentType || 'ข้าราชการ',
+      yearsOfService: stats.yearsOfService,
       title: emp.title || '',
       department: emp.department || '',
       role: emp.role || 'employee',
@@ -535,6 +542,7 @@ export default function AdminEmployeesView() {
       email: editForm.email ? editForm.email.trim().toLowerCase() : '',
       oldEmail: editingEmp.email,
       gender: isMale ? 'ชาย' : editForm.gender,
+      yearsOfService: Math.max(0, Number(editForm.yearsOfService) || 0),
       name: fullThaiName,
       englishName: fullEnglishName,
       vacationLimit: Math.max(0, Number(editForm.vacationLimit || 0)),
@@ -597,12 +605,15 @@ export default function AdminEmployeesView() {
     const isMale = addForm.gender === 'ชาย' || isMaleEmployee({ ...addForm, name: fullThaiName, englishName: fullEnglishName });
 
     const isGovEmp = addForm.employmentType === 'พนักงานราชการ';
+    const addYears = Math.max(0, Number(addForm.yearsOfService) || 0);
+    const addVacDefault = getVacationEntitlement(addForm.employmentType, addYears).maxTotal;
     const payload = {
       ...addForm,
       gender: isMale ? 'ชาย' : addForm.gender,
+      yearsOfService: addYears,
       name: fullThaiName,
       englishName: fullEnglishName,
-      vacationLimit: Math.max(0, Number(addForm.vacationLimit || 10)),
+      vacationLimit: Math.max(0, Number(addForm.vacationLimit || addVacDefault)),
       personalLimit: Math.max(0, Number(addForm.personalLimit || (isGovEmp ? 10 : 45))),
       sickLimit: isGovEmp ? 999 : Math.max(0, Number(addForm.sickLimit || 60)),
       maternityLimit: isMale ? 0 : Math.max(0, Number(addForm.maternityLimit || 90)),
@@ -628,6 +639,8 @@ export default function AdminEmployeesView() {
     const headers = [
       'รหัสพนักงาน',
       'ชื่อ-นามสกุล',
+      'ประเภทบุคลากร',
+      'อายุงาน (ปี)',
       'ตำแหน่ง',
       'ฝ่าย/กลุ่มงาน',
       'ลาไปแล้ว (ครั้ง)',
@@ -644,6 +657,8 @@ export default function AdminEmployeesView() {
       return [
         emp.employeeId || emp.id,
         `"${(emp.name || '').replace(/"/g, '""')}"`,
+        `"${(emp.employmentType || 'ข้าราชการ').replace(/"/g, '""')}"`,
+        s.yearsOfService,
         `"${(emp.title || '').replace(/"/g, '""')}"`,
         `"${(emp.department || '').replace(/"/g, '""')}"`,
         s.approvedCount,
@@ -826,6 +841,9 @@ export default function AdminEmployeesView() {
                                   {emp.employmentType}
                                 </span>
                               )}
+                              <span className="px-1.5 py-0.5 rounded text-[10px] font-medium bg-slate-100 text-slate-600 border border-slate-200/70">
+                                อายุงาน {s.yearsOfService} ปี
+                              </span>
                             </div>
                             <p className="text-xs text-slate-500">
                               {emp.title}{' '}
@@ -979,6 +997,9 @@ export default function AdminEmployeesView() {
                               {emp.employmentType}
                             </span>
                           )}
+                          <span className="px-1.5 py-0.5 rounded text-[10px] font-medium bg-slate-100 text-slate-600 border border-slate-200/70">
+                            อายุงาน {s.yearsOfService} ปี
+                          </span>
                         </div>
                         <p className="text-xs text-slate-500 truncate">{emp.title}</p>
                         <p className="text-[11px] text-slate-400 truncate">{emp.department}</p>
@@ -1242,57 +1263,110 @@ export default function AdminEmployeesView() {
                     </div>
                   </div>
 
-                  {/* เพศ & ประเภทบุคลากร */}
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                    <div>
-                      <label className="block font-bold text-slate-700 mb-1">เพศ</label>
-                      <select
-                        value={editForm.gender}
-                        onChange={(e) => {
-                          const newGender = e.target.value;
-                          setEditForm((p) => ({
-                            ...p,
-                            gender: newGender,
-                            ...(newGender === 'ชาย'
-                              ? { maternityLimit: 0, maternityUsed: 0, maternityRem: 0 }
-                              : (Number(p.maternityLimit) === 0 ? { maternityLimit: 90, maternityUsed: 0, maternityRem: 90 } : {}))
-                          }));
-                        }}
-                        className="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl text-slate-700 font-medium focus:ring-2 focus:ring-emerald-500/20 focus:border-emerald-600 outline-none"
-                      >
-                        <option value="หญิง">หญิง</option>
-                        <option value="ชาย">ชาย</option>
-                        <option value="อื่นๆ">อื่นๆ</option>
-                      </select>
-                    </div>
-                    <div>
-                      <label className="block font-bold text-slate-700 mb-1">ประเภทบุคลากร</label>
-                      <select
-                        value={editForm.employmentType}
-                        onChange={(e) => {
-                          const newType = e.target.value;
-                          const isGovEmp = newType === 'พนักงานราชการ';
-                          setEditForm((p) => {
-                            const newPer = isGovEmp ? 10 : 45;
-                            const newSic = isGovEmp ? 999 : 60;
-                            return {
+                  {/* เพศ, ประเภทบุคลากร & อายุงาน */}
+                  <div className="space-y-2">
+                    <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                      <div>
+                        <label className="block font-bold text-slate-700 mb-1">เพศ</label>
+                        <select
+                          value={editForm.gender}
+                          onChange={(e) => {
+                            const newGender = e.target.value;
+                            setEditForm((p) => ({
                               ...p,
-                              employmentType: newType,
-                              personalLimit: newPer,
-                              personalRem: Math.max(0, newPer - Number(p.personalUsed || 0)),
-                              sickLimit: newSic,
-                              sickRem: isGovEmp ? 999 : Math.max(0, newSic - Number(p.sickUsed || 0)),
-                            };
-                          });
-                        }}
-                        className="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl text-slate-700 font-medium focus:ring-2 focus:ring-emerald-500/20 focus:border-emerald-600 outline-none"
-                      >
-                        <option value="ข้าราชการ">ข้าราชการ</option>
-                        <option value="พนักงานราชการ">พนักงานราชการ</option>
-                        <option value="ลูกจ้างประจำ">ลูกจ้างประจำ</option>
-                        <option value="ลูกจ้างชั่วคราว">ลูกจ้างชั่วคราว</option>
-                      </select>
+                              gender: newGender,
+                              ...(newGender === 'ชาย'
+                                ? { maternityLimit: 0, maternityUsed: 0, maternityRem: 0 }
+                                : (Number(p.maternityLimit) === 0 ? { maternityLimit: 90, maternityUsed: 0, maternityRem: 90 } : {}))
+                            }));
+                          }}
+                          className="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl text-slate-700 font-medium focus:ring-2 focus:ring-emerald-500/20 focus:border-emerald-600 outline-none"
+                        >
+                          <option value="หญิง">หญิง</option>
+                          <option value="ชาย">ชาย</option>
+                          <option value="อื่นๆ">อื่นๆ</option>
+                        </select>
+                      </div>
+                      <div>
+                        <label className="block font-bold text-slate-700 mb-1">ประเภทบุคลากร</label>
+                        <select
+                          value={editForm.employmentType}
+                          onChange={(e) => {
+                            const newType = e.target.value;
+                            const isGovEmp = newType === 'พนักงานราชการ';
+                            setEditForm((p) => {
+                              const newPer = isGovEmp ? 10 : 45;
+                              const newSic = isGovEmp ? 999 : 60;
+                              const newVac = getVacationEntitlement(newType, Number(p.yearsOfService) || 0).maxTotal;
+                              return {
+                                ...p,
+                                employmentType: newType,
+                                vacationLimit: newVac,
+                                vacationRem: Math.max(0, newVac - Number(p.vacationUsed || 0)),
+                                personalLimit: newPer,
+                                personalRem: Math.max(0, newPer - Number(p.personalUsed || 0)),
+                                sickLimit: newSic,
+                                sickRem: isGovEmp ? 999 : Math.max(0, newSic - Number(p.sickUsed || 0)),
+                              };
+                            });
+                          }}
+                          className="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl text-slate-700 font-medium focus:ring-2 focus:ring-emerald-500/20 focus:border-emerald-600 outline-none"
+                        >
+                          <option value="ข้าราชการ">ข้าราชการ</option>
+                          <option value="พนักงานราชการ">พนักงานราชการ</option>
+                          <option value="ลูกจ้างประจำ">ลูกจ้างประจำ</option>
+                          <option value="ลูกจ้างชั่วคราว">ลูกจ้างชั่วคราว</option>
+                        </select>
+                      </div>
+                      <div>
+                        <label className="block font-bold text-slate-700 mb-1 flex items-center space-x-1">
+                          <Clock className="w-3.5 h-3.5 text-emerald-600" />
+                          <span>อายุงาน (ปี)</span>
+                        </label>
+                        <input
+                          type="number"
+                          min="0"
+                          max="60"
+                          step="1"
+                          value={editForm.yearsOfService}
+                          onChange={(e) => {
+                            const rawVal = e.target.value;
+                            const nextYears = rawVal === '' ? '' : Math.max(0, Math.min(60, Number(rawVal) || 0));
+                            setEditForm((p) => {
+                              const numericYears = nextYears === '' ? 0 : nextYears;
+                              const newVac = getVacationEntitlement(p.employmentType, numericYears).maxTotal;
+                              return {
+                                ...p,
+                                yearsOfService: nextYears,
+                                vacationLimit: newVac,
+                                vacationRem: Math.max(0, newVac - Number(p.vacationUsed || 0)),
+                              };
+                            });
+                          }}
+                          onBlur={() => {
+                            setEditForm((p) => (p.yearsOfService === '' ? { ...p, yearsOfService: 0 } : p));
+                          }}
+                          placeholder="0"
+                          className="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl text-slate-700 font-medium focus:ring-2 focus:ring-emerald-500/20 focus:border-emerald-600 outline-none"
+                        />
+                      </div>
                     </div>
+                    {(() => {
+                      const vacPreview = getVacationEntitlement(
+                        editForm.employmentType,
+                        Number(editForm.yearsOfService) || 0
+                      );
+                      return (
+                        <div className="px-3 py-2 rounded-xl bg-emerald-50/70 border border-emerald-200/70 text-[11px] text-emerald-800 flex flex-wrap items-center justify-between gap-1">
+                          <span>
+                            เกณฑ์สิทธิ์ลาพักผ่อน ({editForm.employmentType || 'ข้าราชการ'} • อายุงาน {vacPreview.yearsOfService} ปี):
+                          </span>
+                          <span className="font-bold">
+                            {vacPreview.ruleLabel} (สูงสุด {vacPreview.maxTotal} วัน)
+                          </span>
+                        </div>
+                      );
+                    })()}
                   </div>
 
                   {/* ตำแหน่ง & แผนก */}
@@ -1689,49 +1763,95 @@ export default function AdminEmployeesView() {
                 </div>
               </div>
 
-              {/* เพศ & ประเภทบุคลากร */}
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                <div>
-                  <label className="block font-bold text-slate-700 mb-1">เพศ</label>
-                  <select
-                    value={addForm.gender}
-                    onChange={(e) => {
-                      const newGender = e.target.value;
-                      setAddForm((p) => ({
-                        ...p,
-                        gender: newGender,
-                        maternityLimit: newGender === 'ชาย' ? 0 : (Number(p.maternityLimit) === 0 ? 90 : p.maternityLimit),
-                      }));
-                    }}
-                    className="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl text-slate-700 font-medium focus:ring-2 focus:ring-emerald-500/20 focus:border-emerald-600 outline-none"
-                  >
-                    <option value="หญิง">หญิง</option>
-                    <option value="ชาย">ชาย</option>
-                    <option value="อื่นๆ">อื่นๆ</option>
-                  </select>
+              {/* เพศ, ประเภทบุคลากร & อายุงาน */}
+              <div className="space-y-2">
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                  <div>
+                    <label className="block font-bold text-slate-700 mb-1">เพศ</label>
+                    <select
+                      value={addForm.gender}
+                      onChange={(e) => {
+                        const newGender = e.target.value;
+                        setAddForm((p) => ({
+                          ...p,
+                          gender: newGender,
+                          maternityLimit: newGender === 'ชาย' ? 0 : (Number(p.maternityLimit) === 0 ? 90 : p.maternityLimit),
+                        }));
+                      }}
+                      className="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl text-slate-700 font-medium focus:ring-2 focus:ring-emerald-500/20 focus:border-emerald-600 outline-none"
+                    >
+                      <option value="หญิง">หญิง</option>
+                      <option value="ชาย">ชาย</option>
+                      <option value="อื่นๆ">อื่นๆ</option>
+                    </select>
+                  </div>
+                  <div>
+                    <label className="block font-bold text-slate-700 mb-1">ประเภทบุคลากร</label>
+                    <select
+                      value={addForm.employmentType}
+                      onChange={(e) => {
+                        const newType = e.target.value;
+                        const isGovEmp = newType === 'พนักงานราชการ';
+                        setAddForm((p) => ({
+                          ...p,
+                          employmentType: newType,
+                          vacationLimit: getVacationEntitlement(newType, Number(p.yearsOfService) || 0).maxTotal,
+                          personalLimit: isGovEmp ? 10 : 45,
+                          sickLimit: isGovEmp ? 999 : 60,
+                        }));
+                      }}
+                      className="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl text-slate-700 font-medium focus:ring-2 focus:ring-emerald-500/20 focus:border-emerald-600 outline-none"
+                    >
+                      <option value="ข้าราชการ">ข้าราชการ</option>
+                      <option value="พนักงานราชการ">พนักงานราชการ</option>
+                      <option value="ลูกจ้างประจำ">ลูกจ้างประจำ</option>
+                      <option value="ลูกจ้างชั่วคราว">ลูกจ้างชั่วคราว</option>
+                    </select>
+                  </div>
+                  <div>
+                    <label className="block font-bold text-slate-700 mb-1 flex items-center space-x-1">
+                      <Clock className="w-3.5 h-3.5 text-emerald-600" />
+                      <span>อายุงาน (ปี)</span>
+                    </label>
+                    <input
+                      type="number"
+                      min="0"
+                      max="60"
+                      step="1"
+                      value={addForm.yearsOfService}
+                      onChange={(e) => {
+                        const rawVal = e.target.value;
+                        const nextYears = rawVal === '' ? '' : Math.max(0, Math.min(60, Number(rawVal) || 0));
+                        setAddForm((p) => ({
+                          ...p,
+                          yearsOfService: nextYears,
+                          vacationLimit: getVacationEntitlement(p.employmentType, nextYears === '' ? 0 : nextYears).maxTotal,
+                        }));
+                      }}
+                      onBlur={() => {
+                        setAddForm((p) => (p.yearsOfService === '' ? { ...p, yearsOfService: 0 } : p));
+                      }}
+                      placeholder="0"
+                      className="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl text-slate-700 font-medium focus:ring-2 focus:ring-emerald-500/20 focus:border-emerald-600 outline-none"
+                    />
+                  </div>
                 </div>
-                <div>
-                  <label className="block font-bold text-slate-700 mb-1">ประเภทบุคลากร</label>
-                  <select
-                    value={addForm.employmentType}
-                    onChange={(e) => {
-                      const newType = e.target.value;
-                      const isGovEmp = newType === 'พนักงานราชการ';
-                      setAddForm((p) => ({
-                        ...p,
-                        employmentType: newType,
-                        personalLimit: isGovEmp ? 10 : 45,
-                        sickLimit: isGovEmp ? 999 : 60,
-                      }));
-                    }}
-                    className="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl text-slate-700 font-medium focus:ring-2 focus:ring-emerald-500/20 focus:border-emerald-600 outline-none"
-                  >
-                    <option value="ข้าราชการ">ข้าราชการ</option>
-                    <option value="พนักงานราชการ">พนักงานราชการ</option>
-                    <option value="ลูกจ้างประจำ">ลูกจ้างประจำ</option>
-                    <option value="ลูกจ้างชั่วคราว">ลูกจ้างชั่วคราว</option>
-                  </select>
-                </div>
+                {(() => {
+                  const vacPreview = getVacationEntitlement(
+                    addForm.employmentType,
+                    Number(addForm.yearsOfService) || 0
+                  );
+                  return (
+                    <div className="px-3 py-2 rounded-xl bg-emerald-50/70 border border-emerald-200/70 text-[11px] text-emerald-800 flex flex-wrap items-center justify-between gap-1">
+                      <span>
+                        เกณฑ์สิทธิ์ลาพักผ่อน ({addForm.employmentType || 'ข้าราชการ'} • อายุงาน {vacPreview.yearsOfService} ปี):
+                      </span>
+                      <span className="font-bold">
+                        {vacPreview.ruleLabel} (สูงสุด {vacPreview.maxTotal} วัน)
+                      </span>
+                    </div>
+                  );
+                })()}
               </div>
 
               {/* ตำแหน่ง & แผนก */}

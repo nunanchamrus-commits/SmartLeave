@@ -678,12 +678,38 @@ function resolveVacationEmployeeData(req) {
     approverName,
   } = resolveEmployeeBaseProfile(req);
 
+  const empType =
+    req.employmentType ||
+    (isCurrentUser ? savedUser?.employmentType : null) ||
+    empFromList?.employmentType ||
+    'ข้าราชการ';
+  const empYearsOfService = Math.max(
+    0,
+    Number(
+      req.yearsOfService ??
+        (isCurrentUser ? savedUser?.yearsOfService ?? savedUser?.years_of_service : null) ??
+        empFromList?.yearsOfService ??
+        empFromList?.years_of_service ??
+        0
+    ) || 0
+  );
+  const ruleVacMaxTotal =
+    empType === 'พนักงานราชการ'
+      ? empYearsOfService >= 1
+        ? 15
+        : 10
+      : empYearsOfService > 10
+      ? 30
+      : empYearsOfService >= 1
+      ? 20
+      : 10;
+
   const empVacLimit =
     empFromList?.vacationLimit !== undefined && empFromList?.vacationLimit !== null
       ? Number(empFromList.vacationLimit)
       : isCurrentUser && savedQuotas?.vacation?.limit !== undefined
       ? Number(savedQuotas.vacation.limit)
-      : 10;
+      : ruleVacMaxTotal;
 
   const explicitAccumulated =
     req.accumulatedVacation ??

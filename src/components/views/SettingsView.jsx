@@ -21,8 +21,9 @@ import {
   Upload,
   Edit3,
   X,
+  Clock,
 } from 'lucide-react';
-import { useLeave } from '../../context/LeaveContext';
+import { useLeave, getVacationEntitlement } from '../../context/LeaveContext';
 import { POSITIONS_BY_EMPLOYMENT_TYPE, JOB_TITLE_OPTIONS, DEPARTMENT_OPTIONS } from '../RegisterView';
 
 const AVATAR_PRESETS = [
@@ -183,6 +184,7 @@ export default function SettingsView() {
     englishName: initialEn.englishName,
     gender: normalizeGender(currentUser),
     employmentType: currentUser?.employmentType || 'ข้าราชการ',
+    yearsOfService: Number(currentUser?.yearsOfService ?? currentUser?.years_of_service ?? 0),
     title: currentUser?.title || currentUser?.position || '',
     department: currentUser?.department || '',
     email: currentUser?.email || '',
@@ -248,6 +250,7 @@ export default function SettingsView() {
           englishName: en.englishName,
           gender: normalizeGender(userToUse),
           employmentType: userToUse.employmentType || 'ข้าราชการ',
+          yearsOfService: Number(userToUse.yearsOfService ?? userToUse.years_of_service ?? 0),
           title: userToUse.title || userToUse.position || '',
           department: userToUse.department || '',
           email: userToUse.email || '',
@@ -302,6 +305,7 @@ export default function SettingsView() {
       englishName: en.englishName,
       gender: normalizeGender(active),
       employmentType: active?.employmentType || 'ข้าราชการ',
+      yearsOfService: Number(active?.yearsOfService ?? active?.years_of_service ?? 0),
       title: active?.title || active?.position || '',
       department: active?.department || '',
       email: active?.email || '',
@@ -429,6 +433,7 @@ export default function SettingsView() {
       englishName: en.englishName,
       gender: normalizeGender(currentUser),
       employmentType: currentUser.employmentType || 'ข้าราชการ',
+      yearsOfService: Number(currentUser.yearsOfService ?? currentUser.years_of_service ?? 0),
       title: currentUser.title || currentUser.position || '',
       department: currentUser.department || '',
       email: currentUser.email || '',
@@ -473,6 +478,7 @@ export default function SettingsView() {
 
     const payload = {
       ...formData,
+      yearsOfService: Math.max(0, Number(formData.yearsOfService) || 0),
       prefix: chosenPrefix,
       firstName: cleanFn,
       lastName: cleanLn,
@@ -674,6 +680,20 @@ export default function SettingsView() {
             </p>
           </div>
 
+          {/* 3.5 อายุงาน */}
+          <div className="p-4 bg-slate-50/80 rounded-2xl border border-slate-200/70 hover:bg-slate-50 transition-colors">
+            <div className="flex items-center space-x-2 text-slate-400 text-xs mb-1.5 font-normal">
+              <Clock className="w-4 h-4 text-emerald-600" />
+              <span>อายุงาน</span>
+            </div>
+            <p className="text-sm sm:text-base font-normal text-slate-700">
+              {Number(displayUser.yearsOfService ?? displayUser.years_of_service ?? 0)} ปี
+            </p>
+            <p className="text-[11px] text-emerald-700 font-normal mt-0.5">
+              สิทธิ์ลาพักผ่อน: {getVacationEntitlement(displayUser.employmentType || 'ข้าราชการ', displayUser.yearsOfService ?? displayUser.years_of_service ?? 0).ruleLabel}
+            </p>
+          </div>
+
           {/* 4. ตำแหน่งงาน */}
           <div className="p-4 bg-slate-50/80 rounded-2xl border border-slate-200/70 hover:bg-slate-50 transition-colors">
             <div className="flex items-center space-x-2 text-slate-400 text-xs mb-1.5 font-normal">
@@ -686,7 +706,7 @@ export default function SettingsView() {
           </div>
 
           {/* 5. ฝ่าย / กลุ่มงาน */}
-          <div className="p-4 bg-slate-50/80 rounded-2xl border border-slate-200/70 hover:bg-slate-50 transition-colors md:col-span-2">
+          <div className="p-4 bg-slate-50/80 rounded-2xl border border-slate-200/70 hover:bg-slate-50 transition-colors">
             <div className="flex items-center space-x-2 text-slate-400 text-xs mb-1.5 font-normal">
               <Building className="w-4 h-4 text-emerald-600" />
               <span>ฝ่าย / กลุ่มงาน</span>
@@ -1071,20 +1091,50 @@ export default function SettingsView() {
                 </div>
               </div>
 
-              {/* Row 4: ประเภทการจ้างงาน */}
-              <div>
-                <label className="block font-semibold text-slate-700 mb-1">
-                  ประเภทการจ้างงาน
-                </label>
-                <select
-                  value={formData.employmentType}
-                  onChange={(e) => setFormData({ ...formData, employmentType: e.target.value })}
-                  className="w-full px-3.5 py-2.5 bg-slate-50 border border-slate-200 rounded-xl outline-none focus:bg-white focus:ring-2 focus:ring-emerald-500/20 focus:border-emerald-600 text-slate-800 transition-all cursor-pointer"
-                >
-                  <option value="ข้าราชการ">ข้าราชการ</option>
-                  <option value="ลูกจ้างประจำ">ลูกจ้างประจำ</option>
-                  <option value="พนักงานราชการ">พนักงานราชการ</option>
-                </select>
+              {/* Row 4: ประเภทการจ้างงาน และ อายุงาน */}
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                <div>
+                  <label className="block font-semibold text-slate-700 mb-1">
+                    ประเภทการจ้างงาน
+                  </label>
+                  <select
+                    value={formData.employmentType}
+                    onChange={(e) => setFormData({ ...formData, employmentType: e.target.value })}
+                    className="w-full px-3.5 py-2.5 bg-slate-50 border border-slate-200 rounded-xl outline-none focus:bg-white focus:ring-2 focus:ring-emerald-500/20 focus:border-emerald-600 text-slate-800 transition-all cursor-pointer"
+                  >
+                    <option value="ข้าราชการ">ข้าราชการ</option>
+                    <option value="ลูกจ้างประจำ">ลูกจ้างประจำ</option>
+                    <option value="พนักงานราชการ">พนักงานราชการ</option>
+                  </select>
+                </div>
+
+                <div>
+                  <label className="block font-semibold text-slate-700 mb-1">
+                    อายุงาน (ปี)
+                  </label>
+                  <div className="relative">
+                    <Clock className="w-4 h-4 text-slate-400 absolute left-3.5 top-3 pointer-events-none" />
+                    <input
+                      type="number"
+                      min="0"
+                      max="60"
+                      step="1"
+                      value={formData.yearsOfService}
+                      onChange={(e) => setFormData({ ...formData, yearsOfService: e.target.value })}
+                      className="w-full pl-10 pr-10 py-2.5 bg-slate-50 border border-slate-200 rounded-xl outline-none focus:bg-white focus:ring-2 focus:ring-emerald-500/20 focus:border-emerald-600 text-slate-800 transition-all"
+                      placeholder="เช่น 0, 5, 12"
+                    />
+                    <span className="absolute right-3.5 top-3 text-xs text-slate-400 pointer-events-none">ปี</span>
+                  </div>
+                </div>
+              </div>
+
+              <div className="px-3.5 py-2 rounded-xl bg-emerald-50/70 border border-emerald-200/80 text-xs text-emerald-800 flex items-center space-x-2">
+                <Clock className="w-4 h-4 text-emerald-600 flex-shrink-0" />
+                <span>
+                  สิทธิ์ลาพักผ่อน ({formData.employmentType}):{' '}
+                  {getVacationEntitlement(formData.employmentType, formData.yearsOfService).ruleLabel}
+                </span>
               </div>
 
               {/* Row 5: ตำแหน่งงาน และ ฝ่าย/กลุ่มงาน */}

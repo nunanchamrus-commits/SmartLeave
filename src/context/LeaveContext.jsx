@@ -352,9 +352,49 @@ function normalizeLeaveStatus(status) {
   }
 }
 
-export function getQuotaDefaultsForType(employmentType, gender) {
+export function getVacationEntitlement(employmentType, yearsOfService = 0) {
+  const type = (employmentType || 'ข้าราชการ').trim();
+  const years = Math.max(0, Number(yearsOfService) || 0);
+  const annualQuota = 10;
+
+  if (type === 'พนักงานราชการ') {
+    const maxTotal = years >= 1 ? 15 : 10;
+    const maxAccumulated = Math.max(0, maxTotal - annualQuota);
+    return {
+      annualQuota,
+      maxAccumulated,
+      maxTotal,
+      yearsOfService: years,
+      ruleLabel:
+        years >= 1
+          ? 'ประจำปี 10 วัน (สะสมรวมไม่เกิน 15 วัน)'
+          : 'ประจำปี 10 วัน (อายุงานไม่ถึง 1 ปี)',
+    };
+  }
+
+  let maxTotal = 10;
+  let ruleLabel = 'ประจำปี 10 วัน (อายุงานไม่ถึง 1 ปี)';
+  if (years > 10) {
+    maxTotal = 30;
+    ruleLabel = 'ประจำปี 10 วัน (อายุงาน > 10 ปี สะสมรวมไม่เกิน 30 วัน)';
+  } else if (years >= 1) {
+    maxTotal = 20;
+    ruleLabel = 'ประจำปี 10 วัน (อายุงาน 1-10 ปี สะสมรวมไม่เกิน 20 วัน)';
+  }
+  const maxAccumulated = Math.max(0, maxTotal - annualQuota);
+  return {
+    annualQuota,
+    maxAccumulated,
+    maxTotal,
+    yearsOfService: years,
+    ruleLabel,
+  };
+}
+
+export function getQuotaDefaultsForType(employmentType, gender, yearsOfService = 0) {
   const isMale = gender === 'ชาย' || gender === 'male';
   const type = (employmentType || '').trim();
+  const vacEnt = getVacationEntitlement(type || 'ข้าราชการ', yearsOfService);
   const baseNewQuotas = {
     paternity: isMale ? 15 : 0,
     ordination: isMale ? 120 : 0,
@@ -366,7 +406,10 @@ export function getQuotaDefaultsForType(employmentType, gender) {
   };
   if (type === 'พนักงานราชการ') {
     return {
-      vacation: 10,
+      vacation: vacEnt.maxTotal,
+      vacationAnnual: vacEnt.annualQuota,
+      vacationMaxAccumulated: vacEnt.maxAccumulated,
+      vacationRuleLabel: vacEnt.ruleLabel,
       personal: 10,
       sick: 999, // เท่าที่ป่วยจริง
       maternity: isMale ? 0 : 90,
@@ -377,7 +420,10 @@ export function getQuotaDefaultsForType(employmentType, gender) {
   }
   // ข้าราชการ และ ลูกจ้างประจำ
   return {
-    vacation: 10,
+    vacation: vacEnt.maxTotal,
+    vacationAnnual: vacEnt.annualQuota,
+    vacationMaxAccumulated: vacEnt.maxAccumulated,
+    vacationRuleLabel: vacEnt.ruleLabel,
     personal: 45,
     sick: 60,
     maternity: isMale ? 0 : 90,
@@ -392,16 +438,27 @@ function normalizeEmployeeQuotas(emp) {
   const isMale = isMaleEmployee(emp) || emp.gender === 'ชาย';
   const gender = isMale ? 'ชาย' : (emp.gender || inferUserGender(emp));
   const empType = emp.employmentType || 'ข้าราชการ';
-  const defaults = getQuotaDefaultsForType(empType, gender);
+  const yearsOfService = Math.max(0, Number(emp.yearsOfService ?? emp.years_of_service ?? 0) || 0);
+  const defaults = getQuotaDefaultsForType(empType, gender, yearsOfService);
 
   const next = {
     ...emp,
     name: sanitizeDisplayName(emp.name, emp.prefix),
     gender,
+    yearsOfService,
+    accumulatedVacation: defaults.vacationMaxAccumulated,
     isSickAsActual: defaults.isSickAsActual,
   };
   Object.entries(defaults).forEach(([key, defLimit]) => {
-    if (key === 'isSickAsActual' || key === 'sickLabel') return;
+    if (
+      key === 'isSickAsActual' ||
+      key === 'sickLabel' ||
+      key === 'vacationAnnual' ||
+      key === 'vacationMaxAccumulated' ||
+      key === 'vacationRuleLabel'
+    ) {
+      return;
+    }
     const rawRem = emp[`${key}Rem`];
     const rawLimit = emp[`${key}Limit`];
     const rawUsed = emp[`${key}Used`];
@@ -1070,6 +1127,10 @@ export function LeaveProvider({ children }) {
         (targetUser?.email && e.email?.toLowerCase() === targetUser.email.toLowerCase())
     );
     const empType = targetUser?.employmentType || matchedEmp?.employmentType || 'ข้าราชการ';
+    const yearsOfService = Math.max(
+      0,
+      Number(targetUser?.yearsOfService ?? targetUser?.years_of_service ?? matchedEmp?.yearsOfService ?? matchedEmp?.years_of_service ?? 0) || 0
+    );
     const effectiveGender = targetUser?.gender || matchedEmp?.gender;
     const isMale =
       effectiveGender === 'ชาย' || effectiveGender === 'male'
@@ -1077,7 +1138,8 @@ export function LeaveProvider({ children }) {
         : effectiveGender === 'หญิง' || effectiveGender === 'female'
           ? false
           : isMaleEmployee(targetUser || matchedEmp);
-    const typeDefaults = getQuotaDefaultsForType(empType, isMale ? 'ชาย' : 'หญิง');
+    const typeDefaults = getQuotaDefaultsForType(empType, isMale ? 'ชาย' : 'หญิง', yearsOfService);
+    const vacEnt = getVacationEntitlement(empType, yearsOfService);
 
     const vacLimit = matchedEmp?.vacationLimit !== undefined && matchedEmp?.vacationLimit !== null ? Number(matchedEmp.vacationLimit) : typeDefaults.vacation;
     let perLimit = matchedEmp?.personalLimit !== undefined && matchedEmp?.personalLimit !== null ? Number(matchedEmp.personalLimit) : typeDefaults.personal;
@@ -1131,7 +1193,16 @@ export function LeaveProvider({ children }) {
         totalRemaining: totalRem,
         totalLimit: totalLim,
         fiscalYear: targetUser?.fiscalYearBE || fiscalYearInfo.fiscalYearBE,
-        vacation: { ...initialQuotas.vacation, remaining: vacationRem, used: vacationUsed, limit: vacLimit },
+        vacation: {
+          ...initialQuotas.vacation,
+          remaining: vacationRem,
+          used: vacationUsed,
+          limit: vacLimit,
+          annualLimit: vacEnt.annualQuota,
+          maxAccumulated: Math.max(0, vacLimit - vacEnt.annualQuota),
+          yearsOfService,
+          ruleLabel: vacEnt.ruleLabel,
+        },
         personal: { ...initialQuotas.personal, remaining: personalRem, used: personalUsed, limit: perLimit, name: 'ลากิจ' },
         sick: {
           ...initialQuotas.sick,
@@ -1241,7 +1312,18 @@ export function LeaveProvider({ children }) {
       totalRemaining: totalRem,
       totalLimit: totalLim,
       fiscalYear: activeFiscalYearBE,
-      vacation: { ...initialQuotas.vacation, remaining: vacationRem, used: vacationUsed, limit: vacLimit, round1Used: vacationRound1, round2Used: vacationRound2 },
+      vacation: {
+        ...initialQuotas.vacation,
+        remaining: vacationRem,
+        used: vacationUsed,
+        limit: vacLimit,
+        annualLimit: vacEnt.annualQuota,
+        maxAccumulated: Math.max(0, vacLimit - vacEnt.annualQuota),
+        yearsOfService,
+        ruleLabel: vacEnt.ruleLabel,
+        round1Used: vacationRound1,
+        round2Used: vacationRound2,
+      },
       personal: { ...initialQuotas.personal, remaining: personalRem, used: personalUsed, limit: perLimit, name: 'ลากิจ', round1Used: personalRound1, round2Used: personalRound2 },
       sick: {
         ...initialQuotas.sick,
@@ -2087,7 +2169,8 @@ export function LeaveProvider({ children }) {
   // Add Employee (Admin)
   const addEmployee = async (newEmpData) => {
     const isMale = isMaleEmployee(newEmpData) || newEmpData.gender === 'ชาย';
-    const defs = getQuotaDefaultsForType(newEmpData.employmentType, isMale ? 'ชาย' : 'หญิง');
+    const yearsOfService = Math.max(0, Number(newEmpData.yearsOfService ?? newEmpData.years_of_service ?? 0) || 0);
+    const defs = getQuotaDefaultsForType(newEmpData.employmentType, isMale ? 'ชาย' : 'หญิง', yearsOfService);
     const vacLim = Number(newEmpData.vacationLimit ?? defs.vacation);
     const perLim = Number(newEmpData.personalLimit ?? defs.personal);
     const sicLim = Number(newEmpData.sickLimit ?? defs.sick);
@@ -2361,6 +2444,13 @@ export function LeaveProvider({ children }) {
     const oldEmail = (currentUser?.email || '').trim().toLowerCase();
     const prevUserSnapshot = currentUser;
 
+    const nextYearsOfService =
+      updatedData.yearsOfService !== undefined && updatedData.yearsOfService !== null && updatedData.yearsOfService !== ''
+        ? Math.max(0, Number(updatedData.yearsOfService) || 0)
+        : Number(currentUser?.yearsOfService ?? currentUser?.years_of_service ?? 0);
+    const nextEmploymentType = updatedData.employmentType || currentUser?.employmentType || 'ข้าราชการ';
+    const nextVacEnt = getVacationEntitlement(nextEmploymentType, nextYearsOfService);
+
     const updatedUser = {
       ...currentUser,
       ...updatedData,
@@ -2374,6 +2464,9 @@ export function LeaveProvider({ children }) {
       lastNameEn: lastNameEn || null,
       englishName: computedEnName || updatedData.englishName || currentUser?.englishName,
       gender: updatedData.gender || currentUser?.gender || inferUserGender(updatedData),
+      employmentType: nextEmploymentType,
+      yearsOfService: nextYearsOfService,
+      accumulatedVacation: nextVacEnt.maxAccumulated,
       title: nextTitle,
       position: nextTitle,
     };
@@ -2408,6 +2501,10 @@ export function LeaveProvider({ children }) {
           position: updatedUser.title || emp.position || emp.title,
           department: updatedUser.department || emp.department,
           employmentType: updatedUser.employmentType || emp.employmentType,
+          yearsOfService: nextYearsOfService,
+          accumulatedVacation: nextVacEnt.maxAccumulated,
+          vacationLimit: nextVacEnt.maxTotal,
+          vacationRem: Math.max(0, nextVacEnt.maxTotal - Number(emp.vacationUsed || 0)),
           email: cleanNewEmail,
           phone: updatedUser.phone || emp.phone,
           avatar: updatedUser.avatar || emp.avatar,
@@ -2417,6 +2514,7 @@ export function LeaveProvider({ children }) {
     });
     setEmployees(updatedEmployees);
     employeesRef.current = updatedEmployees;
+    recalculateQuotas(leaveRequestsRef.current, updatedEmployees, true, updatedUser);
 
     // 4. อัปเดตรายชื่อใน DEFAULT_STAFF เพื่อให้ Fallback จำอีเมลใหม่ได้ทันที
     const matchedStaff = DEFAULT_STAFF.find(
@@ -2509,6 +2607,7 @@ export function LeaveProvider({ children }) {
           const normalizedFresh = fresh.map(normalizeEmployeeQuotas);
           setEmployees(normalizedFresh);
           employeesRef.current = normalizedFresh;
+          recalculateQuotas(leaveRequestsRef.current, normalizedFresh, true, savedUser);
         }
       }
     } catch (e) {
@@ -2904,6 +3003,7 @@ export function LeaveProvider({ children }) {
           title: userData.title,
           department: userData.department,
           employmentType: userData.employmentType || '',
+          yearsOfService: Math.max(0, Number(userData.yearsOfService ?? 0) || 0),
           email: userData.email,
           password: userData.password,
           employeeCode: empCode,
@@ -2925,7 +3025,8 @@ export function LeaveProvider({ children }) {
     }
 
     // 2. จัดเก็บข้อมูลลง State
-    const regDefs = getQuotaDefaultsForType(registeredDbUser?.employmentType || userData.employmentType, userData.gender);
+    const regYearsOfService = Math.max(0, Number(registeredDbUser?.yearsOfService ?? userData.yearsOfService ?? 0) || 0);
+    const regDefs = getQuotaDefaultsForType(registeredDbUser?.employmentType || userData.employmentType, userData.gender, regYearsOfService);
     const newUser = {
       id: dbUserId,
       raw_id: registeredDbUser?.raw_id,
@@ -2941,6 +3042,8 @@ export function LeaveProvider({ children }) {
       title: registeredDbUser?.title || userData.title,
       department: registeredDbUser?.department || userData.department,
       employmentType: registeredDbUser?.employmentType || userData.employmentType || '',
+      yearsOfService: regYearsOfService,
+      accumulatedVacation: regDefs.vacationMaxAccumulated,
       email: registeredDbUser?.email || userData.email || `${newId}@smartleave.com`,
       phone: registeredDbUser?.phone || userData.phone || '081-999-8888',
       employeeId: registeredDbUser?.employeeId || empCode,
