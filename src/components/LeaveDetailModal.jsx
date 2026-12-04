@@ -15,6 +15,7 @@ import {
   Download,
   Eye,
   CalendarX2,
+  Edit3,
 } from 'lucide-react';
 import { useLeave } from '../context/LeaveContext';
 import { downloadLeaveSlipPdf, downloadCancelLeaveSlipPdf } from '../utils/exportPdf';
@@ -27,6 +28,7 @@ import {
   getTodayThaiISO,
 } from '../utils/thaiDate';
 import ThaiDatePicker from './ThaiDatePicker';
+import ValidationAlertModal from './ValidationAlertModal';
 
 export default function LeaveDetailModal() {
   const {
@@ -48,8 +50,15 @@ export default function LeaveDetailModal() {
   const [isExportingPdf, setIsExportingPdf] = useState(false);
   const [isExportingCancelPdf, setIsExportingCancelPdf] = useState(false);
   const [isEditing, setIsEditing] = useState(false);
+  const [isSavingEdit, setIsSavingEdit] = useState(false);
   const [showDeleteConfirm, setShowDeleteConfirm] = useState(false);
   const [pendingStatusConfirm, setPendingStatusConfirm] = useState(null);
+  const [validationAlert, setValidationAlert] = useState({
+    isOpen: false,
+    title: 'กรุณากรอกข้อมูลให้ครบถ้วน',
+    message: '',
+    items: [],
+  });
 
   const [editForm, setEditForm] = useState({
     typeKey: 'vacation',
@@ -129,19 +138,78 @@ export default function LeaveDetailModal() {
     updateLeaveStatus(req.id, nextStatus, approverRemark);
   };
 
+  const handleOpenEditMode = () => {
+    setEditForm({
+      typeKey: req.typeKey || 'vacation',
+      type: req.type || 'ลาพักผ่อน',
+      startDate: req.startDate || '',
+      endDate: req.endDate || req.startDate || '',
+      days: req.days || 1,
+      reason: req.reason || '',
+      substitute: req.substitute || '',
+      status: req.status || 'ยังไม่ยื่นเอกสาร',
+      note: req.note || '',
+    });
+    setPendingStatusConfirm(null);
+    setShowDeleteConfirm(false);
+    setIsEditing(true);
+  };
+
+  const calcInclusiveDays = (startIso, endIso, prevDays = 1) => {
+    if (!startIso || !endIso) return prevDays || 1;
+    if (startIso === endIso && Number(prevDays) === 0.5) return 0.5;
+    const s = new Date(startIso);
+    const e = new Date(endIso);
+    if (Number.isNaN(s.getTime()) || Number.isNaN(e.getTime())) return prevDays || 1;
+    const diff = Math.round((e - s) / (1000 * 60 * 60 * 24)) + 1;
+    return diff > 0 ? diff : 1;
+  };
+
   const handleSaveEdit = async (e) => {
     e.preventDefault();
+    if (isSavingEdit) return;
+
+    const missingItems = [];
+    if (!editForm.startDate) missingItems.push('วันที่เริ่มต้น');
+    if (!editForm.endDate) missingItems.push('วันที่สิ้นสุด');
+    const numDays = parseFloat(editForm.days);
+    if (!Number.isFinite(numDays) || numDays <= 0) {
+      missingItems.push('จำนวนวันลา (ต้องมากกว่า 0)');
+    }
+    if (editForm.typeKey !== 'vacation' && !String(editForm.reason || '').trim()) {
+      missingItems.push('เหตุผลการลา');
+    }
+    if (isApprover && editForm.status === 'ไม่อนุมัติ' && !String(editForm.note || '').trim()) {
+      missingItems.push('ความเห็นผู้อนุมัติ (เหตุผลการไม่อนุมัติ)');
+    }
+    if (missingItems.length > 0) {
+      setValidationAlert({
+        isOpen: true,
+        title: 'กรุณากรอกข้อมูลให้ครบถ้วน',
+        message: '',
+        items: missingItems,
+      });
+      return;
+    }
+
+    if (editForm.endDate < editForm.startDate) {
+      setValidationAlert({
+        isOpen: true,
+        title: 'ช่วงวันที่ไม่ถูกต้อง',
+        message: 'วันที่สิ้นสุดต้องไม่น้อยกว่าวันที่เริ่มต้น',
+        items: [],
+      });
+      return;
+    }
 
     // ตรวจสอบวันหยุดราชการ: บล็อกไม่ให้เลือกวันหยุดราชการ
     if (editForm.startDate) {
       const year = parseInt(editForm.startDate.slice(0, 4), 10);
       const hMap = getHolidaysMap(year, customHolidays || []);
       if (hMap[editForm.startDate]) {
-        if (showToast) {
-          showToast(`ไม่สามารถเลือกวันลาในวันหยุดราชการได้ (${hMap[editForm.startDate].name})`, 'error');
-        } else {
-          alert(`ไม่สามารถเลือกวันลาในวันหยุดราชการได้ (${hMap[editForm.startDate].name})`);
-        }
+        const msg = `ไม่สามารถเลือกวันลาในวันหยุดราชการได้ (${hMap[editForm.startDate].name})`;
+        if (showToast) showToast(msg, 'error');
+        setValidationAlert({ isOpen: true, title: 'ไม่สามารถเลือกวันหยุดราชการได้', message: msg, items: [] });
         return;
       }
     }
@@ -149,24 +217,19 @@ export default function LeaveDetailModal() {
       const year = parseInt(editForm.endDate.slice(0, 4), 10);
       const hMap = getHolidaysMap(year, customHolidays || []);
       if (hMap[editForm.endDate]) {
-        if (showToast) {
-          showToast(`ไม่สามารถเลือกวันลาในวันหยุดราชการได้ (${hMap[editForm.endDate].name})`, 'error');
-        } else {
-          alert(`ไม่สามารถเลือกวันลาในวันหยุดราชการได้ (${hMap[editForm.endDate].name})`);
-        }
+        const msg = `ไม่สามารถเลือกวันลาในวันหยุดราชการได้ (${hMap[editForm.endDate].name})`;
+        if (showToast) showToast(msg, 'error');
+        setValidationAlert({ isOpen: true, title: 'ไม่สามารถเลือกวันหยุดราชการได้', message: msg, items: [] });
         return;
       }
     }
 
     // กำหนดให้มีแค่ ลากิจ, ลาป่วย, ลาพักผ่อน ที่สามารถลาครึ่งวันได้
     if (!['vacation', 'personal', 'sick'].includes(editForm.typeKey)) {
-      const numDays = parseFloat(editForm.days);
       if (numDays < 1 || numDays % 1 !== 0) {
-        if (showToast) {
-          showToast('ประเภทการลานี้ไม่สามารถลาครึ่งวันได้ ต้องเป็นจำนวนเต็มวันเท่านั้น (มีเฉพาะลากิจ ลาป่วย ลาพักผ่อน)', 'error');
-        } else {
-          alert('ประเภทการลานี้ไม่สามารถลาครึ่งวันได้ ต้องเป็นจำนวนเต็มวันเท่านั้น (มีเฉพาะลากิจ ลาป่วย ลาพักผ่อน)');
-        }
+        const msg = 'ประเภทการลานี้ไม่สามารถลาครึ่งวันได้ ต้องเป็นจำนวนเต็มวันเท่านั้น (มีเฉพาะลากิจ ลาป่วย ลาพักผ่อน)';
+        if (showToast) showToast(msg, 'error');
+        setValidationAlert({ isOpen: true, title: 'จำนวนวันลาไม่ถูกต้อง', message: msg, items: [] });
         return;
       }
     }
@@ -187,22 +250,27 @@ export default function LeaveDetailModal() {
     const finalType = typeNames[editForm.typeKey] || editForm.type;
     const dateRange =
       editForm.startDate && editForm.endDate
-        ? formatThaiDateRangeBE(editForm.startDate, editForm.endDate, req.dateRange, parseFloat(editForm.days) || 1)
+        ? formatThaiDateRangeBE(editForm.startDate, editForm.endDate, req.dateRange, numDays || 1)
         : req.dateRange;
 
     const payload = {
       ...editForm,
       type: finalType,
       dateRange,
-      days: parseFloat(editForm.days) || 1,
-      reason: editForm.typeKey === 'vacation' ? '' : editForm.reason,
-      substitute: editForm.typeKey === 'vacation' ? editForm.substitute : '',
+      days: numDays || 1,
+      reason: editForm.typeKey === 'vacation' ? '' : editForm.reason.trim(),
+      substitute: editForm.typeKey === 'vacation' ? editForm.substitute.trim() : '',
     };
 
-    if (updateLeaveRequest) {
-      await updateLeaveRequest(req.id, payload);
+    setIsSavingEdit(true);
+    try {
+      if (updateLeaveRequest) {
+        await updateLeaveRequest(req.id, payload);
+      }
+      setIsEditing(false);
+    } finally {
+      setIsSavingEdit(false);
     }
-    setIsEditing(false);
   };
 
   const handleDelete = async () => {
@@ -254,24 +322,40 @@ export default function LeaveDetailModal() {
               <p className="text-[11px] text-emerald-200/80">รหัสคำขอ: {req.id}</p>
             </div>
           </div>
-          <button
-            onClick={() => {
-              setIsEditing(false);
-              setSelectedLeaveDetail(null);
-            }}
-            className="p-1.5 rounded-full hover:bg-white/15 text-emerald-100 hover:text-white transition-colors"
-          >
-            <X className="w-5 h-5" />
-          </button>
+          <div className="flex items-center space-x-1.5">
+            {isApprover && !isEditing && (
+              <button
+                type="button"
+                onClick={handleOpenEditMode}
+                className="flex items-center space-x-1.5 px-3 py-1.5 rounded-xl bg-white/15 hover:bg-white/25 text-white font-semibold text-xs transition-colors border border-white/20"
+                title="แก้ไขข้อมูลใบลาให้ผู้ใช้งาน"
+              >
+                <Edit3 className="w-3.5 h-3.5" />
+                <span>แก้ไขใบลา</span>
+              </button>
+            )}
+            <button
+              onClick={() => {
+                setIsEditing(false);
+                setSelectedLeaveDetail(null);
+              }}
+              className="p-1.5 rounded-full hover:bg-white/15 text-emerald-100 hover:text-white transition-colors"
+            >
+              <X className="w-5 h-5" />
+            </button>
+          </div>
         </div>
 
         {/* Content */}
         <div className="p-6 overflow-y-auto space-y-4 text-xs sm:text-sm">
           {isEditing ? (
             /* Edit Mode Form */
-            <form onSubmit={handleSaveEdit} className="space-y-4">
-              <div className="p-3 bg-amber-50 rounded-2xl border border-amber-200 text-amber-800 text-xs">
-                กำลังแก้ไขข้อมูลคำขอลางาน การบันทึกจะซิงก์ตรงไปยัง Cloudflare D1 ทันที
+            <form noValidate onSubmit={handleSaveEdit} className="space-y-4">
+              <div className="p-3 bg-amber-50 rounded-2xl border border-amber-200 text-amber-800 text-xs space-y-0.5">
+                <p className="font-bold">กำลังแก้ไขใบลาของ: {req.employeeName}</p>
+                <p className="text-[11px] text-amber-700/90">
+                  การบันทึกจะอัปเดตข้อมูลคำขอลาและปรับยอดโควตาวันลาลงฐานข้อมูลทันที
+                </p>
               </div>
 
               <div>
@@ -305,24 +389,38 @@ export default function LeaveDetailModal() {
 
               <div className="grid grid-cols-2 gap-3">
                 <div>
-                  <label className="block font-semibold text-slate-700 mb-1">วันที่เริ่มต้น</label>
+                  <label className="block font-semibold text-slate-700 mb-1">
+                    วันที่เริ่มต้น <span className="text-red-500">*</span>
+                  </label>
                   <ThaiDatePicker
                     value={editForm.startDate}
                     onChange={(val) =>
-                      setEditForm((prev) => ({
-                        ...prev,
-                        startDate: val,
-                        endDate: prev.endDate && val > prev.endDate ? val : prev.endDate,
-                      }))
+                      setEditForm((prev) => {
+                        const nextEnd = prev.endDate && val <= prev.endDate ? prev.endDate : val;
+                        return {
+                          ...prev,
+                          startDate: val,
+                          endDate: nextEnd,
+                          days: calcInclusiveDays(val, nextEnd, prev.days),
+                        };
+                      })
                     }
                   />
                 </div>
                 <div>
-                  <label className="block font-semibold text-slate-700 mb-1">วันที่สิ้นสุด</label>
+                  <label className="block font-semibold text-slate-700 mb-1">
+                    วันที่สิ้นสุด <span className="text-red-500">*</span>
+                  </label>
                   <ThaiDatePicker
                     value={editForm.endDate}
                     min={editForm.startDate}
-                    onChange={(val) => setEditForm({ ...editForm, endDate: val })}
+                    onChange={(val) =>
+                      setEditForm((prev) => ({
+                        ...prev,
+                        endDate: val,
+                        days: calcInclusiveDays(prev.startDate, val, prev.days),
+                      }))
+                    }
                   />
                 </div>
               </div>
@@ -410,10 +508,15 @@ export default function LeaveDetailModal() {
                 </button>
                 <button
                   type="submit"
-                  className="flex items-center space-x-1.5 px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-semibold text-xs transition-colors shadow-xs"
+                  disabled={isSavingEdit}
+                  className="flex items-center space-x-1.5 px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-semibold text-xs transition-colors shadow-xs disabled:opacity-60"
                 >
-                  <Save className="w-3.5 h-3.5" />
-                  <span>บันทึกการแก้ไข</span>
+                  {isSavingEdit ? (
+                    <div className="w-3.5 h-3.5 border-2 border-white/30 border-t-white rounded-full animate-spin" />
+                  ) : (
+                    <Save className="w-3.5 h-3.5" />
+                  )}
+                  <span>{isSavingEdit ? 'กำลังบันทึก...' : 'บันทึกการแก้ไข'}</span>
                 </button>
               </div>
             </form>
@@ -824,6 +927,18 @@ export default function LeaveDetailModal() {
               </button>
             )}
 
+            {!isEditing && isApprover && (
+              <button
+                type="button"
+                onClick={handleOpenEditMode}
+                className="flex items-center space-x-1.5 px-3.5 py-2 rounded-xl bg-amber-50 hover:bg-amber-100 text-amber-800 border border-amber-200 font-semibold text-xs transition-colors shadow-xs"
+                title="แก้ไขรายละเอียดใบลาให้ผู้ใช้งาน"
+              >
+                <Edit3 className="w-3.5 h-3.5 text-amber-600" />
+                <span>แก้ไขใบลา</span>
+              </button>
+            )}
+
             {!isEditing && (req.cancelStatus || req.status === 'ยกเลิกวันลา' || req.cancelDays > 0) && (
               <button
                 onClick={handleDownloadCancelPdf}
@@ -880,6 +995,14 @@ export default function LeaveDetailModal() {
           </button>
         </div>
       </div>
+
+      <ValidationAlertModal
+        isOpen={validationAlert.isOpen}
+        title={validationAlert.title}
+        message={validationAlert.message}
+        items={validationAlert.items}
+        onClose={() => setValidationAlert((prev) => ({ ...prev, isOpen: false }))}
+      />
     </div>
   );
 }
