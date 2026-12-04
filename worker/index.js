@@ -3498,7 +3498,11 @@ export async function onRequest(context) {
         return jsonResponse({ success: false, message: 'ไม่พบข้อมูลผู้ยื่นคำขอในระบบ' }, 400);
       }
 
-      const todayStr = new Date().toISOString().slice(0, 10);
+      const getThaiDateISO = (offsetDays = 0) => {
+        const thMs = Date.now() + 7 * 60 * 60 * 1000 - offsetDays * 24 * 60 * 60 * 1000;
+        return new Date(thMs).toISOString().slice(0, 10);
+      };
+      const todayStr = getThaiDateISO(0);
       const safeStart = startDate ? String(startDate).trim() : todayStr;
       const safeEnd = endDate ? String(endDate).trim() : safeStart;
       const parsedDays = Number(days);
@@ -3519,14 +3523,10 @@ export async function onRequest(context) {
         return jsonResponse({ success: false, message: 'หากลาป่วย3วันขึ้นไปต้องแนบใบรับรองแพทย์' }, 400);
       }
 
-      const getBackdateMinISO = (days) => {
-        const d = new Date();
-        d.setDate(d.getDate() - days);
-        return d.toISOString().slice(0, 10);
-      };
+      const getBackdateMinISO = (days) => getThaiDateISO(days);
 
-      if (typeKey === 'sick' && safeStart < getBackdateMinISO(10)) {
-        return jsonResponse({ success: false, message: 'การลาป่วยสามารถลาย้อนหลังได้ไม่เกิน 10 วัน' }, 400);
+      if (typeKey === 'sick' && safeStart < getBackdateMinISO(30)) {
+        return jsonResponse({ success: false, message: 'การลาป่วยสามารถลาย้อนหลังได้ไม่เกิน 30 วัน' }, 400);
       }
       if (typeKey === 'maternity' && safeStart < getBackdateMinISO(30)) {
         return jsonResponse({ success: false, message: 'การลาคลอดบุตรสามารถลาย้อนหลังได้ไม่เกิน 30 วัน' }, 400);
