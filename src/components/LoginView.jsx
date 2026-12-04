@@ -14,6 +14,7 @@ import {
 } from 'lucide-react';
 import { useLeave } from '../context/LeaveContext';
 import DinoMascot from './DinoMascot';
+import ValidationAlertModal from './ValidationAlertModal';
 
 export default function LoginView({ onSwitchToRegister, onSwitchToForgotPassword, initialEnglishName = '' }) {
   const { login } = useLeave();
@@ -23,6 +24,12 @@ export default function LoginView({ onSwitchToRegister, onSwitchToForgotPassword
   const [showPassword, setShowPassword] = useState(false);
   const [rememberMe, setRememberMe] = useState(true);
   const [error, setError] = useState('');
+  const [validationAlert, setValidationAlert] = useState({
+    isOpen: false,
+    title: 'กรุณากรอกข้อมูลให้ครบถ้วน',
+    message: '',
+    items: [],
+  });
   const [isLoading, setIsLoading] = useState(false);
 
   useEffect(() => {
@@ -33,16 +40,32 @@ export default function LoginView({ onSwitchToRegister, onSwitchToForgotPassword
 
   const handleSubmit = async (e) => {
     e.preventDefault();
-    if (!englishName.trim()) {
-      setError('กรุณากรอกชื่อ-สกุล ภาษาอังกฤษ');
-      return;
-    }
-    if (!password) {
-      setError('กรุณากรอกรหัสผ่าน');
+    const missingItems = [];
+    if (!englishName.trim()) missingItems.push('ชื่อ-สกุล ภาษาอังกฤษ');
+    if (!password) missingItems.push('รหัสผ่าน');
+    if (missingItems.length > 0) {
+      const msg =
+        missingItems.length === 1
+          ? `กรุณากรอก${missingItems[0]}`
+          : 'กรุณากรอกชื่อ-สกุล ภาษาอังกฤษ และรหัสผ่านให้ครบถ้วน';
+      setError(msg);
+      setValidationAlert({
+        isOpen: true,
+        title: 'กรุณากรอกข้อมูลให้ครบถ้วน',
+        message: '',
+        items: missingItems,
+      });
       return;
     }
     if (password.length < 8) {
-      setError('รหัสผ่านต้องมีความยาวอย่างน้อย 8 ตัวอักษร');
+      const msg = 'รหัสผ่านต้องมีความยาวอย่างน้อย 8 ตัวอักษร';
+      setError(msg);
+      setValidationAlert({
+        isOpen: true,
+        title: 'รหัสผ่านไม่ถูกต้อง',
+        message: msg,
+        items: [],
+      });
       return;
     }
 
@@ -171,7 +194,7 @@ export default function LoginView({ onSwitchToRegister, onSwitchToForgotPassword
             )}
 
             {/* Form */}
-            <form onSubmit={handleSubmit} className="mt-6 space-y-4">
+            <form noValidate onSubmit={handleSubmit} className="mt-6 space-y-4">
               {/* English Full Name */}
               <div>
                 <label className="block text-xs font-semibold text-slate-700 mb-1.5">
@@ -280,6 +303,14 @@ export default function LoginView({ onSwitchToRegister, onSwitchToForgotPassword
         </div>
 
       </div>
+
+      <ValidationAlertModal
+        isOpen={validationAlert.isOpen}
+        title={validationAlert.title}
+        message={validationAlert.message}
+        items={validationAlert.items}
+        onClose={() => setValidationAlert((prev) => ({ ...prev, isOpen: false }))}
+      />
     </div>
   );
 }

@@ -25,6 +25,7 @@ import {
 } from 'lucide-react';
 import { useLeave, getVacationEntitlement } from '../../context/LeaveContext';
 import { POSITIONS_BY_EMPLOYMENT_TYPE, JOB_TITLE_OPTIONS, DEPARTMENT_OPTIONS } from '../RegisterView';
+import ValidationAlertModal from '../ValidationAlertModal';
 
 const AVATAR_PRESETS = [
   {
@@ -318,6 +319,12 @@ export default function SettingsView() {
 
   const [savedSuccess, setSavedSuccess] = useState(false);
   const [isSavingProfile, setIsSavingProfile] = useState(false);
+  const [validationAlert, setValidationAlert] = useState({
+    isOpen: false,
+    title: 'กรุณากรอกข้อมูลให้ครบถ้วน',
+    message: '',
+    items: [],
+  });
   const [showAvatarPicker, setShowAvatarPicker] = useState(false);
   const fileInputRef = useRef(null);
   const isFormDirtyRef = useRef(false);
@@ -448,31 +455,48 @@ export default function SettingsView() {
     if (isSavingProfile) return;
 
     const chosenPrefix = prefixChoice === 'อื่นๆ' ? customPrefix.trim() : prefixChoice;
-    if (prefixChoice === 'อื่นๆ' && !chosenPrefix) {
-      if (showToast) showToast('กรุณาระบุคำนำหน้าชื่อ', 'error');
-      return;
-    }
-
     let cleanFn = (formData.firstName || '').trim();
     if (chosenPrefix && cleanFn.startsWith(chosenPrefix)) {
       cleanFn = cleanFn.slice(chosenPrefix.length).trim();
     }
     const cleanLn = (formData.lastName || '').trim();
     const fullThaiName = `${chosenPrefix}${cleanFn}${cleanLn ? ' ' + cleanLn : ''}`.trim();
-
-    if (!cleanFn && !formData.name?.trim()) {
-      if (showToast) showToast('กรุณากรอกชื่อจริงภาษาไทย', 'error');
-      return;
-    }
-
     const cleanEmail = (formData.email || '').trim();
+
+    const missingItems = [];
+    if (prefixChoice === 'อื่นๆ' && !chosenPrefix) {
+      missingItems.push('คำนำหน้าชื่อ (กรุณาระบุเอง)');
+    }
+    if (!cleanFn && !formData.name?.trim()) {
+      missingItems.push('ชื่อจริงภาษาไทย');
+    }
+    if (formData.yearsOfService === '' || formData.yearsOfService === null || formData.yearsOfService === undefined) {
+      missingItems.push('อายุงาน (ปี)');
+    }
     if (!cleanEmail) {
-      if (showToast) showToast('กรุณากรอกอีเมลติดต่อ', 'error');
+      missingItems.push('อีเมลติดต่อ');
+    }
+
+    if (missingItems.length > 0) {
+      setValidationAlert({
+        isOpen: true,
+        title: 'กรุณากรอกข้อมูลให้ครบถ้วน',
+        message: '',
+        items: missingItems,
+      });
       return;
     }
+
     const emailRegex = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
     if (!emailRegex.test(cleanEmail)) {
-      if (showToast) showToast('รูปแบบอีเมลไม่ถูกต้อง กรุณาตรวจสอบอีกครั้ง', 'error');
+      const msg = 'รูปแบบอีเมลไม่ถูกต้อง กรุณาตรวจสอบอีกครั้ง';
+      if (showToast) showToast(msg, 'error');
+      setValidationAlert({
+        isOpen: true,
+        title: 'รูปแบบอีเมลไม่ถูกต้อง',
+        message: msg,
+        items: [],
+      });
       return;
     }
 
@@ -529,20 +553,39 @@ export default function SettingsView() {
 
   const handlePasswordSubmit = async (e) => {
     e.preventDefault();
-    if (!passwordData.currentPassword) {
-      if (showToast) showToast('กรุณาระบุรหัสผ่านปัจจุบัน', 'error');
-      return;
-    }
-    if (!passwordData.newPassword) {
-      if (showToast) showToast('กรุณาระบุรหัสผ่านใหม่', 'error');
+    const missingItems = [];
+    if (!passwordData.currentPassword) missingItems.push('รหัสผ่านปัจจุบัน');
+    if (!passwordData.newPassword) missingItems.push('รหัสผ่านใหม่');
+    if (!passwordData.confirmPassword) missingItems.push('ยืนยันรหัสผ่านใหม่');
+    if (missingItems.length > 0) {
+      setValidationAlert({
+        isOpen: true,
+        title: 'กรุณากรอกข้อมูลให้ครบถ้วน',
+        message: '',
+        items: missingItems,
+      });
       return;
     }
     if (passwordData.newPassword.length < 8) {
-      if (showToast) showToast('รหัสผ่านใหม่ต้องมีความยาวอย่างน้อย 8 ตัวอักษร', 'error');
+      const msg = 'รหัสผ่านใหม่ต้องมีความยาวอย่างน้อย 8 ตัวอักษร';
+      if (showToast) showToast(msg, 'error');
+      setValidationAlert({
+        isOpen: true,
+        title: 'รหัสผ่านไม่ถูกต้อง',
+        message: msg,
+        items: [],
+      });
       return;
     }
     if (passwordData.newPassword !== passwordData.confirmPassword) {
-      if (showToast) showToast('รหัสผ่านใหม่และการยืนยันรหัสผ่านไม่ตรงกัน', 'error');
+      const msg = 'รหัสผ่านใหม่และการยืนยันรหัสผ่านไม่ตรงกัน';
+      if (showToast) showToast(msg, 'error');
+      setValidationAlert({
+        isOpen: true,
+        title: 'รหัสผ่านไม่ตรงกัน',
+        message: msg,
+        items: [],
+      });
       return;
     }
 
@@ -791,7 +834,7 @@ export default function SettingsView() {
             </div>
 
             {/* Modal Scrollable Form */}
-            <form onSubmit={handleSubmit} className="flex-1 overflow-y-auto p-6 space-y-5 text-xs sm:text-sm">
+            <form noValidate onSubmit={handleSubmit} className="flex-1 overflow-y-auto p-6 space-y-5 text-xs sm:text-sm">
               {/* Avatar Selector Inside Modal */}
               <div className="flex items-center space-x-4 p-3 bg-slate-50/70 rounded-2xl border border-slate-200/80">
                 <div className="relative group">
@@ -1290,7 +1333,7 @@ export default function SettingsView() {
           </div>
         </div>
 
-        <form onSubmit={handlePasswordSubmit} className="space-y-4 text-xs sm:text-sm">
+        <form noValidate onSubmit={handlePasswordSubmit} className="space-y-4 text-xs sm:text-sm">
           {/* Current Password */}
           <div>
             <label className="block font-normal text-slate-600 mb-1">
@@ -1395,6 +1438,14 @@ export default function SettingsView() {
           </div>
         </form>
       </div>
+
+      <ValidationAlertModal
+        isOpen={validationAlert.isOpen}
+        title={validationAlert.title}
+        message={validationAlert.message}
+        items={validationAlert.items}
+        onClose={() => setValidationAlert((prev) => ({ ...prev, isOpen: false }))}
+      />
     </div>
   );
 }

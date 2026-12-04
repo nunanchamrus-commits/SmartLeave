@@ -28,6 +28,7 @@ import {
 } from 'lucide-react';
 import { useLeave, getVacationEntitlement } from '../../context/LeaveContext';
 import { POSITIONS_BY_EMPLOYMENT_TYPE, JOB_TITLE_OPTIONS, DEPARTMENT_OPTIONS } from '../RegisterView';
+import ValidationAlertModal from '../ValidationAlertModal';
 
 const LEAVE_QUOTA_TYPES = [
   { key: 'vacation', label: 'ลาพักผ่อน', dotColor: 'bg-emerald-500', textColor: 'text-emerald-700' },
@@ -71,6 +72,12 @@ export default function AdminEmployeesView() {
   const [activeEditTab, setActiveEditTab] = useState('profile'); // 'profile' | 'quotas'
   const [showAddModal, setShowAddModal] = useState(false);
   const [deletingEmp, setDeletingEmp] = useState(null);
+  const [validationAlert, setValidationAlert] = useState({
+    isOpen: false,
+    title: 'กรุณากรอกข้อมูลให้ครบถ้วน',
+    message: '',
+    items: [],
+  });
 
   // Edit modal show password toggle
   const [showEditPassword, setShowEditPassword] = useState(false);
@@ -511,8 +518,32 @@ export default function AdminEmployeesView() {
     e.preventDefault();
     if (!editingEmp) return;
 
+    const missingItems = [];
+    if (!editForm.firstName?.trim() && !editForm.name?.trim()) {
+      missingItems.push('ชื่อจริง (ภาษาไทย)');
+    }
+    if (!editForm.email?.trim()) {
+      missingItems.push('อีเมล');
+    }
+    if (missingItems.length > 0) {
+      setValidationAlert({
+        isOpen: true,
+        title: 'กรุณากรอกข้อมูลให้ครบถ้วน',
+        message: '',
+        items: missingItems,
+      });
+      return;
+    }
+
     if (editForm.email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(editForm.email.trim())) {
-      if (showToast) showToast('กรุณาระบุรูปแบบอีเมลให้ถูกต้อง', 'error');
+      const msg = 'กรุณาระบุรูปแบบอีเมลให้ถูกต้อง';
+      if (showToast) showToast(msg, 'error');
+      setValidationAlert({
+        isOpen: true,
+        title: 'รูปแบบอีเมลไม่ถูกต้อง',
+        message: msg,
+        items: [],
+      });
       return;
     }
 
@@ -561,7 +592,14 @@ export default function AdminEmployeesView() {
 
     if (editForm.newPassword && editForm.newPassword.trim()) {
       if (editForm.newPassword.trim().length < 8) {
-        if (showToast) showToast('กำหนดรหัสผ่านใหม่ต้องมีความยาวอย่างน้อย 8 ตัวอักษร', 'error');
+        const msg = 'กำหนดรหัสผ่านใหม่ต้องมีความยาวอย่างน้อย 8 ตัวอักษร';
+        if (showToast) showToast(msg, 'error');
+        setValidationAlert({
+          isOpen: true,
+          title: 'รหัสผ่านไม่ถูกต้อง',
+          message: msg,
+          items: [],
+        });
         return;
       }
       payload.newPassword = editForm.newPassword.trim();
@@ -583,8 +621,28 @@ export default function AdminEmployeesView() {
 
   const handleSaveAdd = async (e) => {
     e.preventDefault();
-    if (!addForm.firstName.trim()) {
-      if (showToast) showToast('กรุณาระบุชื่อพนักงาน', 'error');
+    const missingItems = [];
+    if (!addForm.firstName.trim()) missingItems.push('ชื่อจริง (ภาษาไทย)');
+    if (!addForm.email?.trim()) missingItems.push('อีเมล');
+    if (!addForm.password?.trim()) missingItems.push('รหัสผ่านเริ่มต้น');
+    if (missingItems.length > 0) {
+      setValidationAlert({
+        isOpen: true,
+        title: 'กรุณากรอกข้อมูลให้ครบถ้วน',
+        message: '',
+        items: missingItems,
+      });
+      return;
+    }
+    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(addForm.email.trim())) {
+      const msg = 'กรุณาระบุรูปแบบอีเมลให้ถูกต้อง';
+      if (showToast) showToast(msg, 'error');
+      setValidationAlert({
+        isOpen: true,
+        title: 'รูปแบบอีเมลไม่ถูกต้อง',
+        message: msg,
+        items: [],
+      });
       return;
     }
 
@@ -1124,7 +1182,7 @@ export default function AdminEmployeesView() {
               </button>
             </div>
 
-            <form onSubmit={handleSaveEdit} className="p-6 overflow-y-auto space-y-4 text-xs sm:text-sm">
+            <form noValidate onSubmit={handleSaveEdit} className="p-6 overflow-y-auto space-y-4 text-xs sm:text-sm">
               {/* Employee & Leave Summary Header */}
               <div className="p-3.5 bg-slate-50 rounded-2xl border border-slate-100 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
                 <input
@@ -1683,7 +1741,7 @@ export default function AdminEmployeesView() {
               </button>
             </div>
 
-            <form onSubmit={handleSaveAdd} className="p-6 overflow-y-auto space-y-4 text-xs sm:text-sm">
+            <form noValidate onSubmit={handleSaveAdd} className="p-6 overflow-y-auto space-y-4 text-xs sm:text-sm">
               {/* ชื่อภาษาไทย */}
               <div className="space-y-2">
                 <label className="font-bold text-slate-700 flex items-center space-x-1.5">
@@ -2159,6 +2217,14 @@ export default function AdminEmployeesView() {
           </div>
         </div>
       )}
+
+      <ValidationAlertModal
+        isOpen={validationAlert.isOpen}
+        title={validationAlert.title}
+        message={validationAlert.message}
+        items={validationAlert.items}
+        onClose={() => setValidationAlert((prev) => ({ ...prev, isOpen: false }))}
+      />
     </div>
   );
 }

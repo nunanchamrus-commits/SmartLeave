@@ -17,6 +17,7 @@ import {
 import confetti from 'canvas-confetti';
 import { useLeave } from '../context/LeaveContext';
 import DinoMascot from './DinoMascot';
+import ValidationAlertModal from './ValidationAlertModal';
 
 export default function ForgotPasswordView({ onSwitchToLogin }) {
   const { resetPassword, sendPasswordResetOtp, verifyPasswordResetOtp } = useLeave();
@@ -38,6 +39,12 @@ export default function ForgotPasswordView({ onSwitchToLogin }) {
   const [showConfirmPassword, setShowConfirmPassword] = useState(false);
 
   const [error, setError] = useState('');
+  const [validationAlert, setValidationAlert] = useState({
+    isOpen: false,
+    title: 'กรุณากรอกข้อมูลให้ครบถ้วน',
+    message: '',
+    items: [],
+  });
   const [isVerifying, setIsVerifying] = useState(false);
 
   // Refs for 6-digit OTP inputs
@@ -61,13 +68,17 @@ export default function ForgotPasswordView({ onSwitchToLogin }) {
 
     const emailTrim = email.trim();
     if (!emailTrim) {
-      setError('กรุณากรอกอีเมลที่ลงทะเบียนไว้');
+      const msg = 'กรุณากรอกอีเมลที่ลงทะเบียนไว้';
+      setError(msg);
+      setValidationAlert({ isOpen: true, title: 'กรุณากรอกข้อมูลให้ครบถ้วน', message: '', items: ['อีเมลที่ลงทะเบียนไว้'] });
       return;
     }
 
     const emailRegex = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
     if (!emailRegex.test(emailTrim)) {
-      setError('รูปแบบอีเมลไม่ถูกต้อง กรุณาตรวจสอบอีกครั้ง');
+      const msg = 'รูปแบบอีเมลไม่ถูกต้อง กรุณาตรวจสอบอีกครั้ง';
+      setError(msg);
+      setValidationAlert({ isOpen: true, title: 'รูปแบบอีเมลไม่ถูกต้อง', message: msg, items: [] });
       return;
     }
 
@@ -139,19 +150,22 @@ export default function ForgotPasswordView({ onSwitchToLogin }) {
     e.preventDefault();
     setError('');
 
-    if (!email.trim()) {
-      setError('กรุณากรอกอีเมลของคุณ');
+    const enteredOtp = otpDigits.join('').replace(/\D/g, '').trim();
+    const missingItems = [];
+    if (!email.trim()) missingItems.push('อีเมลที่ลงทะเบียนไว้');
+    if (otpSent && enteredOtp.length < 6) missingItems.push('รหัส OTP ให้ครบทั้ง 6 หลัก');
+
+    if (missingItems.length > 0) {
+      const msg = missingItems.length === 1 ? `กรุณากรอก${missingItems[0]}` : 'กรุณากรอกข้อมูลให้ครบถ้วน';
+      setError(msg);
+      setValidationAlert({ isOpen: true, title: 'กรุณากรอกข้อมูลให้ครบถ้วน', message: '', items: missingItems });
       return;
     }
 
     if (!otpSent) {
-      setError('กรุณากดปุ่ม "ส่งรหัส OTP" เพื่อรับรหัสยืนยันทางอีเมลก่อน');
-      return;
-    }
-
-    const enteredOtp = otpDigits.join('').replace(/\D/g, '').trim();
-    if (enteredOtp.length < 6) {
-      setError('กรุณากรอกรหัส OTP ให้ครบทั้ง 6 หลัก');
+      const msg = 'กรุณากดปุ่ม "ส่งรหัส OTP" เพื่อรับรหัสยืนยันทางอีเมลก่อน';
+      setError(msg);
+      setValidationAlert({ isOpen: true, title: 'กรุณาส่งรหัส OTP ก่อน', message: msg, items: [] });
       return;
     }
 
@@ -175,18 +189,27 @@ export default function ForgotPasswordView({ onSwitchToLogin }) {
     e.preventDefault();
     setError('');
 
-    if (!newPassword) {
-      setError('กรุณากรอกรหัสผ่านใหม่');
+    const missingItems = [];
+    if (!newPassword) missingItems.push('รหัสผ่านใหม่');
+    if (!confirmPassword) missingItems.push('ยืนยันรหัสผ่านใหม่');
+    if (missingItems.length > 0) {
+      const msg = missingItems.length === 1 ? `กรุณากรอก${missingItems[0]}` : 'กรุณากรอกรหัสผ่านใหม่และยืนยันรหัสผ่านให้ครบถ้วน';
+      setError(msg);
+      setValidationAlert({ isOpen: true, title: 'กรุณากรอกข้อมูลให้ครบถ้วน', message: '', items: missingItems });
       return;
     }
 
     if (newPassword.length < 8) {
-      setError('รหัสผ่านใหม่ต้องมีความยาวอย่างน้อย 8 ตัวอักษร');
+      const msg = 'รหัสผ่านใหม่ต้องมีความยาวอย่างน้อย 8 ตัวอักษร';
+      setError(msg);
+      setValidationAlert({ isOpen: true, title: 'รหัสผ่านไม่ถูกต้อง', message: msg, items: [] });
       return;
     }
 
     if (newPassword !== confirmPassword) {
-      setError('รหัสผ่านใหม่และการยืนยันรหัสผ่านไม่ตรงกัน');
+      const msg = 'รหัสผ่านใหม่และการยืนยันรหัสผ่านไม่ตรงกัน';
+      setError(msg);
+      setValidationAlert({ isOpen: true, title: 'รหัสผ่านไม่ตรงกัน', message: msg, items: [] });
       return;
     }
 
@@ -361,7 +384,7 @@ export default function ForgotPasswordView({ onSwitchToLogin }) {
                   </p>
                 </div>
 
-                <form onSubmit={handleVerifyOtp} className="space-y-5">
+                <form noValidate onSubmit={handleVerifyOtp} className="space-y-5">
                   {/* 1. Email Input + Send OTP Button */}
                   <div>
                     <label className="block text-xs font-semibold text-slate-700 mb-1.5">
@@ -510,7 +533,7 @@ export default function ForgotPasswordView({ onSwitchToLogin }) {
                   </p>
                 </div>
 
-                <form onSubmit={handleResetPasswordSubmit} className="space-y-4">
+                <form noValidate onSubmit={handleResetPasswordSubmit} className="space-y-4">
                   {/* New Password */}
                   <div>
                     <label className="block text-xs font-semibold text-slate-700 mb-1.5">
@@ -634,6 +657,14 @@ export default function ForgotPasswordView({ onSwitchToLogin }) {
           </div>
         </div>
       </div>
+
+      <ValidationAlertModal
+        isOpen={validationAlert.isOpen}
+        title={validationAlert.title}
+        message={validationAlert.message}
+        items={validationAlert.items}
+        onClose={() => setValidationAlert((prev) => ({ ...prev, isOpen: false }))}
+      />
     </div>
   );
 }

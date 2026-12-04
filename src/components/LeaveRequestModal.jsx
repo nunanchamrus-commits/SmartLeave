@@ -25,6 +25,7 @@ import { useLeave } from '../context/LeaveContext';
 import { getHolidaysMap } from '../data/holidays';
 import ThaiDatePicker from './ThaiDatePicker';
 import DinoMascot from './DinoMascot';
+import ValidationAlertModal from './ValidationAlertModal';
 import {
   enumerateIsoDates,
   formatThaiDateBE,
@@ -163,6 +164,17 @@ export default function LeaveRequestModal() {
 
   // ป็อบอัพยืนยันอีกรอบก่อนส่ง (ทั้งขอลา และ ขอยกเลิกวันลา)
   const [confirmAction, setConfirmAction] = useState(null);
+  // ป็อบอัพแจ้งเตือนเมื่อลืมกรอกช่องบังคับหรือข้อมูลไม่ถูกต้อง
+  const [validationAlert, setValidationAlert] = useState({
+    isOpen: false,
+    title: 'กรุณากรอกข้อมูลให้ครบถ้วน',
+    message: '',
+    items: [],
+  });
+
+  const openValidationAlert = (title, items = [], message = '') => {
+    setValidationAlert({ isOpen: true, title, items, message });
+  };
 
   // --- State สำหรับแท็บ "ยกเลิกวันลา" ---
   const [selectedCancelId, setSelectedCancelId] = useState('');
@@ -204,6 +216,7 @@ export default function LeaveRequestModal() {
       setEndDate(initDate);
       setModalTab('leave');
       setConfirmAction(null);
+      setValidationAlert({ isOpen: false, title: 'กรุณากรอกข้อมูลให้ครบถ้วน', message: '', items: [] });
       setLastSubmittedLeave(null);
       setIsLeaveSubmitting(false);
       if (typeof setPreselectedCancelId === 'function' && preselectedCancelId) {
@@ -642,56 +655,79 @@ export default function LeaveRequestModal() {
 
   const handleSubmit = (e) => {
     e.preventDefault();
-    const todayIso = getTodayISO();
 
-    // ตรวจสอบวันหยุดราชการ: บล็อกไม่ให้ขอลาในวันหยุดราชการ
+    // 1. ตรวจสอบช่องที่บังคับกรอกทั้งหมดก่อน
+    const missingItems = [];
+    if (!startDate) missingItems.push('ตั้งแต่วันที่');
+    if (!endDate) missingItems.push('ถึงวันที่');
+    if (leaveType !== 'vacation' && !reason.trim()) {
+      missingItems.push('เหตุผลการลา');
+    }
+    if (leaveType === 'sick' && daysCount >= 3 && !fileName && !fileData) {
+      missingItems.push('เอกสารแนบ: ใบรับรองแพทย์ (จำเป็นสำหรับการลาป่วย 3 วันขึ้นไป)');
+    }
+
+    if (missingItems.length > 0) {
+      const firstMsg =
+        missingItems.length === 1
+          ? `กรุณากรอก/แนบ ${missingItems[0]}`
+          : 'กรุณากรอกข้อมูลในช่องที่บังคับให้ครบถ้วน';
+      setErrorMsg(firstMsg);
+      openValidationAlert('กรุณากรอกข้อมูลให้ครบถ้วน', missingItems);
+      return;
+    }
+
+    // 2. ตรวจสอบวันหยุดราชการ: บล็อกไม่ให้ขอลาในวันหยุดราชการ
     const startHol = isDateHoliday(startDate);
     if (startHol) {
-      setErrorMsg(`ไม่สามารถขอลาในวันหยุดราชการได้ (${startHol.name})`);
+      const msg = `ไม่สามารถขอลาในวันหยุดราชการได้ (${startHol.name})`;
+      setErrorMsg(msg);
+      openValidationAlert('ไม่สามารถยื่นคำขอลาได้', [], msg);
       return;
     }
     const endHol = isDateHoliday(endDate);
     if (endHol) {
-      setErrorMsg(`ไม่สามารถขอลาในวันหยุดราชการได้ (${endHol.name})`);
+      const msg = `ไม่สามารถขอลาในวันหยุดราชการได้ (${endHol.name})`;
+      setErrorMsg(msg);
+      openValidationAlert('ไม่สามารถยื่นคำขอลาได้', [], msg);
       return;
     }
     const datesInRange = enumerateIsoDates(startDate, endDate);
     const nonHolidayDates = datesInRange.filter((d) => !isDateHoliday(d));
     if (nonHolidayDates.length === 0) {
-      setErrorMsg('ช่วงวันที่เลือกเป็นวันหยุดราชการทั้งหมด ไม่สามารถยื่นขอลาได้');
+      const msg = 'ช่วงวันที่เลือกเป็นวันหยุดราชการทั้งหมด ไม่สามารถยื่นขอลาได้';
+      setErrorMsg(msg);
+      openValidationAlert('ไม่สามารถยื่นคำขอลาได้', [], msg);
       return;
     }
 
     if (!allowsHalfDay && durationMode !== 'full') {
-      setErrorMsg('ประเภทการลานี้ไม่สามารถลาครึ่งวันได้ ต้องลาเต็มวันเท่านั้น (มีเฉพาะลากิจ ลาป่วย ลาพักผ่อน)');
+      const msg = 'ประเภทการลานี้ไม่สามารถลาครึ่งวันได้ ต้องลาเต็มวันเท่านั้น (มีเฉพาะลากิจ ลาป่วย ลาพักผ่อน)';
+      setErrorMsg(msg);
+      openValidationAlert('ไม่สามารถยื่นคำขอลาได้', [], msg);
       return;
     }
 
     const minAllowedIso = getMinLeaveDateISO(leaveType);
     if (startDate < minAllowedIso) {
+      let msg = 'การลาประเภทนี้ไม่สามารถลาย้อนหลังได้';
       if (leaveType === 'sick') {
-        setErrorMsg('การลาป่วยสามารถลาย้อนหลังได้ไม่เกิน 30 วัน');
+        msg = 'การลาป่วยสามารถลาย้อนหลังได้ไม่เกิน 30 วัน';
       } else if (leaveType === 'maternity') {
-        setErrorMsg('การลาคลอดบุตรสามารถลาย้อนหลังได้ไม่เกิน 30 วัน');
+        msg = 'การลาคลอดบุตรสามารถลาย้อนหลังได้ไม่เกิน 30 วัน';
       } else if (leaveType === 'paternity') {
-        setErrorMsg('การลาไปช่วยเหลือภริยาที่คลอดบุตรสามารถลาย้อนหลังได้ไม่เกิน 15 วัน');
+        msg = 'การลาไปช่วยเหลือภริยาที่คลอดบุตรสามารถลาย้อนหลังได้ไม่เกิน 15 วัน';
       } else if (leaveType === 'rehab') {
-        setErrorMsg('การลาไปฟื้นฟูสมรรถภาพด้านอาชีพสามารถลาย้อนหลังได้ไม่เกิน 30 วัน');
-      } else {
-        setErrorMsg('การลาประเภทนี้ไม่สามารถลาย้อนหลังได้');
+        msg = 'การลาไปฟื้นฟูสมรรถภาพด้านอาชีพสามารถลาย้อนหลังได้ไม่เกิน 30 วัน';
       }
-      return;
-    }
-    if (leaveType !== 'vacation' && !reason.trim()) {
-      setErrorMsg('กรุณากรอกเหตุผลการลา');
+      setErrorMsg(msg);
+      openValidationAlert('ไม่สามารถยื่นคำขอลาได้', [], msg);
       return;
     }
     if (daysCount > quotaInfo.remaining && !quotaInfo.isActual) {
-      setErrorMsg(`จำนวนวันลาเกินโควตาคงเหลือ (${quotaInfo.remaining} วัน)`);
-      return;
-    }
-    if (leaveType === 'sick' && daysCount >= 3 && !fileName && !fileData) {
-      setErrorMsg('หากลาป่วย3วันขึ้นไปต้องแนบใบรับรองแพทย์');
+      const msg = `จำนวนวันลาเกินโควตาคงเหลือ (${quotaInfo.remaining} วัน)`;
+      setErrorMsg(msg);
+      openValidationAlert('จำนวนวันลาเกินโควตาคงเหลือ', [], msg);
       return;
     }
 
@@ -799,26 +835,33 @@ export default function LeaveRequestModal() {
 
   const handleCancelSubmit = (e) => {
     e.preventDefault();
+
+    const missingItems = [];
     if (!selectedCancelId || !selectedLeave) {
-      setCancelErrorMsg('กรุณาเลือกรายการลาที่ต้องการขอยกเลิก');
+      missingItems.push('เลือกรายการลาที่ต้องการขอยกเลิก');
+    } else if (activeCancelDates.length === 0 || computedCancelDays <= 0) {
+      missingItems.push('เลือกวันที่ต้องการยกเลิกวันลา (อย่างน้อย 1 วัน)');
+    }
+    if (!cancelReason.trim()) {
+      missingItems.push('เหตุผลการยกเลิกวันลา');
+    }
+
+    if (missingItems.length > 0) {
+      const firstMsg =
+        missingItems.length === 1
+          ? `กรุณาระบุ ${missingItems[0]}`
+          : 'กรุณากรอกข้อมูลการขอยกเลิกวันลาให้ครบถ้วน';
+      setCancelErrorMsg(firstMsg);
+      openValidationAlert('กรุณากรอกข้อมูลให้ครบถ้วน', missingItems);
       return;
     }
 
     const lastDate = getLastLeaveDateISO(selectedLeave);
     const today = getTodayThaiISO();
     if (lastDate && today > lastDate) {
-      setCancelErrorMsg(
-        `ไม่สามารถยกเลิกคำขอนี้ได้ เนื่องจากพ้นกำหนดวันลาวันสุดท้าย (${formatThaiDateBE(lastDate)}) แล้ว ระบบอนุญาตให้ยกเลิกได้ถึงวันที่ลาวันสุดท้ายเท่านั้น`
-      );
-      return;
-    }
-
-    if (activeCancelDates.length === 0 || computedCancelDays <= 0) {
-      setCancelErrorMsg('กรุณาเลือกอย่างน้อย 1 วันที่ต้องการยกเลิกวันลา');
-      return;
-    }
-    if (!cancelReason.trim()) {
-      setCancelErrorMsg('กรุณาระบุเหตุผลการยกเลิกวันลา');
+      const msg = `ไม่สามารถยกเลิกคำขอนี้ได้ เนื่องจากพ้นกำหนดวันลาวันสุดท้าย (${formatThaiDateBE(lastDate)}) แล้ว ระบบอนุญาตให้ยกเลิกได้ถึงวันที่ลาวันสุดท้ายเท่านั้น`;
+      setCancelErrorMsg(msg);
+      openValidationAlert('ไม่สามารถขอยกเลิกวันลาได้', [], msg);
       return;
     }
 
@@ -1063,7 +1106,7 @@ export default function LeaveRequestModal() {
                     * ตัวอย่างนี้คือฉบับจริงที่จะพิมพ์ออกเป็น PDF และจะอัปเดตอัตโนมัติเมื่อคุณแก้ไขข้อมูลในฟอร์ม
                   </div>
                 </div>
-                <form onSubmit={handleSubmit} className="flex-1 min-w-0 p-6 overflow-y-auto space-y-4 text-xs sm:text-sm">
+                <form noValidate onSubmit={handleSubmit} className="flex-1 min-w-0 p-6 overflow-y-auto space-y-4 text-xs sm:text-sm">
                 {errorMsg && (
                   <div className="p-3 bg-red-50 border border-red-200 rounded-xl text-red-600 flex items-center space-x-2 text-xs">
                     <AlertCircle className="w-4 h-4 flex-shrink-0" />
@@ -1459,7 +1502,7 @@ export default function LeaveRequestModal() {
                     * ตัวอย่างนี้คือฉบับจริงที่จะพิมพ์ออกเป็น PDF และจะอัปเดตอัตโนมัติเมื่อคุณแก้ไขข้อมูลในฟอร์ม
                   </div>
                 </div>
-                <form onSubmit={handleCancelSubmit} className="flex-1 min-w-0 p-6 overflow-y-auto space-y-4 text-xs sm:text-sm">
+                <form noValidate onSubmit={handleCancelSubmit} className="flex-1 min-w-0 p-6 overflow-y-auto space-y-4 text-xs sm:text-sm">
                 {cancelErrorMsg && (
                   <div className="p-3 bg-red-50 border border-red-200 rounded-xl text-red-600 flex items-center space-x-2 text-xs">
                     <AlertCircle className="w-4 h-4 flex-shrink-0" />
@@ -2014,6 +2057,13 @@ export default function LeaveRequestModal() {
           </div>
         </div>
       )}
+      <ValidationAlertModal
+        isOpen={validationAlert.isOpen}
+        title={validationAlert.title}
+        message={validationAlert.message}
+        items={validationAlert.items}
+        onClose={() => setValidationAlert((prev) => ({ ...prev, isOpen: false }))}
+      />
     </div>
   );
 }

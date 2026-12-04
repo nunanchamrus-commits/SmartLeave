@@ -1,5 +1,6 @@
 import React, { useState, useEffect } from 'react';
 import { Check, X, Clock, AlertCircle } from 'lucide-react';
+import ValidationAlertModal from './ValidationAlertModal';
 
 export default function StatusConfirmModal({
   isOpen,
@@ -11,6 +12,7 @@ export default function StatusConfirmModal({
 }) {
   const [remark, setRemark] = useState('');
   const [error, setError] = useState('');
+  const [showMissingAlert, setShowMissingAlert] = useState(false);
 
   useEffect(() => {
     if (isOpen) {
@@ -20,7 +22,7 @@ export default function StatusConfirmModal({
   }, [isOpen, defaultRemark]);
 
   useEffect(() => {
-    if (!isOpen) return;
+    if (!isOpen || showMissingAlert) return;
     const handleKeyDown = (e) => {
       if (e.key === 'Escape') {
         if (onClose) onClose();
@@ -28,7 +30,7 @@ export default function StatusConfirmModal({
     };
     window.addEventListener('keydown', handleKeyDown);
     return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [isOpen, onClose]);
+  }, [isOpen, showMissingAlert, onClose]);
 
   if (!isOpen || !req) return null;
 
@@ -78,6 +80,7 @@ export default function StatusConfirmModal({
     if (e) e.preventDefault();
     if (isReject && !remark.trim()) {
       setError('กรุณาระบุเหตุผลการไม่อนุมัติคำขอลา (จำเป็นต้องระบุ)');
+      setShowMissingAlert(true);
       return;
     }
     onConfirm(remark.trim());
@@ -242,6 +245,13 @@ export default function StatusConfirmModal({
           </div>
         </form>
       </div>
+
+      <ValidationAlertModal
+        isOpen={showMissingAlert}
+        title="กรุณากรอกข้อมูลให้ครบถ้วน"
+        items={['เหตุผลการไม่อนุมัติคำขอลา']}
+        onClose={() => setShowMissingAlert(false)}
+      />
     </div>
   );
 }

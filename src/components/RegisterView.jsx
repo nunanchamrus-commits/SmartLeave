@@ -24,6 +24,7 @@ import {
 } from 'lucide-react';
 import confetti from 'canvas-confetti';
 import { useLeave, getVacationEntitlement } from '../context/LeaveContext';
+import ValidationAlertModal from './ValidationAlertModal';
 import DinoMascot from './DinoMascot';
 
 export const POSITIONS_BY_EMPLOYMENT_TYPE = {
@@ -110,6 +111,12 @@ export default function RegisterView({ onSwitchToLogin }) {
   const [showPassword, setShowPassword] = useState(false);
   const [showConfirmPassword, setShowConfirmPassword] = useState(false);
   const [error, setError] = useState('');
+  const [validationAlert, setValidationAlert] = useState({
+    isOpen: false,
+    title: 'กรุณากรอกข้อมูลให้ครบถ้วน',
+    message: '',
+    items: [],
+  });
   const [isLoading, setIsLoading] = useState(false);
   const [isSuccessModalOpen, setIsSuccessModalOpen] = useState(false);
   const [registeredInfo, setRegisteredInfo] = useState(null);
@@ -212,60 +219,84 @@ export default function RegisterView({ onSwitchToLogin }) {
   const handleSubmit = (e) => {
     e.preventDefault();
 
-    // 1. Validation
+    // 1. Validation: รวบรวมช่องที่บังคับกรอกทั้งหมดที่ผู้ใช้ลืมกรอก
     const chosenPrefix = prefixChoice === 'อื่นๆ' ? customPrefix.trim() : prefixChoice;
+    const cleanEnName = formData.englishName.trim().replace(/^(mr\.|mrs\.|miss|ms\.|dr\.)\s*/i, '');
+    const missingItems = [];
+
     if (!chosenPrefix) {
-      setError(prefixChoice === 'อื่นๆ' ? 'กรุณากรอกคำนำหน้าชื่อที่ต้องการระบุ' : 'กรุณาเลือกคำนำหน้าชื่อ');
-      return;
+      missingItems.push(prefixChoice === 'อื่นๆ' ? 'คำนำหน้าชื่อ (กรุณาระบุเอง)' : 'คำนำหน้าชื่อ');
     }
     if (!formData.fullName.trim()) {
-      setError('กรุณากรอกชื่อจริง และ นามสกุล (ภาษาไทย)');
-      return;
+      missingItems.push('ชื่อจริง และ นามสกุล (ภาษาไทย)');
     }
-    const cleanEnName = formData.englishName.trim().replace(/^(mr\.|mrs\.|miss|ms\.|dr\.)\s*/i, '');
     if (!cleanEnName) {
-      setError('กรุณากรอกชื่อ - นามสกุล (ภาษาอังกฤษ)');
-      return;
-    }
-    if (/[\u0E00-\u0E7F]/.test(cleanEnName)) {
-      setError('กรุณากรอกชื่อภาษาอังกฤษเป็นตัวอักษรภาษาอังกฤษ (A-Z)');
-      return;
+      missingItems.push('ชื่อ - นามสกุล (ภาษาอังกฤษ)');
     }
     if (!formData.gender) {
-      setError('กรุณาเลือกเพศ');
-      return;
+      missingItems.push('เพศ');
     }
     if (!formData.employmentType) {
-      setError('กรุณาเลือกประเภทการจ้างงาน');
-      return;
+      missingItems.push('ประเภทการจ้างงาน');
+    }
+    if (formData.yearsOfService === '' || formData.yearsOfService === null || formData.yearsOfService === undefined) {
+      missingItems.push('อายุงาน (ปี)');
     }
     if (!formData.title.trim()) {
-      setError('กรุณาเลือกตำแหน่งงาน');
-      return;
+      missingItems.push('ตำแหน่งงาน');
     }
     if (!formData.department.trim()) {
-      setError('กรุณาเลือกสังกัดกลุ่ม / ฝ่าย');
-      return;
+      missingItems.push('สังกัดกลุ่ม / ฝ่าย');
     }
     if (!formData.email.trim()) {
-      setError('กรุณากรอกอีเมล');
+      missingItems.push('อีเมล');
+    }
+    if (!formData.password) {
+      missingItems.push('รหัสผ่าน');
+    }
+    if (!formData.confirmPassword) {
+      missingItems.push('ยืนยันรหัสผ่าน');
+    }
+
+    if (missingItems.length > 0) {
+      const msg =
+        missingItems.length === 1
+          ? `กรุณากรอก/เลือก ${missingItems[0]}`
+          : `กรุณากรอกข้อมูลให้ครบถ้วน (ยังขาดอีก ${missingItems.length} ช่อง)`;
+      setError(msg);
+      setValidationAlert({
+        isOpen: true,
+        title: 'กรุณากรอกข้อมูลให้ครบถ้วน',
+        message: '',
+        items: missingItems,
+      });
+      return;
+    }
+
+    // 2. ตรวจสอบรูปแบบข้อมูล
+    if (/[\u0E00-\u0E7F]/.test(cleanEnName)) {
+      const msg = 'กรุณากรอกชื่อภาษาอังกฤษเป็นตัวอักษรภาษาอังกฤษ (A-Z)';
+      setError(msg);
+      setValidationAlert({ isOpen: true, title: 'ข้อมูลไม่ถูกต้อง', message: msg, items: [] });
       return;
     }
     const emailRegex = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
     if (!emailRegex.test(formData.email.trim())) {
-      setError('กรุณากรอกอีเมลให้ถูกต้องตามรูปแบบ (เช่น name@example.com)');
-      return;
-    }
-    if (!formData.password) {
-      setError('กรุณากำหนดรหัสผ่าน');
+      const msg = 'กรุณากรอกอีเมลให้ถูกต้องตามรูปแบบ (เช่น name@example.com)';
+      setError(msg);
+      setValidationAlert({ isOpen: true, title: 'รูปแบบอีเมลไม่ถูกต้อง', message: msg, items: [] });
       return;
     }
     if (formData.password.length < 8) {
-      setError('รหัสผ่านต้องมีความยาวอย่างน้อย 8 ตัวอักษร');
+      const msg = 'รหัสผ่านต้องมีความยาวอย่างน้อย 8 ตัวอักษร';
+      setError(msg);
+      setValidationAlert({ isOpen: true, title: 'รหัสผ่านไม่ถูกต้อง', message: msg, items: [] });
       return;
     }
     if (formData.password !== formData.confirmPassword) {
-      setError('รหัสผ่านและการยืนยันรหัสผ่านไม่ตรงกัน');
+      const msg = 'รหัสผ่านและการยืนยันรหัสผ่านไม่ตรงกัน';
+      setError(msg);
+      setValidationAlert({ isOpen: true, title: 'รหัสผ่านไม่ตรงกัน', message: msg, items: [] });
       return;
     }
 
@@ -473,7 +504,7 @@ export default function RegisterView({ onSwitchToLogin }) {
             )}
 
             {/* Form */}
-            <form onSubmit={handleSubmit} className="mt-5 space-y-3.5 text-xs sm:text-sm">
+            <form noValidate onSubmit={handleSubmit} className="mt-5 space-y-3.5 text-xs sm:text-sm">
 
               {/* 1. คำนำหน้า และ ชื่อ - นามสกุล (ภาษาไทย) */}
               <div>
@@ -994,6 +1025,14 @@ export default function RegisterView({ onSwitchToLogin }) {
           </div>
         </div>
       )}
+
+      <ValidationAlertModal
+        isOpen={validationAlert.isOpen}
+        title={validationAlert.title}
+        message={validationAlert.message}
+        items={validationAlert.items}
+        onClose={() => setValidationAlert((prev) => ({ ...prev, isOpen: false }))}
+      />
     </div>
   );
 }
