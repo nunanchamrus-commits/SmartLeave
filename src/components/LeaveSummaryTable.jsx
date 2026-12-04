@@ -13,7 +13,6 @@ import {
   ChevronRight,
   FileText,
   RotateCcw,
-  Edit3,
 } from 'lucide-react';
 import { useLeave } from '../context/LeaveContext';
 import { downloadLeaveSlipPdf, downloadLeaveSummaryPdf } from '../utils/exportPdf';
@@ -51,10 +50,7 @@ export default function LeaveSummaryTable({ requests = null }) {
     setSelectedLeaveDetail,
     showToast,
     employees,
-    currentUser,
   } = useLeave();
-
-  const isAdmin = currentUser?.role === 'admin' || currentUser?.role === 'approver';
 
   // Use passed requests or fallback to all leaveRequests from context
   const allRequests = requests || contextRequests || [];
@@ -192,17 +188,10 @@ export default function LeaveSummaryTable({ requests = null }) {
     setCurrentPage(1);
   };
 
-  // เปิดรายละเอียดจากหน้าตารางสรุป (ซ่อนปุ่มอนุมัติ/ไม่อนุมัติเร็ว แต่ Admin แก้ไขใบลาได้)
+  // เปิดรายละเอียดจากหน้าตารางสรุป (ซ่อนปุ่มอนุมัติ/ไม่อนุมัติเร็ว แต่ Admin กดแก้ไขใบลาในหน้าต่างรายละเอียดได้)
   const openDetailReadOnly = (req) => {
     if (setSelectedLeaveDetail) {
       setSelectedLeaveDetail({ ...req, __readOnly: true, __startEditing: false });
-    }
-  };
-
-  // เปิดหน้าต่างแก้ไขใบลาโดยตรงสำหรับ Admin
-  const openDetailEdit = (req) => {
-    if (setSelectedLeaveDetail) {
-      setSelectedLeaveDetail({ ...req, __readOnly: true, __startEditing: true });
     }
   };
 
@@ -605,19 +594,6 @@ export default function LeaveSummaryTable({ requests = null }) {
                               )}
                               <span>ดาวน์โหลด</span>
                             </button>
-
-                            {/* Admin Edit Leave Button */}
-                            {isAdmin && (
-                              <button
-                                type="button"
-                                onClick={() => openDetailEdit(req)}
-                                className="px-2.5 py-1 rounded-lg border border-amber-200 bg-amber-50/70 hover:bg-amber-100 text-amber-800 font-semibold text-[11px] transition-colors inline-flex items-center space-x-1 cursor-pointer"
-                                title="แก้ไขใบลาให้ผู้ใช้งาน"
-                              >
-                                <Edit3 className="w-3 h-3 text-amber-600" />
-                                <span>แก้ไข</span>
-                              </button>
-                            )}
 
                             {/* View Detail Button */}
                             <button
