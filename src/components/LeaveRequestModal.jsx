@@ -14,6 +14,7 @@ import {
   Eye,
 } from 'lucide-react';
 import {
+  downloadLeaveSlipPdf,
   downloadCancelLeaveSlipPdf,
   generateOfficialLeavePdfBytes,
   generateCancelLeavePdfBytes,
@@ -155,7 +156,13 @@ export default function LeaveRequestModal() {
   const [fileName, setFileName] = useState('');
   const [fileData, setFileData] = useState('');
   const [errorMsg, setErrorMsg] = useState('');
+  const [isLeaveSubmitting, setIsLeaveSubmitting] = useState(false);
   const [isSuccess, setIsSuccess] = useState(false);
+  const [isDownloadingLeavePdf, setIsDownloadingLeavePdf] = useState(false);
+  const [lastSubmittedLeave, setLastSubmittedLeave] = useState(null);
+
+  // ป็อบอัพยืนยันอีกรอบก่อนส่ง (ทั้งขอลา และ ขอยกเลิกวันลา)
+  const [confirmAction, setConfirmAction] = useState(null);
 
   // --- State สำหรับแท็บ "ยกเลิกวันลา" ---
   const [selectedCancelId, setSelectedCancelId] = useState('');
@@ -196,6 +203,9 @@ export default function LeaveRequestModal() {
       setStartDate(initDate);
       setEndDate(initDate);
       setModalTab('leave');
+      setConfirmAction(null);
+      setLastSubmittedLeave(null);
+      setIsLeaveSubmitting(false);
       if (typeof setPreselectedCancelId === 'function' && preselectedCancelId) {
         setPreselectedCancelId(null);
       }
@@ -209,6 +219,9 @@ export default function LeaveRequestModal() {
     setCancelErrorMsg('');
     setIsSuccess(false);
     setIsCancelSuccess(false);
+    setConfirmAction(null);
+    setLastSubmittedLeave(null);
+    setLastCancelledReq(null);
 
     if (preselectedCancelId) {
       setModalTab('cancel');
@@ -491,6 +504,27 @@ export default function LeaveRequestModal() {
     };
   }, [previewInputsKey]);
 
+  const handleDownloadSubmittedLeavePdf = async (customReq = null) => {
+    const target = customReq || lastSubmittedLeave;
+    if (!target) return;
+    setIsDownloadingLeavePdf(true);
+    try {
+      await downloadLeaveSlipPdf({
+        ...target,
+        employeeName: target.employeeName || currentUser?.name,
+        title: target.title || currentUser?.title || currentUser?.position,
+        department: target.department || currentUser?.department,
+        phone: target.phone || currentUser?.phone,
+        email: target.email || currentUser?.email,
+      });
+    } catch (err) {
+      console.error('Error downloading leave slip PDF:', err);
+      setErrorMsg('ไม่สามารถดาวน์โหลดไฟล์ PDF ได้ กรุณาลองใหม่อีกครั้ง');
+    } finally {
+      setIsDownloadingLeavePdf(false);
+    }
+  };
+
   const handleDownloadCancelPdf = async (customReq = null) => {
     const target = customReq || selectedLeave;
     if (!target) return;
@@ -699,7 +733,7 @@ export default function LeaveRequestModal() {
           : '[ไปประกอบพิธีฮัจย์]'
         : trimmedReason;
 
-    submitLeaveRequest({
+    const payload = {
       type: submittedTypeLabel,
       typeKey: leaveType,
       ordinationSubType: leaveType === 'ordination' ? ordinationSubType : undefined,
@@ -707,31 +741,63 @@ export default function LeaveRequestModal() {
       startDate,
       endDate,
       days: daysCount,
+      durationLabel:
+        durationMode === 'half-morning'
+          ? 'ครึ่งวันเช้า'
+          : durationMode === 'half-afternoon'
+          ? 'ครึ่งวันบ่าย'
+          : 'เต็มวัน',
       reason: finalReason,
       substitute: leaveType === 'vacation' ? substitute.trim() : '',
       attachment: fileName,
       attachmentName: fileName,
       attachmentUrl: fileData,
-    });
+    };
 
-    confetti({
-      particleCount: 80,
-      spread: 60,
-      origin: { y: 0.6 },
-    });
+    setErrorMsg('');
+    setConfirmAction({ mode: 'leave', payload });
+  };
 
-    setIsSuccess(true);
-    setTimeout(() => {
-      setIsSuccess(false);
-      setIsRequestModalOpen(false);
+  const executeLeaveSubmit = async () => {
+    if (!confirmAction || confirmAction.mode !== 'leave' || isLeaveSubmitting) return;
+    const { payload } = confirmAction;
+    setIsLeaveSubmitting(true);
+    try {
+      const res = await submitLeaveRequest(payload);
+      if (res && res.success === false) {
+        setErrorMsg(res.message || 'ไม่สามารถยื่นคำขอลาได้ กรุณาลองใหม่อีกครั้ง');
+        setConfirmAction(null);
+        return;
+      }
+
+      const submittedRecord = {
+        ...payload,
+        ...(res && typeof res === 'object' ? res : {}),
+        employeeName: currentUser?.name,
+        title: currentUser?.title || currentUser?.position,
+        department: currentUser?.department,
+        phone: currentUser?.phone,
+        email: currentUser?.email,
+      };
+      setLastSubmittedLeave(submittedRecord);
+      setConfirmAction(null);
+      setIsSuccess(true);
       setReason('');
       setSubstitute('');
       setFileName('');
       setFileData('');
-    }, 1500);
+
+      confetti({
+        particleCount: 80,
+        spread: 60,
+        origin: { y: 0.6 },
+      });
+    } finally {
+      setIsLeaveSubmitting(false);
+    }
   };
 
-  const handleCancelSubmit = async (e) => {
+  const handleCancelSubmit = (e) => {
     e.preventDefault();
     if (!selectedCancelId || !selectedLeave) {
       setCancelErrorMsg('กรุณาเลือกรายการลาที่ต้องการขอยกเลิก');
@@ -757,9 +823,11 @@ export default function LeaveRequestModal() {
     }
 
     setCancelErrorMsg('');
-    setIsCancelSubmitting(true);
-    try {
-      const res = await submitCancelLeaveRequest(selectedCancelId, {
+    setConfirmAction({
+      mode: 'cancel',
+      payload: {
+        requestId: selectedCancelId,
+        selectedLeave,
         cancelReason: cancelReason.trim(),
         cancelAttachmentName: cancelFileName,
         cancelAttachmentUrl: cancelFileData,
@@ -767,20 +835,49 @@ export default function LeaveRequestModal() {
         cancelEndDate: activeCancelDates[activeCancelDates.length - 1] || selectedLeave.endDate,
         cancelDates: activeCancelDates,
         cancelDays: computedCancelDays,
+        remainingAfterCancel,
+        cancelDateLabel: formatCancelDatesBE(
+          activeCancelDates,
+          activeCancelDates[0] || selectedLeave.startDate,
+          activeCancelDates[activeCancelDates.length - 1] || selectedLeave.endDate,
+          computedCancelDays
+        ),
+      },
+    });
+  };
+
+  const executeCancelSubmit = async () => {
+    if (!confirmAction || confirmAction.mode !== 'cancel' || isCancelSubmitting) return;
+    const { payload } = confirmAction;
+    setCancelErrorMsg('');
+    setIsCancelSubmitting(true);
+    try {
+      const res = await submitCancelLeaveRequest(payload.requestId, {
+        cancelReason: payload.cancelReason,
+        cancelAttachmentName: payload.cancelAttachmentName,
+        cancelAttachmentUrl: payload.cancelAttachmentUrl,
+        cancelStartDate: payload.cancelStartDate,
+        cancelEndDate: payload.cancelEndDate,
+        cancelDates: payload.cancelDates,
+        cancelDays: payload.cancelDays,
       });
       if (res?.success) {
         const lastReq = {
-          ...selectedLeave,
-          cancelReason: cancelReason.trim(),
-          cancelStartDate: activeCancelDates[0] || selectedLeave.startDate,
-          cancelEndDate: activeCancelDates[activeCancelDates.length - 1] || selectedLeave.endDate,
-          cancelDates: activeCancelDates,
-          cancelDays: computedCancelDays,
+          ...payload.selectedLeave,
+          cancelReason: payload.cancelReason,
+          cancelStartDate: payload.cancelStartDate,
+          cancelEndDate: payload.cancelEndDate,
+          cancelDates: payload.cancelDates,
+          cancelDays: payload.cancelDays,
           cancelRequestedAt: formatThaiDateBE(new Date()),
           cancelStatus: 'pending',
         };
         setLastCancelledReq(lastReq);
+        setConfirmAction(null);
         setIsCancelSuccess(true);
+      } else {
+        setCancelErrorMsg(res?.error || 'ไม่สามารถส่งคำขอยกเลิกวันลาได้ กรุณาลองใหม่อีกครั้ง');
+        setConfirmAction(null);
       }
     } finally {
       setIsCancelSubmitting(false);
@@ -799,7 +896,11 @@ export default function LeaveRequestModal() {
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center p-2.5 sm:p-4 bg-slate-900/60 backdrop-blur-sm animate-in fade-in duration-200">
-      <div className="bg-white rounded-2xl sm:rounded-3xl max-w-xl lg:max-w-[1180px] w-full shadow-2xl border border-slate-100 overflow-hidden flex flex-col max-h-[92dvh] sm:max-h-[90vh]">
+      <div
+        className={`bg-white rounded-2xl sm:rounded-3xl w-full shadow-2xl border border-slate-100 overflow-hidden flex flex-col max-h-[92dvh] sm:max-h-[90vh] transition-all duration-200 ${
+          isSuccess || isCancelSuccess ? 'max-w-md sm:max-w-lg' : 'max-w-xl lg:max-w-[1180px]'
+        }`}
+      >
         {/* Header */}
         <div className="flex items-center justify-between px-4 sm:px-6 py-3.5 sm:py-4 bg-[#2E6F4E] text-white">
           <div className="flex items-center space-x-2.5">
@@ -826,6 +927,7 @@ export default function LeaveRequestModal() {
         </div>
 
         {/* 2-Tab Switcher: ขอลา (ซ้าย) | ขอยกเลิกการลา (ขวา) */}
+        {!isSuccess && !isCancelSuccess && (
         <div className="px-6 pt-4 pb-2 bg-slate-50 border-b border-slate-200/80">
           <div className="grid grid-cols-2 gap-2 p-1 bg-slate-200/70 rounded-2xl">
             <button
@@ -871,23 +973,54 @@ export default function LeaveRequestModal() {
             </button>
           </div>
         </div>
+        )}
 
         {/* ==================== TAB 1: ขอลา (Preview ซ้าย | ฟอร์มขวา) ==================== */}
         {modalTab === 'leave' && (
           <>
             {isSuccess ? (
-              <div className="p-8 sm:p-10 text-center flex flex-col items-center justify-center space-y-3 animate-fade-in-up">
+              <div className="p-8 text-center flex flex-col items-center justify-center space-y-3 animate-fade-in-up">
                 <DinoMascot
                   pose="success"
-                  size={140}
-                  bubbleText="เย้! ส่งคำขอลาสำเร็จแล้วนะ รอหัวหน้าพิจารณาครับ ✨"
+                  size={135}
+                  bubbleText="ส่งคำขอลาเรียบร้อยแล้วครับ!"
                 />
                 <h4 className="text-xl font-extrabold text-slate-800 font-prompt mt-1">
-                  ยื่นคำขอลาเรียบร้อยแล้ว!
+                  ส่งคำขอเรียบร้อยแล้ว!
                 </h4>
                 <p className="text-xs sm:text-sm text-slate-500 max-w-sm">
-                  คำขอของคุณถูกบันทึกเข้าระบบเรียบร้อยแล้ว อยู่ระหว่างส่งต่อให้ผู้อนุมัติตามขั้นตอน
+                  คำขอลาของคุณถูกส่งไปยังผู้ดูแลระบบเพื่อพิจารณาอนุญาตแล้ว
                 </p>
+                {lastSubmittedLeave && (
+                  <button
+                    type="button"
+                    onClick={() => handleDownloadSubmittedLeavePdf(lastSubmittedLeave)}
+                    disabled={isDownloadingLeavePdf}
+                    className="flex items-center space-x-2 px-5 py-2.5 rounded-2xl bg-[#2F855A] hover:bg-[#256F4A] text-white font-semibold text-xs sm:text-sm shadow-md hover:shadow-lg transition-all disabled:opacity-60 cursor-pointer"
+                  >
+                    {isDownloadingLeavePdf ? (
+                      <div className="w-4 h-4 border-2 border-white/30 border-t-white rounded-full animate-spin" />
+                    ) : (
+                      <FileDown className="w-4 h-4" />
+                    )}
+                    <span>ดาวน์โหลดแบบฟอร์มใบลา (PDF)</span>
+                  </button>
+                )}
+                <button
+                  type="button"
+                  onClick={() => {
+                    setIsSuccess(false);
+                    setLastSubmittedLeave(null);
+                    setReason('');
+                    setSubstitute('');
+                    setFileName('');
+                    setFileData('');
+                    setIsRequestModalOpen(false);
+                  }}
+                  className="px-5 py-2 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-600 font-medium text-xs transition-colors"
+                >
+                  ปิดหน้าต่าง
+                </button>
               </div>
             ) : (
               <div className="flex flex-col lg:flex-row flex-1 min-h-0">
@@ -1690,6 +1823,197 @@ export default function LeaveRequestModal() {
           </>
         )}
       </div>
+
+      {/* ป็อบอัพยืนยันอีกรอบก่อนส่ง (ทั้งขอลา และ ขอยกเลิกวันลา) */}
+      {confirmAction && (
+        <div
+          onClick={(e) => {
+            if (e.target === e.currentTarget && !isLeaveSubmitting && !isCancelSubmitting) {
+              setConfirmAction(null);
+            }
+          }}
+          className="fixed inset-0 z-[60] flex items-center justify-center p-3 sm:p-4 bg-slate-900/65 backdrop-blur-xs animate-in fade-in duration-150"
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="bg-white rounded-2xl sm:rounded-3xl max-w-md w-full shadow-2xl border border-slate-100 overflow-hidden animate-in zoom-in-95 duration-150"
+          >
+            {/* Confirm Header */}
+            <div
+              className={`px-5 py-4 flex items-center justify-between text-white ${
+                confirmAction.mode === 'leave' ? 'bg-[#2E6F4E]' : 'bg-rose-600'
+              }`}
+            >
+              <div className="flex items-center space-x-2.5">
+                <div className="w-8 h-8 rounded-xl bg-white/15 flex items-center justify-center">
+                  {confirmAction.mode === 'leave' ? (
+                    <CheckCircle2 className="w-4 h-4 text-emerald-200" />
+                  ) : (
+                    <CalendarX2 className="w-4 h-4 text-rose-100" />
+                  )}
+                </div>
+                <div>
+                  <h4 className="font-bold text-sm sm:text-base font-prompt">
+                    {confirmAction.mode === 'leave'
+                      ? 'ยืนยันการยื่นคำขอลาอีกครั้ง'
+                      : 'ยืนยันการขอยกเลิกวันลาอีกครั้ง'}
+                  </h4>
+                  <p className="text-[11px] opacity-85">
+                    กรุณาตรวจสอบรายละเอียดก่อนส่งคำขอเข้าระบบ
+                  </p>
+                </div>
+              </div>
+              <button
+                type="button"
+                disabled={isLeaveSubmitting || isCancelSubmitting}
+                onClick={() => setConfirmAction(null)}
+                className="p-1.5 rounded-full hover:bg-white/20 transition-colors disabled:opacity-40"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            {/* Confirm Body */}
+            <div className="p-5 space-y-4 text-xs sm:text-sm">
+              {confirmAction.mode === 'leave' ? (
+                <div className="p-4 rounded-2xl bg-slate-50 border border-slate-200/80 space-y-2.5">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-slate-500 text-xs">ประเภทการลา:</span>
+                    <span className="font-bold text-emerald-800 bg-emerald-50 px-2.5 py-0.5 rounded-lg border border-emerald-200/70 text-xs">
+                      {confirmAction.payload.type}
+                    </span>
+                  </div>
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-slate-500 text-xs">ช่วงวันที่ลา:</span>
+                    <span className="font-semibold text-slate-800 text-right">
+                      {confirmAction.payload.dateRange}
+                    </span>
+                  </div>
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-slate-500 text-xs">จำนวนวันลา:</span>
+                    <span className="font-bold text-emerald-700">
+                      {confirmAction.payload.days} วัน ({confirmAction.payload.durationLabel})
+                    </span>
+                  </div>
+                  {confirmAction.payload.substitute && (
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="text-slate-500 text-xs">ผู้ปฏิบัติงานแทน:</span>
+                      <span className="font-medium text-slate-700 text-right">
+                        {confirmAction.payload.substitute}
+                      </span>
+                    </div>
+                  )}
+                  {confirmAction.payload.reason && (
+                    <div className="pt-2 border-t border-slate-200/70">
+                      <span className="text-slate-500 text-xs block mb-1">เหตุผลการลา:</span>
+                      <p className="text-slate-700 text-xs bg-white p-2.5 rounded-xl border border-slate-200/70 break-words">
+                        {confirmAction.payload.reason}
+                      </p>
+                    </div>
+                  )}
+                  {confirmAction.payload.attachmentName && (
+                    <div className="flex items-center justify-between gap-2 pt-1">
+                      <span className="text-slate-500 text-xs">เอกสารแนบ:</span>
+                      <span className="font-medium text-emerald-700 text-xs truncate max-w-[200px]">
+                        {confirmAction.payload.attachmentName}
+                      </span>
+                    </div>
+                  )}
+                </div>
+              ) : (
+                <div className="p-4 rounded-2xl bg-rose-50/50 border border-rose-200/80 space-y-2.5">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-slate-500 text-xs">รายการลาเดิม:</span>
+                    <span className="font-bold text-rose-800 bg-rose-100/80 px-2.5 py-0.5 rounded-lg border border-rose-200 text-xs">
+                      {confirmAction.payload.selectedLeave?.type}
+                    </span>
+                  </div>
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-slate-500 text-xs">ช่วงวันที่ลาเดิม:</span>
+                    <span className="font-medium text-slate-700 text-right">
+                      {confirmAction.payload.selectedLeave?.dateRange} ({confirmAction.payload.selectedLeave?.days} วัน)
+                    </span>
+                  </div>
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-slate-500 text-xs">วันที่ต้องการยกเลิก:</span>
+                    <span className="font-semibold text-rose-700 text-right">
+                      {confirmAction.payload.cancelDateLabel} ({confirmAction.payload.cancelDays} วัน)
+                    </span>
+                  </div>
+                  {confirmAction.payload.remainingAfterCancel > 0 && (
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="text-slate-500 text-xs">คงเหลือวันลาเดิม:</span>
+                      <span className="font-medium text-slate-700">
+                        {confirmAction.payload.remainingAfterCancel} วัน
+                      </span>
+                    </div>
+                  )}
+                  <div className="pt-2 border-t border-rose-200/70">
+                    <span className="text-slate-500 text-xs block mb-1">เหตุผลการยกเลิกวันลา:</span>
+                    <p className="text-slate-700 text-xs bg-white p-2.5 rounded-xl border border-rose-200/70 break-words">
+                      {confirmAction.payload.cancelReason}
+                    </p>
+                  </div>
+                  {confirmAction.payload.cancelAttachmentName && (
+                    <div className="flex items-center justify-between gap-2 pt-1">
+                      <span className="text-slate-500 text-xs">เอกสารแนบ:</span>
+                      <span className="font-medium text-rose-700 text-xs truncate max-w-[200px]">
+                        {confirmAction.payload.cancelAttachmentName}
+                      </span>
+                    </div>
+                  )}
+                </div>
+              )}
+
+              <p className="text-[11px] text-slate-500 text-center">
+                {confirmAction.mode === 'leave'
+                  ? 'หากข้อมูลถูกต้องครบถ้วน กรุณากดปุ่ม "ยืนยันการขอลา" เพื่อส่งคำขอไปยังผู้ดูแลระบบ'
+                  : 'หากข้อมูลถูกต้องครบถ้วน กรุณากดปุ่ม "ยืนยันการยกเลิกวันลา" เพื่อส่งคำขอไปยังผู้ดูแลระบบ'}
+              </p>
+
+              {/* Confirm Footer Buttons */}
+              <div className="grid grid-cols-2 gap-2.5 pt-2 border-t border-slate-100">
+                <button
+                  type="button"
+                  disabled={isLeaveSubmitting || isCancelSubmitting}
+                  onClick={() => setConfirmAction(null)}
+                  className="px-4 py-2.5 rounded-xl bg-white border border-slate-200 hover:bg-slate-100 text-slate-700 font-semibold text-xs transition-colors disabled:opacity-50"
+                >
+                  กลับไปแก้ไข
+                </button>
+                <button
+                  type="button"
+                  disabled={isLeaveSubmitting || isCancelSubmitting}
+                  onClick={
+                    confirmAction.mode === 'leave' ? executeLeaveSubmit : executeCancelSubmit
+                  }
+                  className={`flex items-center justify-center space-x-1.5 px-4 py-2.5 rounded-xl text-white font-semibold text-xs shadow-sm transition-all disabled:opacity-60 ${
+                    confirmAction.mode === 'leave'
+                      ? 'bg-[#2F855A] hover:bg-[#256F4A]'
+                      : 'bg-rose-600 hover:bg-rose-700'
+                  }`}
+                >
+                  {(isLeaveSubmitting || isCancelSubmitting) ? (
+                    <>
+                      <div className="w-3.5 h-3.5 border-2 border-white/30 border-t-white rounded-full animate-spin" />
+                      <span>กำลังส่งคำขอ...</span>
+                    </>
+                  ) : (
+                    <>
+                      <Check className="w-3.5 h-3.5" />
+                      <span>
+                        {confirmAction.mode === 'leave'
+                          ? 'ยืนยันการขอลา'
+                          : 'ยืนยันการยกเลิกวันลา'}
+                      </span>
+                    </>
+                  )}
+                </button>
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

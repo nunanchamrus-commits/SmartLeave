@@ -1478,8 +1478,6 @@ export function LeaveProvider({ children }) {
       return [adminNotif, userNotif, ...prev];
     });
 
-    setIsRequestModalOpen(false);
-
     // ส่งบันทึกลง D1 Database จริง
     pendingMutationRef.current += 1;
     let apiSynced = false;
@@ -1504,14 +1502,14 @@ export function LeaveProvider({ children }) {
     if (apiError && isDbConnectedRef.current) {
       await fetchLiveDatabaseData({ resetBaseline: true, silent: true });
       showToast(`ไม่สามารถบันทึกคำขอลาลงฐานข้อมูลได้: ${apiError.message || 'Server error'}`, 'error');
-      return newReq;
+      return { success: false, message: apiError.message || 'Server error' };
     }
 
     if (apiSynced) {
       await fetchLiveDatabaseData({ resetBaseline: true, silent: true });
     }
 
-    return newReq;
+    return { ...newReq, success: true };
   };
 
   // Update status (Admin / Approver only) across the 4 workflow statuses
