@@ -75,7 +75,7 @@ export default function LeaveDetailModal() {
   useEffect(() => {
     if (selectedLeaveDetail) {
       setApproverRemark('');
-      setIsEditing(false);
+      setIsEditing(Boolean(selectedLeaveDetail.__startEditing));
       setShowDeleteConfirm(false);
       setPendingStatusConfirm(null);
       setEditForm({
@@ -90,14 +90,15 @@ export default function LeaveDetailModal() {
         note: selectedLeaveDetail.note || '',
       });
     }
-  }, [selectedLeaveDetail?.id]);
+  }, [selectedLeaveDetail?.id, selectedLeaveDetail?.__startEditing]);
 
   if (!selectedLeaveDetail) return null;
 
   const req = selectedLeaveDetail;
-  // เปิดจากหน้าตารางสรุปการลา = โหมดอ่านอย่างเดียว (ไม่แสดงปุ่มอนุมัติ/ไม่อนุมัติ)
+  // เปิดจากหน้าตารางสรุปการลา = ซ่อนปุ่มอนุมัติ/ไม่อนุมัติเร็ว แต่ Admin ยังสามารถแก้ไขใบลาได้
   const readOnly = Boolean(req.__readOnly);
-  const isApprover = !readOnly && (currentUser?.role === 'approver' || currentUser?.role === 'admin');
+  const isAdminRole = currentUser?.role === 'approver' || currentUser?.role === 'admin';
+  const isApprover = !readOnly && isAdminRole;
   const isOwner =
     currentUser?.employeeId === req.employeeId ||
     currentUser?.id === req.userId ||
@@ -179,7 +180,7 @@ export default function LeaveDetailModal() {
     if (editForm.typeKey !== 'vacation' && !String(editForm.reason || '').trim()) {
       missingItems.push('เหตุผลการลา');
     }
-    if (isApprover && editForm.status === 'ไม่อนุมัติ' && !String(editForm.note || '').trim()) {
+    if (isAdminRole && editForm.status === 'ไม่อนุมัติ' && !String(editForm.note || '').trim()) {
       missingItems.push('ความเห็นผู้อนุมัติ (เหตุผลการไม่อนุมัติ)');
     }
     if (missingItems.length > 0) {
@@ -323,7 +324,7 @@ export default function LeaveDetailModal() {
             </div>
           </div>
           <div className="flex items-center space-x-1.5">
-            {isApprover && !isEditing && (
+            {isAdminRole && !isEditing && (
               <button
                 type="button"
                 onClick={handleOpenEditMode}
@@ -470,7 +471,7 @@ export default function LeaveDetailModal() {
                 </div>
               )}
 
-              {isApprover && (
+              {isAdminRole && (
                 <div className="grid grid-cols-2 gap-3 pt-2 border-t border-slate-100">
                   <div>
                     <label className="block font-semibold text-slate-700 mb-1">สถานะคำขอ</label>
@@ -927,7 +928,7 @@ export default function LeaveDetailModal() {
               </button>
             )}
 
-            {!isEditing && isApprover && (
+            {!isEditing && isAdminRole && (
               <button
                 type="button"
                 onClick={handleOpenEditMode}
