@@ -1318,17 +1318,10 @@ export default function LeaveRequestModal() {
                 </div>
 
                 {/* Calculated duration summary badge */}
-                <div className="p-3 bg-emerald-50/80 rounded-2xl flex items-center justify-between gap-2 text-xs text-emerald-900 border border-emerald-100">
-                  <div>
-                    <span className="font-medium block">สรุปจำนวนวันลาที่ขอ:</span>
-                    <span className="text-[11px] text-emerald-700/80">
-                      {isWorkingDaysType
-                        ? 'นับเฉพาะวันทำการ (ไม่รวมเสาร์-อาทิตย์ และวันหยุด)'
-                        : 'นับวันต่อเนื่อง (รวมวันเสาร์-อาทิตย์ และวันหยุด)'}
-                    </span>
-                  </div>
+                <div className="p-3 bg-emerald-50/80 rounded-2xl flex items-center justify-between text-xs text-emerald-900 border border-emerald-100">
+                  <span className="font-medium">สรุปจำนวนวันลาที่ขอ:</span>
                   <span className="font-bold text-sm bg-white px-3 py-1 rounded-full shadow-xs border border-emerald-200 text-emerald-800 whitespace-nowrap">
-                    {daysCount} {isWorkingDaysType ? 'วันทำการ' : 'วัน'}
+                    {daysCount} วัน
                   </span>
                 </div>
 
