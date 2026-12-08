@@ -159,7 +159,7 @@ export default function SettingsView() {
   const initialTh = extractThaiNameFields(currentUser);
   const initialEn = extractEnglishNameFields(currentUser);
 
-  const standardPrefixes = ['นาย', 'นาง', 'นางสาว', 'ดร.'];
+  const standardPrefixes = ['นาย', 'นาง', 'นางสาว'];
   const [profileData, setProfileData] = useState(() => currentUser || null);
   const [isEditModalOpen, setIsEditModalOpen] = useState(false);
 
@@ -227,7 +227,7 @@ export default function SettingsView() {
         const th = extractThaiNameFields(userToUse);
         const en = extractEnglishNameFields(userToUse);
 
-        const standardList = ['นาย', 'นาง', 'นางสาว', 'ดร.'];
+        const standardList = ['นาย', 'นาง', 'นางสาว'];
         const userPfx = (th.prefix || '').trim();
         if (standardList.includes(userPfx)) {
           setPrefixChoice(userPfx);
@@ -282,7 +282,7 @@ export default function SettingsView() {
     const th = extractThaiNameFields(active);
     const en = extractEnglishNameFields(active);
 
-    const standardList = ['นาย', 'นาง', 'นางสาว', 'ดร.'];
+    const standardList = ['นาย', 'นาง', 'นางสาว'];
     const userPfx = (th.prefix || '').trim();
     if (standardList.includes(userPfx)) {
       setPrefixChoice(userPfx);
@@ -416,7 +416,7 @@ export default function SettingsView() {
     const th = extractThaiNameFields(currentUser);
     const en = extractEnglishNameFields(currentUser);
 
-    const standardList = ['นาย', 'นาง', 'นางสาว', 'ดร.'];
+    const standardList = ['นาย', 'นาง', 'นางสาว'];
     const userPfx = (th.prefix || '').trim();
     if (standardList.includes(userPfx)) {
       setPrefixChoice(userPfx);
@@ -966,7 +966,6 @@ export default function SettingsView() {
                         <option value="นาย">นาย</option>
                         <option value="นาง">นาง</option>
                         <option value="นางสาว">นางสาว</option>
-                        <option value="ดร.">ดร.</option>
                         <option value="อื่นๆ">อื่นๆ</option>
                       </select>
                     </div>

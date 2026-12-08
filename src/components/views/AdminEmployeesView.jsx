@@ -1270,7 +1270,6 @@ export default function AdminEmployeesView() {
                           <option value="นาย">นาย</option>
                           <option value="นาง">นาง</option>
                           <option value="นางสาว">นางสาว</option>
-                          <option value="ดร.">ดร.</option>
                           <option value="">(ไม่มี)</option>
                         </select>
                       </div>
@@ -1770,7 +1769,6 @@ export default function AdminEmployeesView() {
                       <option value="นาย">นาย</option>
                       <option value="นาง">นาง</option>
                       <option value="นางสาว">นางสาว</option>
-                      <option value="ดร.">ดร.</option>
                     </select>
                   </div>
                   <div className="col-span-4 sm:col-span-5">
