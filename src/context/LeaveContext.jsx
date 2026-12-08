@@ -636,7 +636,9 @@ export function LeaveProvider({ children }) {
       localStorage.setItem('smartleave_custom_holidays', JSON.stringify(customHolidays));
     } catch (e) {}
     setAnnouncements((prev) => {
-      const customAnns = prev.filter((a) => !a.isHoliday && !a.id?.startsWith('ann-policy-'));
+      const customAnns = (Array.isArray(prev) ? prev : []).filter(
+        (a) => a && !a.isHoliday && !String(a.id ?? '').startsWith('ann-policy-')
+      );
       const holidayAnns = generateHolidayAnnouncements(new Date(), customHolidays);
       const pinnedHoliday = holidayAnns.find((h) => h.pinned);
       const unpinnedHolidays = holidayAnns.filter((h) => !h.pinned);
@@ -1109,11 +1111,15 @@ export function LeaveProvider({ children }) {
           const holRes = await api.getHolidays();
           if (!isStaleSync() && holRes?.success && Array.isArray(holRes.holidays)) {
             syncedHolidays = holRes.holidays;
-            customHolidaysRef.current = holRes.holidays;
-            setCustomHolidays(holRes.holidays);
-            try {
-              localStorage.setItem('smartleave_custom_holidays', JSON.stringify(holRes.holidays));
-            } catch (e) {}
+            const prevSerialized = JSON.stringify(customHolidaysRef.current || []);
+            const nextSerialized = JSON.stringify(holRes.holidays);
+            if (prevSerialized !== nextSerialized) {
+              customHolidaysRef.current = holRes.holidays;
+              setCustomHolidays(holRes.holidays);
+              try {
+                localStorage.setItem('smartleave_custom_holidays', nextSerialized);
+              } catch (e) {}
+            }
           }
         }
       } catch (e) {}
