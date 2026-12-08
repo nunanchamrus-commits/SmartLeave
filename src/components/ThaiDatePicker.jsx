@@ -126,7 +126,9 @@ export default function ThaiDatePicker({
   };
 
   const yearOptions = [];
-  for (let y = now.getFullYear() - 2; y <= now.getFullYear() + 3; y++) {
+  const minYear = Math.min(now.getFullYear() - 2, viewYear);
+  const maxYear = Math.max(now.getFullYear() + 10, viewYear);
+  for (let y = minYear; y <= maxYear; y++) {
     yearOptions.push(y);
   }
 

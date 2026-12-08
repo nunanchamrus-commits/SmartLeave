@@ -70,6 +70,22 @@ export default function CalendarView() {
   const displayMonth = displayDate.getMonth();
   const displayYearBE = displayYear + 543;
 
+  // รายการปี พ.ศ. สำหรับเลือกในปฏิทิน (ย้อนหลัง 2 ปี และล่วงหน้า 10 ปี)
+  const calendarYearOptions = useMemo(() => {
+    const minY = Math.min(realYear - 2, displayYear);
+    const maxY = Math.max(realYear + 10, displayYear);
+    const arr = [];
+    for (let y = minY; y <= maxY; y++) {
+      arr.push(y);
+    }
+    return arr;
+  }, [realYear, displayYear]);
+
+  const handleSelectMonthYear = (targetYear, targetMonth) => {
+    const nextOffset = (targetYear - realYear) * 12 + (targetMonth - realMonth);
+    setMonthOffset(nextOffset);
+  };
+
   // โหลดวันหยุดราชการและวันหยุดนักขัตฤกษ์สำหรับปีที่กำลังแสดง
   const holidaysMap = useMemo(
     () => getHolidaysMap(displayYear, customHolidays || []),
@@ -321,12 +337,38 @@ export default function CalendarView() {
       {/* Calendar Card */}
       <div className="bg-white rounded-2xl sm:rounded-3xl shadow-sm border border-slate-100 p-3 sm:p-6 space-y-4">
         {/* Month Navigation Bar */}
-        <div className="flex items-center justify-between pb-3 border-b border-slate-100">
-          <div className="flex items-center space-x-2">
+        <div className="flex flex-wrap items-center justify-between gap-2 pb-3 border-b border-slate-100">
+          <div className="flex items-center flex-wrap gap-2">
             <CalendarIcon className="w-5 h-5 text-emerald-600" />
-            <h3 className="text-xl font-bold text-slate-800 font-prompt">
+            <h3 className="text-lg sm:text-xl font-bold text-slate-800 font-prompt">
               {monthsThai[displayMonth]} {displayYearBE}
             </h3>
+            <div className="flex items-center space-x-1.5 ml-1">
+              <select
+                aria-label="เลือกเดือน"
+                value={displayMonth}
+                onChange={(e) => handleSelectMonthYear(displayYear, Number(e.target.value))}
+                className="text-xs font-bold text-slate-700 bg-slate-50 border border-slate-200 rounded-lg px-2 py-1 outline-none focus:ring-2 focus:ring-emerald-500/20 focus:border-emerald-600 cursor-pointer"
+              >
+                {monthsThai.map((mName, idx) => (
+                  <option key={mName} value={idx}>
+                    {mName}
+                  </option>
+                ))}
+              </select>
+              <select
+                aria-label="เลือกปี พ.ศ."
+                value={displayYear}
+                onChange={(e) => handleSelectMonthYear(Number(e.target.value), displayMonth)}
+                className="text-xs font-bold text-emerald-800 bg-emerald-50 border border-emerald-200 rounded-lg px-2 py-1 outline-none focus:ring-2 focus:ring-emerald-500/20 focus:border-emerald-600 cursor-pointer"
+              >
+                {calendarYearOptions.map((y) => (
+                  <option key={y} value={y}>
+                    พ.ศ. {y + 543}
+                  </option>
+                ))}
+              </select>
+            </div>
           </div>
           <div className="flex items-center space-x-1.5">
             <button
