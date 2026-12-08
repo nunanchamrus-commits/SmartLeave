@@ -2484,6 +2484,55 @@ export async function onRequest(context) {
     }
 
     // -------------------------------------------------------------
+    // 1.6 การจัดการวันหยุดโดยผู้ดูแลระบบ (Admin Custom Holidays)
+    // GET /api/settings/holidays, POST /api/settings/holidays
+    // -------------------------------------------------------------
+    if (path === '/settings/holidays' && method === 'GET') {
+      let holidays = [];
+      let updatedAt = null;
+      try {
+        const row = await env.DB.prepare(
+          "SELECT setting_value, updated_at FROM system_settings WHERE setting_key = 'custom_holidays_v1'"
+        ).first().catch(() => null);
+        if (row && row.setting_value) {
+          const parsed = JSON.parse(row.setting_value);
+          if (Array.isArray(parsed)) holidays = parsed;
+          updatedAt = row.updated_at || null;
+        }
+      } catch (err) {
+        holidays = [];
+      }
+      return jsonResponse({
+        success: true,
+        holidays,
+        updatedAt,
+      });
+    }
+
+    if (path === '/settings/holidays' && method === 'POST') {
+      const body = await request.json().catch(() => ({}));
+      const { holidays } = body;
+
+      if (!Array.isArray(holidays)) {
+        return jsonResponse({ success: false, message: 'รูปแบบข้อมูลวันหยุดไม่ถูกต้อง' }, 400);
+      }
+
+      const serialized = JSON.stringify(holidays);
+      await env.DB.prepare(
+        "INSERT INTO system_settings (setting_key, setting_value, updated_at) VALUES ('custom_holidays_v1', ?, datetime('now', 'localtime')) ON CONFLICT(setting_key) DO UPDATE SET setting_value = excluded.setting_value, updated_at = excluded.updated_at"
+      )
+        .bind(serialized)
+        .run()
+        .catch(() => { });
+
+      return jsonResponse({
+        success: true,
+        holidays,
+        message: 'บันทึกข้อมูลวันหยุดลงฐานข้อมูลเรียบร้อยแล้ว',
+      });
+    }
+
+    // -------------------------------------------------------------
     // ทดสอบส่งอีเมลระบบ (Test Email Dispatcher)
     // POST /api/settings/test-email
     // -------------------------------------------------------------

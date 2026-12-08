@@ -1,6 +1,6 @@
 /**
- * ข้อมูลวันหยุดนักขัตฤกษ์และวันหยุดราชการประจำปี (Official Thai Public Holidays)
- * พร้อมระบบคำนวณวันหยุดที่ใกล้ถึงที่สุดเพื่อปักหมุดในประกาศฝ่ายบุคคล
+ * ข้อมูลวันหยุดประจำปีและวันหยุดพิเศษที่ผู้ดูแลระบบ (Admin) เป็นผู้กำหนดเอง 100%
+ * ลบวันหยุดราชการแบบตายตัวออกทั้งหมด เพื่อให้ Admin เพิ่ม/แก้ไข/ลบวันหยุดได้เองอย่างอิสระ
  */
 
 const THAI_MONTHS_FULL = [
@@ -35,142 +35,96 @@ const THAI_MONTHS_SHORT = [
   'ธ.ค.',
 ];
 
-// วันหยุดตามจันทรคติและวันหยุดเคลื่อนที่ตามแต่ละปี
-const LUNAR_HOLIDAYS_BY_YEAR = {
-  2025: [
-    { month: 2, day: 12, name: 'วันมาฆบูชา', desc: 'วันขึ้น 15 ค่ำ เดือน 3' },
-    { month: 5, day: 9, name: 'วันพืชมงคลจรดพระนังคัลแรกนาขวัญ', desc: 'พระราชพิธีพืชมงคล' },
-    { month: 5, day: 11, name: 'วันวิสาขบูชา', desc: 'วันขึ้น 15 ค่ำ เดือน 6' },
-    { month: 5, day: 12, name: 'วันหยุดชดเชยวันวิสาขบูชา', desc: 'วันหยุดชดเชยวันวิสาขบูชา' },
-    { month: 7, day: 10, name: 'วันอาสาฬหบูชา', desc: 'วันขึ้น 15 ค่ำ เดือน 8' },
-    { month: 7, day: 11, name: 'วันเข้าพรรษา', desc: 'วันแรม 1 ค่ำ เดือน 8' },
-  ],
-  2026: [
-    { month: 3, day: 3, name: 'วันมาฆบูชา', desc: 'วันขึ้น 15 ค่ำ เดือน 3 วันสำคัญทางพระพุทธศาสนา' },
-    { month: 5, day: 13, name: 'วันพืชมงคลจรดพระนังคัลแรกนาขวัญ', desc: 'พระราชพิธีพืชมงคลจรดพระนังคัลแรกนาขวัญ' },
-    { month: 5, day: 31, name: 'วันวิสาขบูชา', desc: 'วันขึ้น 15 ค่ำ เดือน 6 วันสำคัญสากลของโลก' },
-    { month: 6, day: 1, name: 'วันหยุดชดเชยวันวิสาขบูชา', desc: 'วันหยุดราชการชดเชยวันวิสาขบูชา' },
-    { month: 7, day: 29, name: 'วันอาสาฬหบูชา', desc: 'วันขึ้น 15 ค่ำ เดือน 8' },
-    { month: 7, day: 30, name: 'วันเข้าพรรษา', desc: 'วันแรม 1 ค่ำ เดือน 8' },
-    { month: 12, day: 7, name: 'วันหยุดชดเชยวันคล้ายวันพระบรมราชสมภพ ร.9', desc: 'วันหยุดราชการชดเชยวันชาติ และวันพ่อแห่งชาติ' },
-  ],
-  2027: [
-    { month: 2, day: 21, name: 'วันมาฆบูชา', desc: 'วันขึ้น 15 ค่ำ เดือน 3' },
-    { month: 2, day: 22, name: 'วันหยุดชดเชยวันมาฆบูชา', desc: 'วันหยุดชดเชยวันมาฆบูชา' },
-    { month: 5, day: 14, name: 'วันพืชมงคลจรดพระนังคัลแรกนาขวัญ', desc: 'พระราชพิธีพืชมงคล' },
-    { month: 5, day: 20, name: 'วันวิสาขบูชา', desc: 'วันขึ้น 15 ค่ำ เดือน 6' },
-    { month: 7, day: 18, name: 'วันอาสาฬหบูชา', desc: 'วันขึ้น 15 ค่ำ เดือน 8' },
-    { month: 7, day: 19, name: 'วันเข้าพรรษา', desc: 'วันแรม 1 ค่ำ เดือน 8' },
-  ],
+export const HOLIDAY_TYPE_META = {
+  official: {
+    label: 'วันหยุดราชการ',
+    badgeClass: 'bg-purple-50 text-purple-700 border-purple-200',
+  },
+  substitute: {
+    label: 'วันหยุดชดเชย',
+    badgeClass: 'bg-amber-50 text-amber-800 border-amber-200',
+  },
+  special: {
+    label: 'วันหยุดพิเศษ',
+    badgeClass: 'bg-emerald-50 text-emerald-700 border-emerald-200',
+  },
 };
 
-// วันหยุดตามสุริยคติที่มีวันตรงกันทุกปี
-const FIXED_ANNUAL_HOLIDAYS = [
-  { month: 1, day: 1, name: 'วันขึ้นปีใหม่', desc: 'วันหยุดเทศกาลต้อนรับปีใหม่' },
-  { month: 1, day: 2, name: 'วันหยุดพิเศษเทศกาลปีใหม่', desc: 'วันหยุดราชการต่อเนื่องเทศกาลปีใหม่' },
-  { month: 4, day: 6, name: 'วันพระบาทสมเด็จพระพุทธยอดฟ้าจุฬาโลกมหาราช และวันที่ระลึกมหาจักรีบรมราชวงศ์ (วันจักรี)', desc: 'วันระลึกมหาจักรีบรมราชวงศ์' },
-  { month: 4, day: 13, name: 'วันสงกรานต์', desc: 'วันปีใหม่ไทย' },
-  { month: 4, day: 14, name: 'วันสงกรานต์ (วันครอบครัว)', desc: 'เทศกาลสงกรานต์และวันครอบครัว' },
-  { month: 4, day: 15, name: 'วันสงกรานต์ (วันผู้สูงอายุแห่งชาติ)', desc: 'เทศกาลสงกรานต์และวันผู้สูงอายุ' },
-  { month: 5, day: 1, name: 'วันแรงงานแห่งชาติ', desc: 'วันแรงงานแห่งชาติ' },
-  { month: 5, day: 4, name: 'วันฉัตรมงคล', desc: 'วันรำลึกพระราชพิธีบรมราชาภิเษก พระบาทสมเด็จพระเจ้าอยู่หัว' },
-  { month: 6, day: 3, name: 'วันเฉลิมพระชนมพรรษาสมเด็จพระนางเจ้าฯ พระบรมราชินี', desc: 'วันเฉลิมพระชนมพรรษาสมเด็จพระนางเจ้าสุทิดา พัชรสุธาพิมลลักษณ พระบรมราชินี' },
-  { month: 7, day: 28, name: 'วันเฉลิมพระชนมพรรษาพระบาทสมเด็จพระเจ้าอยู่หัว', desc: 'วันเฉลิมพระชนมพรรษาพระบาทสมเด็จพระวชิรเกล้าเจ้าอยู่หัว (ร.10)' },
-  { month: 8, day: 12, name: 'วันเฉลิมพระชนมพรรษาสมเด็จพระบรมราชชนนีพันปีหลวง และวันแม่แห่งชาติ', desc: 'วันแม่แห่งชาติ และวันเฉลิมพระชนมพรรษาสมเด็จพระนางเจ้าสิริกิติ์ พระบรมราชินีนาถ พระบรมราชชนนีพันปีหลวง' },
-  { month: 10, day: 13, name: 'วันนวมินทรมหาราช', desc: 'วันคล้ายวันสวรรคตพระบาทสมเด็จพระบรมชนกาธิเบศร มหาภูมิพลอดุลยเดชมหาราช บรมนาถบพิตร' },
-  { month: 10, day: 23, name: 'วันปิยมหาราช', desc: 'วันคล้ายวันสวรรคตพระบาทสมเด็จพระจุลจอมเกล้าเจ้าอยู่หัว (ร.5)' },
-  { month: 12, day: 5, name: 'วันคล้ายวันพระบรมราชสมภพ ร.9 วันชาติ และวันพ่อแห่งชาติ', desc: 'วันคล้ายวันพระบรมราชสมภพพระบาทสมเด็จพระบรมชนกาธิเบศร มหาภูมิพลอดุลยเดชมหาราช บรมนาถบพิตร วันชาติ และวันพ่อแห่งชาติ' },
-  { month: 12, day: 10, name: 'วันรัฐธรรมนูญ', desc: 'วันฉลองรัฐธรรมนูญแห่งราชอาณาจักรไทย' },
-  { month: 12, day: 31, name: 'วันสิ้นปี', desc: 'วันสิ้นปี ส่งท้ายปีเก่าต้อนรับปีใหม่' },
-];
+function formatHolidayEntry(ch) {
+  if (!ch || !ch.dateStr || typeof ch.dateStr !== 'string') return null;
+  const parts = ch.dateStr.trim().split('-');
+  if (parts.length < 3) return null;
+  const y = parseInt(parts[0], 10);
+  const m = parseInt(parts[1], 10);
+  const d = parseInt(parts[2], 10);
+  if (!Number.isFinite(y) || !Number.isFinite(m) || !Number.isFinite(d) || m < 1 || m > 12 || d < 1 || d > 31) {
+    return null;
+  }
+  const yearBE = y + 543;
+  const dateStr = `${y}-${String(m).padStart(2, '0')}-${String(d).padStart(2, '0')}`;
+  const typeKey = ch.type === 'substitute' ? 'substitute' : ch.type === 'official' ? 'official' : 'special';
+  const badge = HOLIDAY_TYPE_META[typeKey]?.label || 'วันหยุดพิเศษ';
+
+  return {
+    id: ch.id || `custom-hol-${dateStr}`,
+    dateStr,
+    year: y,
+    yearBE,
+    month: m,
+    day: d,
+    name: ch.name || 'วันหยุด',
+    description: ch.description || '',
+    fullDate: `${d} ${THAI_MONTHS_FULL[m]} ${yearBE}`,
+    shortDate: `${d} ${THAI_MONTHS_SHORT[m]} ${yearBE}`,
+    badge,
+    isCustom: true,
+    type: typeKey,
+    createdBy: ch.createdBy || 'ผู้ดูแลระบบ',
+    createdAt: ch.createdAt || '',
+  };
+}
 
 /**
- * ดึงรายการวันหยุดนักขัตฤกษ์สำหรับปี ค.ศ. ที่ระบุ (รวมวันหยุดพิเศษที่แอดมินเพิ่ม)
+ * ดึงรายการวันหยุดสำหรับปี ค.ศ. ที่ระบุ (เฉพาะวันหยุดที่ Admin เพิ่มไว้เท่านั้น)
  */
 export function getCalendarHolidays(year, customHolidays = []) {
   const baseYear = Number(year) || new Date().getFullYear();
-  const yearBE = baseYear + 543;
+  const mapByDate = {};
 
-  const fixed = FIXED_ANNUAL_HOLIDAYS.map((h) => ({
-    ...h,
-    year: baseYear,
-  }));
-
-  const lunar = (LUNAR_HOLIDAYS_BY_YEAR[baseYear] || LUNAR_HOLIDAYS_BY_YEAR[2026] || []).map((h) => ({
-    ...h,
-    year: baseYear,
-  }));
-
-  const combined = [...fixed, ...lunar];
-
-  // แปลงและเรียงตามลำดับวันที่
-  const list = combined.map((h) => {
-    const monthPad = String(h.month).padStart(2, '0');
-    const dayPad = String(h.day).padStart(2, '0');
-    const dateStr = `${baseYear}-${monthPad}-${dayPad}`;
-    const fullDate = `${h.day} ${THAI_MONTHS_FULL[h.month]} ${yearBE}`;
-    const shortDate = `${h.day} ${THAI_MONTHS_SHORT[h.month]} ${yearBE}`;
-
-    return {
-      id: `hol-${dateStr}`,
-      dateStr,
-      year: baseYear,
-      yearBE,
-      month: h.month,
-      day: h.day,
-      name: h.name,
-      description: h.desc,
-      fullDate,
-      shortDate,
-      badge: 'วันหยุดนักขัตฤกษ์',
-      isCustom: false,
-    };
-  });
-
-  // ผสาน customHolidays ที่ตรงกับ baseYear
   if (Array.isArray(customHolidays)) {
     customHolidays.forEach((ch) => {
-      if (!ch || !ch.dateStr) return;
-      const chYear = parseInt(ch.dateStr.split('-')[0], 10);
-      if (chYear === baseYear) {
-        const parts = ch.dateStr.split('-');
-        const m = parseInt(parts[1], 10);
-        const d = parseInt(parts[2], 10);
-        list.push({
-          id: ch.id || `custom-hol-${ch.dateStr}`,
-          dateStr: ch.dateStr,
-          year: baseYear,
-          yearBE,
-          month: m,
-          day: d,
-          name: ch.name,
-          description: ch.description || 'วันหยุดพิเศษกำหนดโดยหน่วยงาน',
-          fullDate: `${d} ${THAI_MONTHS_FULL[m]} ${yearBE}`,
-          shortDate: `${d} ${THAI_MONTHS_SHORT[m]} ${yearBE}`,
-          badge: ch.type === 'substitute' ? 'วันหยุดชดเชย' : (ch.type === 'official' ? 'วันหยุดราชการ' : 'วันหยุดพิเศษ'),
-          isCustom: true,
-          type: ch.type || 'special',
-          createdBy: ch.createdBy || 'แอดมิน',
-          createdAt: ch.createdAt,
-        });
+      const formatted = formatHolidayEntry(ch);
+      if (formatted && formatted.year === baseYear) {
+        mapByDate[formatted.dateStr] = formatted;
       }
     });
   }
 
-  // แปลงเป็น Map ตาม dateStr (หากมี custom ซ้ำวัน ให้ใช้ custom ล่าสุด)
-  const mapByDate = {};
-  for (const item of list) {
-    mapByDate[item.dateStr] = item;
-  }
-
   const uniqueList = Object.values(mapByDate);
   uniqueList.sort((a, b) => a.dateStr.localeCompare(b.dateStr));
-
   return uniqueList;
 }
 
 /**
- * ดึงวันหยุดในรูปแบบ Map { 'YYYY-MM-DD': holidayObj } เพื่อใช้งานในปฏิทิน
+ * ดึงรายการวันหยุดทั้งหมดทุกปีที่ Admin กำหนด (เรียงตามวันที่)
+ */
+export function getAllCustomHolidaysFormatted(customHolidays = []) {
+  const mapByDate = {};
+  if (Array.isArray(customHolidays)) {
+    customHolidays.forEach((ch) => {
+      const formatted = formatHolidayEntry(ch);
+      if (formatted) {
+        mapByDate[formatted.dateStr] = formatted;
+      }
+    });
+  }
+  const list = Object.values(mapByDate);
+  list.sort((a, b) => a.dateStr.localeCompare(b.dateStr));
+  return list;
+}
+
+/**
+ * ดึงวันหยุดในรูปแบบ Map { 'YYYY-MM-DD': holidayObj } เพื่อใช้งานในปฏิทินและตัวเลือกวันที่
  */
 export function getHolidaysMap(year, customHolidays = []) {
   const list = getCalendarHolidays(year, customHolidays);
@@ -182,42 +136,30 @@ export function getHolidaysMap(year, customHolidays = []) {
 }
 
 /**
- * สร้างรายการประกาศจากฝ่ายบุคคล โดยดึงวันหยุดจริงจากปฏิทิน
- * และทำการ "ปักหมุดเฉพาะวันหยุดที่ใกล้ถึงที่สุด" เพียงรายการเดียว
+ * สร้างรายการประกาศจากฝ่ายบุคคล โดยดึงวันหยุดที่ Admin กำหนดไว้ในระบบ
  */
-export function generateHolidayAnnouncements(referenceDate = new Date()) {
+export function generateHolidayAnnouncements(referenceDate = new Date(), customHolidays = []) {
   const ref = referenceDate instanceof Date && !isNaN(referenceDate) ? referenceDate : new Date();
   const currentYear = ref.getFullYear();
   const todayStr = `${currentYear}-${String(ref.getMonth() + 1).padStart(2, '0')}-${String(ref.getDate()).padStart(2, '0')}`;
 
-  // รวมวันหยุดของปีปัจจุบันและปีถัดไป
-  const holidaysCurrent = getCalendarHolidays(currentYear);
-  const holidaysNext = getCalendarHolidays(currentYear + 1);
-  const allHolidays = [...holidaysCurrent, ...holidaysNext];
-
-  // หาวันหยุดที่ยังไม่เลยวันนี้ (ตั้งแต่วันนี้เป็นต้นไป)
+  const allHolidays = getAllCustomHolidaysFormatted(customHolidays);
   const upcomingHolidays = allHolidays.filter((h) => h.dateStr >= todayStr);
+  const closestDateStr = upcomingHolidays.length > 0 ? upcomingHolidays[0].dateStr : null;
 
-  // วันหยุดที่ใกล้จะถึงที่สุด
-  const closestUpcoming = upcomingHolidays.length > 0 ? upcomingHolidays[0] : allHolidays[0];
-  const closestDateStr = closestUpcoming ? closestUpcoming.dateStr : null;
+  const holidayAnnouncements = upcomingHolidays.slice(0, 8).map((h) => ({
+    id: `ann-hol-${h.dateStr}`,
+    title: `แจ้งวันหยุด: ${h.name}`,
+    content: h.description
+      ? `วันหยุดวันที่ ${h.fullDate} (${h.name}) — ${h.description}`
+      : `หยุดทำการวันที่ ${h.fullDate} เนื่องใน${h.name}`,
+    date: h.shortDate,
+    badge: h.badge,
+    pinned: h.dateStr === closestDateStr,
+    holidayDate: h.dateStr,
+    isHoliday: true,
+  }));
 
-  // แปลงวันหยุดเป็นโครงสร้างประกาศฝ่ายบุคคล (เรียงตามลำดับวันที่)
-  const holidayAnnouncements = (upcomingHolidays.length > 0 ? upcomingHolidays.slice(0, 8) : allHolidays.slice(0, 8)).map((h) => {
-    const isPinned = h.dateStr === closestDateStr;
-    return {
-      id: `ann-hol-${h.dateStr}`,
-      title: `แจ้งวันหยุดนักขัตฤกษ์: ${h.name}`,
-      content: `หยุดราชการวันที่ ${h.fullDate} เนื่องใน${h.name} (${h.description || 'วันหยุดตามประกาศสำนักนายกรัฐมนตรี'})`,
-      date: h.shortDate,
-      badge: 'วันหยุดนักขัตฤกษ์',
-      pinned: isPinned,
-      holidayDate: h.dateStr,
-      isHoliday: true,
-    };
-  });
-
-  // ประกาศเกี่ยวกับระเบียบการลาอื่นๆ ของฝ่ายบุคคล (ไม่ปักหมุด ตามเงื่อนไข "ปักหมุดเฉพาะวันหยุดที่ใกล้ถึง")
   const standardAnnouncements = [
     {
       id: 'ann-policy-med',
@@ -230,8 +172,8 @@ export function generateHolidayAnnouncements(referenceDate = new Date()) {
     },
     {
       id: 'ann-policy-carry',
-      title: 'การโอนย้ายวันลาพักผ่อนที่เหลือเข้าสู่รอบปี 2570',
-      content: 'ฝ่ายบริหารทั่วไปขอแจ้งเงื่อนไขการสะสมวันลาพักผ่อนคงเหลือ โดยเจ้าหน้าที่สามารถยกยอดสะสมวันลาพักผ่อนได้ตามระเบียบราชการ กรุณาวางแผนการลาล่วงหน้า',
+      title: 'การโอนย้ายวันลาพักผ่อนที่เหลือเข้าสู่รอบปีงบประมาณใหม่',
+      content: 'ฝ่ายบริหารทั่วไปขอแจ้งเงื่อนไขการสะสมวันลาพักผ่อนคงเหลือ โดยเจ้าหน้าที่สามารถยกยอดสะสมวันลาพักผ่อนได้ตามระเบียบราชการและอายุงาน กรุณาวางแผนการลาล่วงหน้า',
       date: '15 ต.ค. 2569',
       badge: 'แจ้งเตือน',
       pinned: false,
@@ -239,7 +181,6 @@ export function generateHolidayAnnouncements(referenceDate = new Date()) {
     },
   ];
 
-  // นำรายการที่ถูกปักหมุด (วันหยุดใกล้ถึง) ขึ้นเป็นอันดับที่ 1 เสมอ
   const combined = [...holidayAnnouncements, ...standardAnnouncements];
   combined.sort((a, b) => {
     if (a.pinned && !b.pinned) return -1;

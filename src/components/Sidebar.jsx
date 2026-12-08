@@ -16,6 +16,7 @@ import {
   X,
   FileSpreadsheet,
   FileSliders,
+  CalendarDays,
 } from 'lucide-react';
 import { useLeave } from '../context/LeaveContext';
 
@@ -64,6 +65,7 @@ export default function Sidebar({ mobileOpen, setMobileOpen, desktopOpen = true 
     { id: 'leave-summary', label: 'ตารางสรุปการลา', icon: FileSpreadsheet },
     { id: 'employees', label: 'จัดการพนักงาน & โควตา', icon: Users },
     { id: 'calendar', label: 'ปฏิทินการลา', icon: Calendar },
+    { id: 'holidays', label: 'จัดการวันหยุด', icon: CalendarDays },
     { id: 'reports', label: 'รายงานสถิติการลา', icon: BarChart3 },
     { id: 'pdf-layout', label: 'ตั้งค่าฟอร์ม PDF', icon: FileSliders },
     { id: 'settings', label: 'ตั้งค่าระบบ', icon: Settings },

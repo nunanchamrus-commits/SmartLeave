@@ -17,6 +17,7 @@ import AdminCancelApprovalsView from './components/views/AdminCancelApprovalsVie
 import ReportsView from './components/views/ReportsView';
 import SettingsView from './components/views/SettingsView';
 import PdfLayoutEditorView from './components/views/PdfLayoutEditorView';
+import AdminHolidaysView from './components/views/AdminHolidaysView';
 import LeaveSummaryView from './components/views/LeaveSummaryView';
 import LeaveRequestModal from './components/LeaveRequestModal';
 import LeaveDetailModal from './components/LeaveDetailModal';
@@ -37,8 +38,9 @@ function MainLayout() {
       case 'history':
         return <LeaveHistoryView />;
       case 'calendar':
-      case 'holidays':
         return <CalendarView />;
+      case 'holidays':
+        return isAdmin ? <AdminHolidaysView /> : <CalendarView />;
       case 'approver':
         return <ApproverView />;
       case 'cancel-approvals':

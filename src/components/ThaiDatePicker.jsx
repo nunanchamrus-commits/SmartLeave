@@ -2,6 +2,7 @@ import React, { useState, useRef, useEffect, useMemo } from 'react';
 import { Calendar, ChevronLeft, ChevronRight } from 'lucide-react';
 import { THAI_MONTHS_FULL, formatThaiDateBE } from '../utils/thaiDate';
 import { getHolidaysMap } from '../data/holidays';
+import { useLeave } from '../context/LeaveContext';
 
 const WEEKDAYS_TH = ['อา', 'จ', 'อ', 'พ', 'พฤ', 'ศ', 'ส'];
 
@@ -45,15 +46,21 @@ export default function ThaiDatePicker({
   const [viewYear, setViewYear] = useState(parsed.year);
   const [viewMonth, setViewMonth] = useState(parsed.month);
 
+  const leaveCtx = useLeave();
+  const contextHolidays = leaveCtx?.customHolidays;
+
   const holidaysMap = useMemo(() => {
     try {
+      if (Array.isArray(contextHolidays)) {
+        return getHolidaysMap(viewYear, contextHolidays);
+      }
       const saved = localStorage.getItem('smartleave_custom_holidays');
       const customHolidays = saved ? JSON.parse(saved) : [];
       return getHolidaysMap(viewYear, customHolidays);
     } catch {
-      return getHolidaysMap(viewYear);
+      return getHolidaysMap(viewYear, []);
     }
-  }, [viewYear]);
+  }, [viewYear, contextHolidays]);
 
   useEffect(() => {
     if (value) {

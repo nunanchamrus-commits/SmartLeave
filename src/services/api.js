@@ -318,6 +318,20 @@ class ApiService {
       body: JSON.stringify(layouts === null ? { reset: true, layouts: null } : { layouts }),
     });
   }
+
+  // ==========================================
+  // 6. การจัดการวันหยุด (Admin Holidays Management)
+  // ==========================================
+  async getHolidays() {
+    return this.request('/settings/holidays');
+  }
+
+  async saveHolidays(holidays) {
+    return this.request('/settings/holidays', {
+      method: 'POST',
+      body: JSON.stringify({ holidays: Array.isArray(holidays) ? holidays : [] }),
+    });
+  }
 }
 
 export const api = new ApiService();

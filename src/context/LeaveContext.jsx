@@ -615,25 +615,50 @@ export function LeaveProvider({ children }) {
     }, 3200);
   };
 
-  const [announcements, setAnnouncements] = useState(() => generateHolidayAnnouncements());
-
-  // ข้อมูลวันหยุดพิเศษที่ผู้ดูแลระบบ (Admin) เพิ่มเอง
+  // ข้อมูลวันหยุดที่ผู้ดูแลระบบ (Admin) กำหนดเอง 100% (ซิงก์กับ Cloudflare D1 + localStorage)
   const [customHolidays, setCustomHolidays] = useState(() => {
     try {
       const saved = localStorage.getItem('smartleave_custom_holidays');
-      return saved ? JSON.parse(saved) : [];
+      const parsed = saved ? JSON.parse(saved) : [];
+      return Array.isArray(parsed) ? parsed : [];
     } catch {
       return [];
     }
   });
+  const customHolidaysRef = useRef(customHolidays);
+  const [announcements, setAnnouncements] = useState(() =>
+    generateHolidayAnnouncements(new Date(), customHolidaysRef.current)
+  );
 
   useEffect(() => {
+    customHolidaysRef.current = customHolidays;
     try {
       localStorage.setItem('smartleave_custom_holidays', JSON.stringify(customHolidays));
     } catch (e) {}
+    setAnnouncements((prev) => {
+      const customAnns = prev.filter((a) => !a.isHoliday && !a.id?.startsWith('ann-policy-'));
+      const holidayAnns = generateHolidayAnnouncements(new Date(), customHolidays);
+      const pinnedHoliday = holidayAnns.find((h) => h.pinned);
+      const unpinnedHolidays = holidayAnns.filter((h) => !h.pinned);
+      return [
+        ...(pinnedHoliday ? [pinnedHoliday] : []),
+        ...customAnns,
+        ...unpinnedHolidays,
+      ];
+    });
   }, [customHolidays]);
 
-  const addCustomHoliday = ({ name, date, description, type }) => {
+  const persistHolidaysToServer = async (nextList) => {
+    try {
+      if (api && api.saveHolidays) {
+        await api.saveHolidays(nextList);
+      }
+    } catch (e) {
+      console.log('[Save Holidays D1 Note]:', e.message);
+    }
+  };
+
+  const addCustomHoliday = async ({ name, date, description, type }) => {
     if (!name || !date) {
       showToast('กรุณาระบุชื่อวันหยุดและวันที่', 'error');
       return false;
@@ -642,23 +667,87 @@ export function LeaveProvider({ children }) {
       id: `custom-hol-${date}-${Date.now()}`,
       dateStr: date,
       name: name.trim(),
-      description: description?.trim() || 'วันหยุดพิเศษกำหนดโดยหน่วยงาน',
-      type: type || 'special', // 'special' | 'substitute' | 'official'
+      description: description?.trim() || '',
+      type: type || 'official', // 'official' | 'substitute' | 'special'
       isCustom: true,
       createdBy: currentUser?.name || 'ผู้ดูแลระบบ',
       createdAt: new Date().toISOString(),
     };
-    setCustomHolidays((prev) => {
-      const filtered = prev.filter((h) => h.dateStr !== date);
-      return [...filtered, newHoliday];
-    });
-    showToast(`เพิ่มวันหยุด "${name}" เรียบร้อยแล้ว`, 'success');
+    const nextList = [
+      ...customHolidaysRef.current.filter((h) => h.dateStr !== date),
+      newHoliday,
+    ].sort((a, b) => String(a.dateStr || '').localeCompare(String(b.dateStr || '')));
+    customHolidaysRef.current = nextList;
+    setCustomHolidays(nextList);
+    try {
+      localStorage.setItem('smartleave_custom_holidays', JSON.stringify(nextList));
+    } catch (e) {}
+    await persistHolidaysToServer(nextList);
+    showToast(`เพิ่มวันหยุด "${newHoliday.name}" เรียบร้อยแล้ว`, 'success');
     return true;
   };
 
-  const deleteCustomHoliday = (holidayId) => {
-    setCustomHolidays((prev) => prev.filter((h) => h.id !== holidayId));
-    showToast('ลบวันหยุดพิเศษเรียบร้อยแล้ว', 'info');
+  const updateCustomHoliday = async (holidayId, { name, date, description, type }) => {
+    if (!holidayId || !name || !date) {
+      showToast('กรุณาระบุชื่อวันหยุดและวันที่ให้ครบถ้วน', 'error');
+      return false;
+    }
+    const prevItem = customHolidaysRef.current.find((h) => h.id === holidayId);
+    const updatedItem = {
+      ...(prevItem || {}),
+      id: holidayId,
+      dateStr: date,
+      name: name.trim(),
+      description: description?.trim() || '',
+      type: type || prevItem?.type || 'official',
+      isCustom: true,
+      createdBy: prevItem?.createdBy || currentUser?.name || 'ผู้ดูแลระบบ',
+      updatedAt: new Date().toISOString(),
+    };
+    const nextList = [
+      ...customHolidaysRef.current.filter((h) => h.id !== holidayId && h.dateStr !== date),
+      updatedItem,
+    ].sort((a, b) => String(a.dateStr || '').localeCompare(String(b.dateStr || '')));
+    customHolidaysRef.current = nextList;
+    setCustomHolidays(nextList);
+    try {
+      localStorage.setItem('smartleave_custom_holidays', JSON.stringify(nextList));
+    } catch (e) {}
+    await persistHolidaysToServer(nextList);
+    showToast(`แก้ไขวันหยุด "${updatedItem.name}" เรียบร้อยแล้ว`, 'success');
+    return true;
+  };
+
+  const deleteCustomHoliday = async (holidayId) => {
+    const target = customHolidaysRef.current.find((h) => h.id === holidayId);
+    const nextList = customHolidaysRef.current.filter((h) => h.id !== holidayId);
+    customHolidaysRef.current = nextList;
+    setCustomHolidays(nextList);
+    try {
+      localStorage.setItem('smartleave_custom_holidays', JSON.stringify(nextList));
+    } catch (e) {}
+    await persistHolidaysToServer(nextList);
+    showToast(target ? `ลบวันหยุด "${target.name}" เรียบร้อยแล้ว` : 'ลบวันหยุดเรียบร้อยแล้ว', 'success');
+    return true;
+  };
+
+  const clearCustomHolidays = async (yearFilter = null) => {
+    const nextList = yearFilter
+      ? customHolidaysRef.current.filter((h) => !String(h.dateStr || '').startsWith(`${yearFilter}-`))
+      : [];
+    customHolidaysRef.current = nextList;
+    setCustomHolidays(nextList);
+    try {
+      localStorage.setItem('smartleave_custom_holidays', JSON.stringify(nextList));
+    } catch (e) {}
+    await persistHolidaysToServer(nextList);
+    showToast(
+      yearFilter
+        ? `ลบวันหยุดทั้งหมดของปี พ.ศ. ${Number(yearFilter) + 543} เรียบร้อยแล้ว`
+        : 'ลบวันหยุดทั้งหมดในระบบเรียบร้อยแล้ว',
+      'success'
+    );
+    return true;
   };
 
   // ล้างแคชตารางเดิมใน LocalStorage เพื่อให้ดึงข้อมูลจาก Cloudflare D1 100%
@@ -1013,11 +1102,27 @@ export function LeaveProvider({ children }) {
         };
       }
 
-      // 3. ดึงประกาศสดจาก Cloudflare D1 ผสานกับวันหยุดจริงจากปฏิทิน
+      // 2.9 ซิงค์ข้อมูลวันหยุดที่ Admin กำหนดล่าสุดจาก Cloudflare D1
+      let syncedHolidays = customHolidaysRef.current;
+      try {
+        if (api && api.getHolidays) {
+          const holRes = await api.getHolidays();
+          if (!isStaleSync() && holRes?.success && Array.isArray(holRes.holidays)) {
+            syncedHolidays = holRes.holidays;
+            customHolidaysRef.current = holRes.holidays;
+            setCustomHolidays(holRes.holidays);
+            try {
+              localStorage.setItem('smartleave_custom_holidays', JSON.stringify(holRes.holidays));
+            } catch (e) {}
+          }
+        }
+      } catch (e) {}
+
+      // 3. ดึงประกาศสดจาก Cloudflare D1 ผสานกับวันหยุดที่ Admin กำหนด
       const annData = await api.getAnnouncements();
       if (isStaleSync()) return;
       if (Array.isArray(annData) && annData.length > 0) {
-        const holidayAnns = generateHolidayAnnouncements();
+        const holidayAnns = generateHolidayAnnouncements(new Date(), syncedHolidays);
         const customAnns = annData.map((a) => ({ ...a, pinned: false }));
         // ปักหมุดเฉพาะวันหยุดที่ใกล้ถึงที่สุดเพียงรายการเดียว
         const pinnedHoliday = holidayAnns.find((h) => h.pinned);
@@ -1028,7 +1133,7 @@ export function LeaveProvider({ children }) {
           ...unpinnedHolidays,
         ]);
       } else {
-        setAnnouncements(generateHolidayAnnouncements());
+        setAnnouncements(generateHolidayAnnouncements(new Date(), syncedHolidays));
       }
 
       // 3.5. ซิงค์พิกัดการกรอกแบบฟอร์ม PDF ล่าสุดจาก Cloudflare D1
@@ -3282,7 +3387,9 @@ export function LeaveProvider({ children }) {
         updateEmployeeQuota,
         customHolidays,
         addCustomHoliday,
+        updateCustomHoliday,
         deleteCustomHoliday,
+        clearCustomHolidays,
         isDbConnected,
         fetchLiveDatabaseData,
         toast,
