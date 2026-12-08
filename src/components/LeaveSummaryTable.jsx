@@ -17,6 +17,7 @@ import {
 import { useLeave } from '../context/LeaveContext';
 import { downloadLeaveSlipPdf, downloadLeaveSummaryPdf } from '../utils/exportPdf';
 import { downloadLeaveSummaryExcel } from '../utils/exportLeaveSummaryExcel';
+import { getCurrentFiscalYearBE, getFiscalYearInfo } from '../utils/thaiDate';
 import { DEPARTMENT_OPTIONS } from './RegisterView';
 import EmptyState from './EmptyState';
 
@@ -62,6 +63,20 @@ export default function LeaveSummaryTable({ requests = null }) {
   const [departmentFilter, setDepartmentFilter] = useState('all');
   const [downloadingId, setDownloadingId] = useState(null);
   const [isExportingPdf, setIsExportingPdf] = useState(false);
+  const defaultFiscalYearBE = getCurrentFiscalYearBE();
+  const [exportFiscalYearBE, setExportFiscalYearBE] = useState(defaultFiscalYearBE);
+
+  const exportFiscalYearOptions = useMemo(() => {
+    const yearsSet = new Set([defaultFiscalYearBE - 1, defaultFiscalYearBE, defaultFiscalYearBE + 1]);
+    allRequests.forEach((r) => {
+      const d = r.startDate || r.appliedDate || r.dateRange;
+      if (d) {
+        const fy = getFiscalYearInfo(d).fiscalYearBE;
+        if (fy) yearsSet.add(fy);
+      }
+    });
+    return Array.from(yearsSet).sort((a, b) => b - a);
+  }, [allRequests, defaultFiscalYearBE]);
 
   // Pagination states
   const [currentPage, setCurrentPage] = useState(1);
@@ -210,12 +225,16 @@ export default function LeaveSummaryTable({ requests = null }) {
     }
   };
 
-  // Export full summary PDF
+  // Export full summary PDF (แบ่งเป็น 2 รอบตามปีงบประมาณ)
   const handleExportFullPdf = async () => {
     setIsExportingPdf(true);
     try {
-      await downloadLeaveSummaryPdf(filteredRequests, 'รายงานสรุปข้อมูลคำขอลาทั้งหมด');
-      if (showToast) showToast('ส่งออกรายงานสรุป PDF สำเร็จ', 'success');
+      await downloadLeaveSummaryPdf(
+        filteredRequests,
+        `รายงานสรุปข้อมูลคำขอลา ปีงบประมาณ ${exportFiscalYearBE}`,
+        { fiscalYearBE: exportFiscalYearBE }
+      );
+      if (showToast) showToast(`ส่งออกรายงานสรุป PDF ปีงบประมาณ ${exportFiscalYearBE} (แบ่ง 2 รอบ) สำเร็จ`, 'success');
     } catch (err) {
       console.error(err);
       if (showToast) showToast('เกิดข้อผิดพลาดในการส่งออก PDF', 'error');
@@ -224,15 +243,18 @@ export default function LeaveSummaryTable({ requests = null }) {
     }
   };
 
-  // Export to Excel (.xlsx) matching official "สรุปวันลา (ส่งกรม).xlsx" format
+  // Export to Excel (.xlsx) matching official "สรุปวันลา (ส่งกรม).xlsx" format (แบ่งเป็น 2 รอบ)
   const handleExportExcel = () => {
     try {
       downloadLeaveSummaryExcel({
         employees,
         leaveRequests: allRequests,
+        fiscalYearBE: exportFiscalYearBE,
         departmentFilter,
       });
-      if (showToast) showToast('ส่งออกบัญชีสรุปวันลา (.xlsx) ตามแบบฟอร์มส่งกรมสำเร็จ', 'success');
+      if (showToast) {
+        showToast(`ส่งออกบัญชีสรุปวันลา ปีงบประมาณ ${exportFiscalYearBE} (.xlsx แบ่ง 2 รอบ) สำเร็จ`, 'success');
+      }
     } catch (err) {
       console.error('Export summary Excel error:', err);
       if (showToast) showToast('เกิดข้อผิดพลาดในการส่งออกไฟล์ Excel', 'error');
@@ -371,16 +393,33 @@ export default function LeaveSummaryTable({ requests = null }) {
           </button>
         </div>
 
-        {/* Export Buttons */}
-        <div className="flex items-center space-x-2 self-start lg:self-auto">
+        {/* Export Buttons (แบ่งเป็น 2 รอบตามปีงบประมาณที่เลือก) */}
+        <div className="flex flex-wrap items-center gap-2 self-start lg:self-auto">
+          <div className="inline-flex items-center space-x-1.5 px-2.5 py-1.5 rounded-xl bg-white border border-slate-200 text-xs">
+            <Calendar className="w-3.5 h-3.5 text-emerald-600" />
+            <span className="text-slate-500 font-medium">ปีงบฯ ส่งออก:</span>
+            <select
+              aria-label="เลือกปีงบประมาณสำหรับส่งออกรายงานแบ่ง 2 รอบ"
+              value={exportFiscalYearBE}
+              onChange={(e) => setExportFiscalYearBE(Number(e.target.value))}
+              className="bg-transparent font-bold text-slate-800 outline-none cursor-pointer"
+            >
+              {exportFiscalYearOptions.map((y) => (
+                <option key={y} value={y}>
+                  พ.ศ. {y}
+                </option>
+              ))}
+            </select>
+          </div>
+
           <button
             type="button"
             onClick={handleExportExcel}
             className="flex items-center space-x-1.5 px-3 py-1.5 rounded-xl bg-white hover:bg-emerald-50 border border-slate-200 hover:border-emerald-300 text-slate-700 hover:text-emerald-800 text-xs font-semibold transition-colors shadow-2xs cursor-pointer"
-            title="ส่งออกบัญชีสรุปวันลาเป็นไฟล์ Excel (.xlsx) ตามแบบฟอร์มส่งกรม"
+            title="ส่งออกบัญชีสรุปวันลาเป็นไฟล์ Excel (.xlsx) แบ่งเป็น 2 รอบ (รอบที่ 1 ต.ค.-มี.ค. และ รอบที่ 2 เม.ย.-ก.ย.)"
           >
             <FileSpreadsheet className="w-3.5 h-3.5 text-emerald-600" />
-            <span>ส่งออก Excel (.xlsx)</span>
+            <span>ส่งออก Excel (2 รอบ)</span>
           </button>
 
           <button
@@ -388,10 +427,10 @@ export default function LeaveSummaryTable({ requests = null }) {
             onClick={handleExportFullPdf}
             disabled={isExportingPdf}
             className="flex items-center space-x-1.5 px-3 py-1.5 rounded-xl bg-emerald-700 hover:bg-emerald-800 text-white text-xs font-semibold transition-colors shadow-2xs disabled:opacity-50 cursor-pointer"
-            title="ส่งออกรายงานสรุปเป็น PDF"
+            title="ส่งออกรายงานสรุปเป็น PDF แบ่งเป็น 2 รอบ (รอบที่ 1 ต.ค.-มี.ค. และ รอบที่ 2 เม.ย.-ก.ย.)"
           >
             <FileDown className="w-3.5 h-3.5" />
-            <span>{isExportingPdf ? 'กำลังส่งออก...' : 'ส่งออก PDF'}</span>
+            <span>{isExportingPdf ? 'กำลังส่งออก...' : 'ส่งออก PDF (2 รอบ)'}</span>
           </button>
         </div>
       </div>

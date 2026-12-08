@@ -309,13 +309,11 @@ export default function LeaveHistoryView() {
               onChange={(e) => setFiscalFilter(e.target.value)}
               className="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl text-xs sm:text-sm focus:bg-white focus:ring-2 focus:ring-emerald-500/20 focus:border-emerald-600 outline-none text-slate-700"
             >
-              <option value="all">ทุกรอบปีงบประมาณ</option>
+              <option value="all">ทุกปีงบประมาณ</option>
               {fiscalOptions.map((y) => (
-                <React.Fragment key={y}>
-                  <option value={`${y}-all`}>ปีงบประมาณ {y} (ทั้งปี)</option>
-                  <option value={`${y}-1`}>ปี {y} - รอบที่ 1 (1 ต.ค. {y - 1} - 31 มี.ค. {y})</option>
-                  <option value={`${y}-2`}>ปี {y} - รอบที่ 2 (1 เม.ย. {y} - 30 ก.ย. {y})</option>
-                </React.Fragment>
+                <option key={y} value={`${y}-all`}>
+                  ปีงบประมาณ {y} (1 ต.ค. {y - 1} – 30 ก.ย. {y})
+                </option>
               ))}
             </select>
           </div>

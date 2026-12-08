@@ -1,7 +1,12 @@
 import html2pdf from 'html2pdf.js';
 import { PDFDocument, PDFName, PDFNumber, rgb } from 'pdf-lib';
 import fontkit from '@pdf-lib/fontkit';
-import { getFiscalYearInfo } from './thaiDate';
+import {
+  getFiscalYearInfo,
+  getCurrentFiscalYearBE,
+  isDateInFiscalYear,
+  isDateInFiscalRound,
+} from './thaiDate';
 
 const MONTHS_THAI_FULL = [
   'มกราคม', 'กุมภาพันธ์', 'มีนาคม', 'เมษายน', 'พฤษภาคม', 'มิถุนายน',
@@ -2529,29 +2534,56 @@ export async function printLeaveSlip(req, options = {}) {
 }
 
 /**
- * Export leave requests summary report as PDF
+ * Export leave requests summary report as PDF (แบ่งแสดงผลเป็น 2 รอบตามปีงบประมาณราชการ)
  */
-export async function downloadLeaveSummaryPdf(requests, title = 'รายงานสรุปตรวจสอบสถานะการลา') {
+export async function downloadLeaveSummaryPdf(
+  requests,
+  title = 'รายงานสรุปตรวจสอบสถานะการลา',
+  options = {}
+) {
   const now = new Date();
   const monthsThai = [
     'มกราคม', 'กุมภาพันธ์', 'มีนาคม', 'เมษายน', 'พฤษภาคม', 'มิถุนายน',
     'กรกฎาคม', 'สิงหาคม', 'กันยายน', 'ตุลาคม', 'พฤศจิกายน', 'ธันวาคม'
   ];
   const printDate = `${now.getDate()} ${monthsThai[now.getMonth()]} ${now.getFullYear() + 543}`;
+  const fiscalYearBE = Number(options?.fiscalYearBE) || getCurrentFiscalYearBE();
 
-  const rowsHtml = requests.map((r, i) => `
+  const round1List = (requests || []).filter((r) =>
+    isDateInFiscalRound(r.startDate || r.appliedDate || r.dateRange, fiscalYearBE, 1)
+  );
+  const round2List = (requests || []).filter((r) =>
+    isDateInFiscalRound(r.startDate || r.appliedDate || r.dateRange, fiscalYearBE, 2)
+  );
+  const otherList = (requests || []).filter(
+    (r) => !isDateInFiscalYear(r.startDate || r.appliedDate || r.dateRange, fiscalYearBE)
+  );
+
+  const renderRows = (list) => {
+    if (!list || list.length === 0) {
+      return `
+        <tr>
+          <td colspan="6" style="padding: 14px 10px; text-align: center; font-size: 11px; color: #94a3b8; background: #f8fafc;">
+            ไม่มีรายการลาในรอบนี้
+          </td>
+        </tr>
+      `;
+    }
+    return list
+      .map(
+        (r, i) => `
     <tr style="border-bottom: 1px solid #f1f5f9; ${i % 2 === 0 ? 'background: #ffffff;' : 'background: #f8fafc;'}">
-      <td style="padding: 8px 10px; font-weight: 600; font-size: 11px;">${r.id}</td>
-      <td style="padding: 8px 10px; font-size: 11px;">${r.employeeName || '-'}</td>
-      <td style="padding: 8px 10px; font-size: 11px; color: #15803d; font-weight: 600;">${r.type}</td>
-      <td style="padding: 8px 10px; font-size: 11px;">${r.dateRange}</td>
-      <td style="padding: 8px 10px; text-align: center; font-size: 11px; font-weight: bold;">${r.days}</td>
-      <td style="padding: 8px 10px; text-align: center; font-size: 11px;">
+      <td style="padding: 7px 10px; font-weight: 600; font-size: 11px;">${r.id}</td>
+      <td style="padding: 7px 10px; font-size: 11px;">${r.employeeName || '-'}</td>
+      <td style="padding: 7px 10px; font-size: 11px; color: #15803d; font-weight: 600;">${r.type}</td>
+      <td style="padding: 7px 10px; font-size: 11px;">${r.dateRange}</td>
+      <td style="padding: 7px 10px; text-align: center; font-size: 11px; font-weight: bold;">${r.days}</td>
+      <td style="padding: 7px 10px; text-align: center; font-size: 11px;">
         <span style="display: inline-block; padding: 2px 8px; border-radius: 12px; font-weight: bold; font-size: 10px; ${
           r.status === 'อนุมัติ'
             ? 'background: #dcfce7; color: #15803d;'
             : r.status === 'อยู่ระหว่างตรวจสอบ'
-            ? 'background: #fef9c3; color: #a16207;'
+            ? 'background: #e0f2fe; color: #0369a1;'
             : r.status === 'ไม่อนุมัติ'
             ? 'background: #fee2e2; color: #b91c1c;'
             : 'background: #ffedd5; color: #c2410c;'
@@ -2560,16 +2592,55 @@ export async function downloadLeaveSummaryPdf(requests, title = 'รายงา
         </span>
       </td>
     </tr>
-  `).join('');
+  `
+      )
+      .join('');
+  };
+
+  const renderRoundSection = (sectionTitle, subtitle, list, accentColor = '#155A32') => {
+    const totalDays = list.reduce((sum, r) => sum + (Number(r.days) || 0), 0);
+    return `
+      <div style="margin-bottom: 18px;">
+        <div style="display: flex; justify-content: space-between; align-items: baseline; margin-bottom: 6px; padding: 6px 10px; background: #f0fdf4; border-left: 4px solid ${accentColor}; border-radius: 4px;">
+          <div>
+            <strong style="font-size: 13px; color: #113C22;">${sectionTitle}</strong>
+            <span style="font-size: 11px; color: #475569; margin-left: 6px;">${subtitle}</span>
+          </div>
+          <div style="font-size: 11px; color: #15803d; font-weight: 700;">
+            ${list.length} รายการ • รวม ${Number(totalDays.toFixed(2))} วัน
+          </div>
+        </div>
+        <table style="width: 100%; border-collapse: collapse; text-align: left; font-size: 11px;">
+          <thead>
+            <tr style="background: ${accentColor}; color: #ffffff;">
+              <th style="padding: 7px 10px; border-radius: 6px 0 0 0;">รหัสคำขอ</th>
+              <th style="padding: 7px 10px;">ชื่อผู้ขอ</th>
+              <th style="padding: 7px 10px;">ประเภทการลา</th>
+              <th style="padding: 7px 10px;">ช่วงวันที่ลา</th>
+              <th style="padding: 7px 10px; text-align: center;">จำนวนวัน</th>
+              <th style="padding: 7px 10px; text-align: center; border-radius: 0 6px 0 0;">สถานะ</th>
+            </tr>
+          </thead>
+          <tbody>
+            ${renderRows(list)}
+          </tbody>
+        </table>
+      </div>
+    `;
+  };
+
+  const totalInYear = round1List.length + round2List.length;
 
   const html = `
-    <div style="font-family: 'TH Sarabun New', 'THSarabunNew', 'Sarabun', sans-serif; color: #1e293b; padding: 32px 36px; background: #ffffff;">
-      <div style="display: flex; justify-content: space-between; align-items: center; border-bottom: 2px solid #15803d; padding-bottom: 14px; margin-bottom: 18px;">
+    <div style="font-family: 'TH Sarabun New', 'THSarabunNew', 'Sarabun', sans-serif; color: #1e293b; padding: 28px 32px; background: #ffffff;">
+      <div style="display: flex; justify-content: space-between; align-items: center; border-bottom: 2px solid #15803d; padding-bottom: 12px; margin-bottom: 16px;">
         <div style="display: flex; align-items: center; gap: 12px;">
           <img src="/logo.png" style="width: 44px; height: 44px; object-fit: contain;" />
           <div>
             <h1 style="font-size: 18px; font-weight: 800; color: #113C22; margin: 0;">SmartLeave - ${title}</h1>
-            <p style="font-size: 11px; color: #64748b; margin: 2px 0 0 0;">สำนักงานสหกรณ์จังหวัดขอนแก่น • ทั้งสิ้น ${requests.length} รายการ</p>
+            <p style="font-size: 11px; color: #475569; margin: 2px 0 0 0;">
+              สำนักงานสหกรณ์จังหวัดขอนแก่น • ประจำปีงบประมาณ ${fiscalYearBE} (แบ่งรายงานเป็น 2 รอบ) • ในปีงบประมาณ ${totalInYear} รายการ
+            </p>
           </div>
         </div>
         <div style="text-align: right; font-size: 11px; color: #64748b;">
@@ -2577,32 +2648,41 @@ export async function downloadLeaveSummaryPdf(requests, title = 'รายงา
         </div>
       </div>
 
-      <table style="width: 100%; border-collapse: collapse; text-align: left; font-size: 11px;">
-        <thead>
-          <tr style="background: #155A32; color: #ffffff;">
-            <th style="padding: 8px 10px; border-radius: 6px 0 0 0;">รหัสคำขอ</th>
-            <th style="padding: 8px 10px;">ชื่อผู้ขอ</th>
-            <th style="padding: 8px 10px;">ประเภทการลา</th>
-            <th style="padding: 8px 10px;">ช่วงวันที่ลา</th>
-            <th style="padding: 8px 10px; text-align: center;">จำนวนวัน</th>
-            <th style="padding: 8px 10px; text-align: center; border-radius: 0 6px 0 0;">สถานะ</th>
-          </tr>
-        </thead>
-        <tbody>
-          ${rowsHtml}
-        </tbody>
-      </table>
+      ${renderRoundSection(
+        'รอบที่ 1',
+        `(1 ตุลาคม ${fiscalYearBE - 1} – 31 มีนาคม ${fiscalYearBE})`,
+        round1List,
+        '#155A32'
+      )}
 
-      <div style="margin-top: 24px; padding-top: 10px; border-top: 1px dashed #cbd5e1; font-size: 10px; color: #94a3b8; display: flex; justify-content: space-between;">
-        <span>ออกรายงานโดยระบบ SmartLeave • สำนักงานสหกรณ์จังหวัดขอนแก่น</span>
-        <span>หน้า 1/1</span>
+      ${renderRoundSection(
+        'รอบที่ 2',
+        `(1 เมษายน ${fiscalYearBE} – 30 กันยายน ${fiscalYearBE})`,
+        round2List,
+        '#0F766E'
+      )}
+
+      ${
+        otherList.length > 0
+          ? renderRoundSection(
+              'รายการนอกปีงบประมาณที่เลือก',
+              `(ไม่อยู่ในช่วงปีงบประมาณ ${fiscalYearBE})`,
+              otherList,
+              '#475569'
+            )
+          : ''
+      }
+
+      <div style="margin-top: 20px; padding-top: 10px; border-top: 1px dashed #cbd5e1; font-size: 10px; color: #94a3b8; display: flex; justify-content: space-between;">
+        <span>ออกรายงานโดยระบบ SmartLeave • สำนักงานสหกรณ์จังหวัดขอนแก่น (สิทธิ์ตลอดปีงบประมาณ / ส่งออกแบ่ง 2 รอบ)</span>
+        <span>ปีงบประมาณ ${fiscalYearBE}</span>
       </div>
     </div>
   `;
 
   const opt = {
     margin: [8, 8, 8, 8],
-    filename: `รายงานการลา_สหกรณ์ขอนแก่น_${Date.now()}.pdf`,
+    filename: `รายงานการลา_ปีงบ${fiscalYearBE}_แบ่ง2รอบ_${Date.now()}.pdf`,
     image: { type: 'jpeg', quality: 0.98 },
     html2canvas: { scale: 2, useCORS: true, logging: false, scrollX: 0, scrollY: 0 },
     jsPDF: { unit: 'mm', format: 'a4', orientation: 'portrait' }

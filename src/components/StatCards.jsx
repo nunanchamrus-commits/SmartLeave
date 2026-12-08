@@ -432,7 +432,9 @@ export default function StatCards() {
       : cards.filter((c) => c.category === selectedCategory);
 
   const currentFiscalYearBE = fiscalYearInfo?.fiscalYearBE || 2569;
-  const currentRoundTitle = fiscalYearInfo?.roundTitle || 'รอบที่ 1 (1 ต.ค. 2568 - 31 มี.ค. 2569)';
+  const currentFiscalRangeLabel =
+    fiscalYearInfo?.fiscalYearRangeShortBE ||
+    `1 ต.ค. ${currentFiscalYearBE - 1} – 30 ก.ย. ${currentFiscalYearBE}`;
 
   return (
     <div className="space-y-4">
@@ -443,7 +445,7 @@ export default function StatCards() {
             ประจำปีงบประมาณ {currentFiscalYearBE}
           </span>
           <span className="text-xs text-slate-600 font-medium">
-            {currentRoundTitle}
+            สิทธิ์วันลาตลอดปี ({currentFiscalRangeLabel})
           </span>
         </div>
 

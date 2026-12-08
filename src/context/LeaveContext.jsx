@@ -1335,18 +1335,12 @@ export function LeaveProvider({ children }) {
     }
 
     const activeFiscalYearBE = targetUser?.fiscalYearBE || fiscalYearInfo.fiscalYearBE;
+    // คำนวณสิทธิ์วันลาแบบเต็ม 1 ปีงบประมาณ (1 ต.ค. - 30 ก.ย.)
     const userApprovedRequests = requests.filter(
       (r) =>
         doesLeaveBelongToUser(r, targetUser) &&
         r.status === 'อนุมัติ' &&
         isDateInFiscalYear(r.startDate || r.dateRange, activeFiscalYearBE)
-    );
-
-    const round1Requests = userApprovedRequests.filter((r) =>
-      isDateInFiscalRound(r.startDate || r.dateRange, activeFiscalYearBE, 1)
-    );
-    const round2Requests = userApprovedRequests.filter((r) =>
-      isDateInFiscalRound(r.startDate || r.dateRange, activeFiscalYearBE, 2)
     );
 
     const vacationUsed = userApprovedRequests

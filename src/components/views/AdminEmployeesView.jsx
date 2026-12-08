@@ -29,6 +29,7 @@ import {
 import { useLeave, getVacationEntitlement } from '../../context/LeaveContext';
 import { POSITIONS_BY_EMPLOYMENT_TYPE, JOB_TITLE_OPTIONS, DEPARTMENT_OPTIONS } from '../RegisterView';
 import ValidationAlertModal from '../ValidationAlertModal';
+import { getCurrentFiscalYearBE, isDateInFiscalRound } from '../../utils/thaiDate';
 
 const LEAVE_QUOTA_TYPES = [
   { key: 'vacation', label: 'ลาพักผ่อน', dotColor: 'bg-emerald-500', textColor: 'text-emerald-700' },
@@ -694,6 +695,7 @@ export default function AdminEmployeesView() {
   };
 
   const handleExportCsv = () => {
+    const fiscalYearBE = getCurrentFiscalYearBE();
     const headers = [
       'รหัสพนักงาน',
       'ชื่อ-นามสกุล',
@@ -701,17 +703,26 @@ export default function AdminEmployeesView() {
       'อายุงาน (ปี)',
       'ตำแหน่ง',
       'ฝ่าย/กลุ่มงาน',
-      'ลาไปแล้ว (ครั้ง)',
-      'ใช้ไปรวม (วัน)',
-      'ลาพักผ่อนคงเหลือ/สิทธิ์ (วัน)',
-      'ลากิจคงเหลือ/สิทธิ์ (วัน)',
-      'ลาป่วยคงเหลือ/สิทธิ์ (วัน)',
-      'ลาคลอดคงเหลือ/สิทธิ์ (วัน)',
+      `ลาไปแล้วทั้งปีงบฯ ${fiscalYearBE} (ครั้ง)`,
+      `ใช้ไปรวมทั้งปี (วัน)`,
+      `รอบที่ 1 (1 ต.ค. ${fiscalYearBE - 1} - 31 มี.ค. ${fiscalYearBE}) ใช้ไป (วัน)`,
+      `รอบที่ 2 (1 เม.ย. ${fiscalYearBE} - 30 ก.ย. ${fiscalYearBE}) ใช้ไป (วัน)`,
+      'สิทธิ์ลาพักผ่อนตลอดปี (คงเหลือ/สิทธิ์)',
+      'สิทธิ์ลากิจตลอดปี (คงเหลือ/สิทธิ์)',
+      'สิทธิ์ลาป่วยตลอดปี (คงเหลือ/สิทธิ์)',
+      'สิทธิ์ลาคลอดตลอดปี (คงเหลือ/สิทธิ์)',
     ];
 
     const rows = filteredEmployees.map((emp) => {
       const s = getEmployeeLeaveStats(emp);
       const isMale = isMaleEmployee(emp) || s.isMale;
+      const r1Days = (s.approvedLeaves || [])
+        .filter((lr) => isDateInFiscalRound(lr.startDate || lr.dateRange, fiscalYearBE, 1))
+        .reduce((sum, lr) => sum + (Number(lr.days) || 0), 0);
+      const r2Days = (s.approvedLeaves || [])
+        .filter((lr) => isDateInFiscalRound(lr.startDate || lr.dateRange, fiscalYearBE, 2))
+        .reduce((sum, lr) => sum + (Number(lr.days) || 0), 0);
+
       return [
         emp.employeeId || emp.id,
         `"${(emp.name || '').replace(/"/g, '""')}"`,
@@ -721,6 +732,8 @@ export default function AdminEmployeesView() {
         `"${(emp.department || '').replace(/"/g, '""')}"`,
         s.approvedCount,
         s.totalUsedDays,
+        Number(r1Days.toFixed(2)),
+        Number(r2Days.toFixed(2)),
         `${s.vacationRem}/${s.vacationLimit}`,
         `${s.personalRem}/${s.personalLimit}`,
         s.isSickAsActual ? 'เท่าที่ป่วยจริง' : `${s.sickRem}/${s.sickLimit}`,
@@ -733,12 +746,12 @@ export default function AdminEmployeesView() {
     const url = URL.createObjectURL(blob);
     const link = document.createElement('a');
     link.href = url;
-    link.setAttribute('download', `ข้อมูลวันลาพนักงาน_${Date.now()}.csv`);
+    link.setAttribute('download', `ข้อมูลวันลาพนักงาน_ปีงบ${fiscalYearBE}_แบ่ง2รอบ_${Date.now()}.csv`);
     document.body.appendChild(link);
     link.click();
     document.body.removeChild(link);
     URL.revokeObjectURL(url);
-    if (showToast) showToast('ส่งออกรายงานข้อมูลวันลาพนักงานเรียบร้อยแล้ว', 'success');
+    if (showToast) showToast(`ส่งออกข้อมูลวันลาพนักงาน ปีงบประมาณ ${fiscalYearBE} (แบ่ง 2 รอบ) เรียบร้อยแล้ว`, 'success');
   };
 
   // รวมตัวเลือกฝ่าย/กลุ่มงานให้ครบถ้วนเหมือนหน้าตั้งค่าระบบ (DEPARTMENT_OPTIONS) และฝ่ายที่มีในฐานข้อมูล
