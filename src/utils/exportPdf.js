@@ -32,6 +32,7 @@ const cachedTemplateBytes = {};
  */
 export const PDF_LAYOUT_STORAGE_KEY = 'smartleave_pdf_layouts_v1';
 export const PDF_PAGE_SIZE = { width: 595.32, height: 841.92 };
+export const PDF_DEFAULT_FONT_SIZE = 16;
 
 export const PDF_LAYOUT_DEFAULTS = {
   vacation: {
@@ -220,10 +221,15 @@ export function getPdfLayouts(customOverrides = null) {
       const override = saved?.[form]?.[key] || {};
       const x = Number(override.x);
       const y = Number(override.y);
+      const size = Number(override.size);
+      const defaultSize = def.size ?? PDF_DEFAULT_FONT_SIZE;
       result[form][key] = {
         ...def,
         x: Number.isFinite(x) ? x : def.x,
         y: Number.isFinite(y) ? y : def.y,
+        ...(def.type !== 'check'
+          ? { size: Number.isFinite(size) && size >= 6 && size <= 40 ? size : defaultSize }
+          : {}),
       };
     });
   });
@@ -1167,11 +1173,11 @@ export async function generateVacationPdfBytes(req, options = {}) {
 
   const inkColor = rgb(0.04, 0.08, 0.2);
 
-  const drawFittedCentered = (text, centerX, y, baseSize = 11, maxWidth = 300) => {
+  const drawFittedCentered = (text, centerX, y, baseSize = PDF_DEFAULT_FONT_SIZE, maxWidth = 300) => {
     const f = font;
     const str = sanitizeTextForFont(f, text);
     if (!str) return;
-    let size = baseSize;
+    let size = Number(baseSize) || PDF_DEFAULT_FONT_SIZE;
     let w = f.widthOfTextAtSize(str, size);
     while (w > maxWidth && size > 6.5) {
       size -= 0.4;
@@ -1186,11 +1192,11 @@ export async function generateVacationPdfBytes(req, options = {}) {
     });
   };
 
-  const drawFittedLeft = (text, x, y, baseSize = 10.5, maxWidth = 300) => {
+  const drawFittedLeft = (text, x, y, baseSize = PDF_DEFAULT_FONT_SIZE, maxWidth = 300) => {
     const f = font;
     const str = sanitizeTextForFont(f, text);
     if (!str) return;
-    let size = baseSize;
+    let size = Number(baseSize) || PDF_DEFAULT_FONT_SIZE;
     let w = f.widthOfTextAtSize(str, size);
     while (w > maxWidth && size > 6.5) {
       size -= 0.4;
@@ -1208,53 +1214,53 @@ export async function generateVacationPdfBytes(req, options = {}) {
   const L = getPdfLayouts(options.layoutOverrides).vacation;
 
   // 1. Top-right date (เขียนที่ สำนักงานสหกรณ์จังหวัดขอนแก่น วันที่ ... เดือน ... พ.ศ. ...)
-  drawFittedCentered(String(appliedParts.day), L.dateDay.x, L.dateDay.y, 11, 34);
-  drawFittedCentered(String(appliedParts.month), L.dateMonth.x, L.dateMonth.y, 11, 82);
-  drawFittedCentered(String(appliedParts.year), L.dateYear.x, L.dateYear.y, 11, 48);
+  drawFittedCentered(String(appliedParts.day), L.dateDay.x, L.dateDay.y, L.dateDay.size, 34);
+  drawFittedCentered(String(appliedParts.month), L.dateMonth.x, L.dateMonth.y, L.dateMonth.size, 82);
+  drawFittedCentered(String(appliedParts.year), L.dateYear.x, L.dateYear.y, L.dateYear.size, 48);
 
   // 2. Main Body Paragraph Line 1 (ข้าพเจ้า ... ตำแหน่ง ...)
-  drawFittedCentered(data.employeeName, L.name.x, L.name.y, 11, 176, true);
-  drawFittedCentered(data.title, L.title.x, L.title.y, 11, 170);
+  drawFittedCentered(data.employeeName, L.name.x, L.name.y, L.name.size, 176);
+  drawFittedCentered(data.title, L.title.x, L.title.y, L.title.size, 170);
 
   // 3. Line 2 (สังกัด กลุ่ม/ฝ่าย ...)
-  drawFittedCentered(data.department, L.department.x, L.department.y, 10.5, 218);
+  drawFittedCentered(data.department, L.department.x, L.department.y, L.department.size, 218);
 
   // 4. Line 3 (มีวันลาพักผ่อนสะสม ... ประจำปีนี้อีก ... รวมเป็น ...)
-  drawFittedCentered(String(data.accumulatedDays), L.accumulatedDays.x, L.accumulatedDays.y, 11, 36, true);
-  drawFittedCentered(String(data.annualQuota), L.annualQuota.x, L.annualQuota.y, 11, 42, true);
-  drawFittedCentered(String(data.totalQuota), L.totalQuota.x, L.totalQuota.y, 11, 42, true);
+  drawFittedCentered(String(data.accumulatedDays), L.accumulatedDays.x, L.accumulatedDays.y, L.accumulatedDays.size, 36);
+  drawFittedCentered(String(data.annualQuota), L.annualQuota.x, L.annualQuota.y, L.annualQuota.size, 42);
+  drawFittedCentered(String(data.totalQuota), L.totalQuota.x, L.totalQuota.y, L.totalQuota.size, 42);
 
   // 5. Line 4 (ตั้งแต่วันที่ ... เดือน ... พ.ศ. ... ถึงวันที่ ... เดือน ... พ.ศ. ...)
-  drawFittedCentered(String(startParts.day), L.startDay.x, L.startDay.y, 11, 30, true);
-  drawFittedCentered(String(startParts.month), L.startMonth.x, L.startMonth.y, 11, 82, true);
-  drawFittedCentered(String(startParts.year), L.startYear.x, L.startYear.y, 10.5, 42, true);
+  drawFittedCentered(String(startParts.day), L.startDay.x, L.startDay.y, L.startDay.size, 30);
+  drawFittedCentered(String(startParts.month), L.startMonth.x, L.startMonth.y, L.startMonth.size, 82);
+  drawFittedCentered(String(startParts.year), L.startYear.x, L.startYear.y, L.startYear.size, 42);
 
-  drawFittedCentered(String(endParts.day), L.endDay.x, L.endDay.y, 11, 30, true);
-  drawFittedCentered(String(endParts.month), L.endMonth.x, L.endMonth.y, 11, 86, true);
-  drawFittedCentered(String(endParts.year), L.endYear.x, L.endYear.y, 10.5, 42, true);
+  drawFittedCentered(String(endParts.day), L.endDay.x, L.endDay.y, L.endDay.size, 30);
+  drawFittedCentered(String(endParts.month), L.endMonth.x, L.endMonth.y, L.endMonth.size, 86);
+  drawFittedCentered(String(endParts.year), L.endYear.x, L.endYear.y, L.endYear.size, 42);
 
   // 6. Line 5 & 6 (มีกำหนด ... วัน ในระหว่างการลาในครั้งนี้จะติดต่อกับข้าพเจ้าได้ที่ ...)
-  drawFittedCentered(String(data.thisLeaveDays), L.thisDays.x, L.thisDays.y, 11, 38, true);
-  const [contactL1, contactL2] = wrapTextForLines(font, data.contactLine, 10.5, [168, 468]);
-  if (contactL1) drawFittedLeft(contactL1, L.contactL1.x, L.contactL1.y, 10.5, 168);
-  if (contactL2) drawFittedLeft(contactL2, L.contactL2.x, L.contactL2.y, 10.5, 468);
+  drawFittedCentered(String(data.thisLeaveDays), L.thisDays.x, L.thisDays.y, L.thisDays.size, 38);
+  const [contactL1, contactL2] = wrapTextForLines(font, data.contactLine, L.contactL1.size, [168, 468]);
+  if (contactL1) drawFittedLeft(contactL1, L.contactL1.x, L.contactL1.y, L.contactL1.size, 168);
+  if (contactL2) drawFittedLeft(contactL2, L.contactL2.x, L.contactL2.y, L.contactL2.size, 468);
 
   // 7. Applicant Signoff (ขอแสดงความนับถือ) - leave (ลงชื่อ) dotted line blank for hand-signing; only print full name inside ( ... )
-  drawFittedCentered(data.employeeName, L.signName.x, L.signName.y, 10.5, 130);
-  drawFittedCentered(data.title, L.signTitle.x, L.signTitle.y, 10.5, 128);
+  drawFittedCentered(data.employeeName, L.signName.x, L.signName.y, L.signName.size, 130);
+  drawFittedCentered(data.title, L.signTitle.x, L.signTitle.y, L.signTitle.size, 128);
 
   // 8. Leave Statistics Table (สถิติการลาในปีงบประมาณนี้)
-  drawFittedCentered(formatLeaveDays(data.previouslyUsed), L.statPrev.x, L.statPrev.y, 12, 50);
-  drawFittedCentered(formatLeaveDays(data.thisLeaveDays), L.statThis.x, L.statThis.y, 12, 50);
-  drawFittedCentered(formatLeaveDays(data.totalUsedWithThis), L.statTotal.x, L.statTotal.y, 12, 50);
+  drawFittedCentered(formatLeaveDays(data.previouslyUsed), L.statPrev.x, L.statPrev.y, L.statPrev.size, 50);
+  drawFittedCentered(formatLeaveDays(data.thisLeaveDays), L.statThis.x, L.statThis.y, L.statThis.size, 50);
+  drawFittedCentered(formatLeaveDays(data.totalUsedWithThis), L.statTotal.x, L.statTotal.y, L.statTotal.size, 50);
 
   // 9. Handover / Substitute (ในระหว่างที่ข้าพเจ้าลาพักผ่อนมอบหมายให้ ...) - leave upper (ลงชื่อ) dotted lines blank for hand-signing
   if (data.substitute) {
-    drawFittedCentered(data.substitute, L.substitute.x, L.substitute.y, 11, 124, true);
+    drawFittedCentered(data.substitute, L.substitute.x, L.substitute.y, L.substitute.size, 124);
   }
-  drawFittedCentered(data.employeeName, L.handoverName.x, L.handoverName.y, 9.5, 126);
+  drawFittedCentered(data.employeeName, L.handoverName.x, L.handoverName.y, L.handoverName.size, 126);
   if (data.substitute) {
-    drawFittedCentered(data.substitute, L.handoverSubstitute.x, L.handoverSubstitute.y, 10, 126);
+    drawFittedCentered(data.substitute, L.handoverSubstitute.x, L.handoverSubstitute.y, L.handoverSubstitute.size, 126);
   }
 
   // 10. Supervisor Opinion & Official Command are intentionally left blank on exported PDF forms
@@ -1288,11 +1294,11 @@ export async function generateSickPersonalMaternityPdfBytes(req, options = {}) {
 
   const inkColor = rgb(0.04, 0.08, 0.2);
 
-  const drawFittedCentered = (text, centerX, y, baseSize = 10.5, maxWidth = 300) => {
+  const drawFittedCentered = (text, centerX, y, baseSize = PDF_DEFAULT_FONT_SIZE, maxWidth = 300) => {
     const f = font;
     const str = sanitizeTextForFont(f, text);
     if (!str) return;
-    let size = baseSize;
+    let size = Number(baseSize) || PDF_DEFAULT_FONT_SIZE;
     let w = f.widthOfTextAtSize(str, size);
     while (w > maxWidth && size > 6.5) {
       size -= 0.4;
@@ -1307,11 +1313,11 @@ export async function generateSickPersonalMaternityPdfBytes(req, options = {}) {
     });
   };
 
-  const drawFittedLeft = (text, x, y, baseSize = 10.5, maxWidth = 300) => {
+  const drawFittedLeft = (text, x, y, baseSize = PDF_DEFAULT_FONT_SIZE, maxWidth = 300) => {
     const f = font;
     const str = sanitizeTextForFont(f, text);
     if (!str) return;
-    let size = baseSize;
+    let size = Number(baseSize) || PDF_DEFAULT_FONT_SIZE;
     let w = f.widthOfTextAtSize(str, size);
     while (w > maxWidth && size > 6.5) {
       size -= 0.4;
@@ -1348,9 +1354,9 @@ export async function generateSickPersonalMaternityPdfBytes(req, options = {}) {
   const L = getPdfLayouts(options.layoutOverrides).sick;
 
   // 1. Top-right date (เขียนที่ สำนักงานสหกรณ์จังหวัดขอนแก่น วันที่ ... เดือน ... พ.ศ. ...)
-  drawFittedCentered(String(appliedParts.day), L.dateDay.x, L.dateDay.y, 10.5, 20);
-  drawFittedCentered(String(appliedParts.month), L.dateMonth.x, L.dateMonth.y, 10.5, 72);
-  drawFittedCentered(String(appliedParts.year), L.dateYear.x, L.dateYear.y, 10.5, 38);
+  drawFittedCentered(String(appliedParts.day), L.dateDay.x, L.dateDay.y, L.dateDay.size, 20);
+  drawFittedCentered(String(appliedParts.month), L.dateMonth.x, L.dateMonth.y, L.dateMonth.size, 72);
+  drawFittedCentered(String(appliedParts.year), L.dateYear.x, L.dateYear.y, L.dateYear.size, 38);
 
   // 2. Subject checkmark (เรื่อง ขออนุญาตลา ○ ป่วย ○ กิจส่วนตัว ○ คลอดบุตร)
   if (data.category === 'sick') drawCircleCheck(L.checkSubjectSick.x, L.checkSubjectSick.y);
@@ -1358,22 +1364,22 @@ export async function generateSickPersonalMaternityPdfBytes(req, options = {}) {
   else if (data.category === 'maternity') drawCircleCheck(L.checkSubjectMaternity.x, L.checkSubjectMaternity.y);
 
   // 3. Applicant Identity (ข้าพเจ้า ... ตำแหน่ง ... / สังกัด ...)
-  drawFittedCentered(data.employeeName, L.name.x, L.name.y, 10.5, 165, true);
-  drawFittedCentered(data.title, L.title.x, L.title.y, 10.5, 136);
-  drawFittedLeft(data.department, L.department.x, L.department.y, 10.5, 412);
+  drawFittedCentered(data.employeeName, L.name.x, L.name.y, L.name.size, 165);
+  drawFittedCentered(data.title, L.title.x, L.title.y, L.title.size, 136);
+  drawFittedLeft(data.department, L.department.x, L.department.y, L.department.size, 412);
 
   // 4. Body Leave Type Stacked Circles (ขอลา ○ ป่วย / ○ กิจส่วนตัว / ○ คลอดบุตร) & Reason (เนื่องจาก ...)
   if (data.category === 'sick') drawCircleCheck(L.checkBodySick.x, L.checkBodySick.y);
   else if (data.category === 'personal') drawCircleCheck(L.checkBodyPersonal.x, L.checkBodyPersonal.y);
   else if (data.category === 'maternity') drawCircleCheck(L.checkBodyMaternity.x, L.checkBodyMaternity.y);
 
-  drawFittedLeft(data.reasonText, L.reason.x, L.reason.y, 10.5, 258);
+  drawFittedLeft(data.reasonText, L.reason.x, L.reason.y, L.reason.size, 258);
 
   // 5. Leave Dates & Duration (ตั้งแต่วันที่ ... ถึงวันที่ ... มีกำหนด ... วัน ( ... วันทำการ))
-  drawFittedCentered(startShort, L.startDate.x, L.startDate.y, 10.5, 100, true);
-  drawFittedCentered(endShort, L.endDate.x, L.endDate.y, 10.5, 86, true);
-  drawFittedCentered(thisDaysText, L.thisDays.x, L.thisDays.y, 10.5, 32, true);
-  drawFittedCentered(thisDaysText, L.thisWorkDays.x, L.thisWorkDays.y, 10.5, 22, true);
+  drawFittedCentered(startShort, L.startDate.x, L.startDate.y, L.startDate.size, 100);
+  drawFittedCentered(endShort, L.endDate.x, L.endDate.y, L.endDate.size, 86);
+  drawFittedCentered(thisDaysText, L.thisDays.x, L.thisDays.y, L.thisDays.size, 32);
+  drawFittedCentered(thisDaysText, L.thisWorkDays.x, L.thisWorkDays.y, L.thisWorkDays.size, 22);
 
   // 6. Last Leave of Same Category (ข้าพเจ้าได้ลา ○ ป่วย ○ กิจส่วนตัว ○ คลอดบุตร ครั้งสุดท้าย...)
   if (data.prevLeave) {
@@ -1387,28 +1393,28 @@ export async function generateSickPersonalMaternityPdfBytes(req, options = {}) {
     const prevEndShort = `${prevEndParts.day} ${prevEndParts.shortMonth} ${prevEndParts.year}`;
     const prevDaysText = formatLeaveDays(data.prevLeave.days || 1);
 
-    drawFittedCentered(prevStartShort, L.prevStart.x, L.prevStart.y, 9.5, 92);
-    drawFittedCentered(prevEndShort, L.prevEnd.x, L.prevEnd.y, 10, 114);
-    drawFittedCentered(prevDaysText, L.prevDays.x, L.prevDays.y, 10, 46);
-    drawFittedCentered(prevDaysText, L.prevWorkDays.x, L.prevWorkDays.y, 10, 26);
+    drawFittedCentered(prevStartShort, L.prevStart.x, L.prevStart.y, L.prevStart.size, 92);
+    drawFittedCentered(prevEndShort, L.prevEnd.x, L.prevEnd.y, L.prevEnd.size, 114);
+    drawFittedCentered(prevDaysText, L.prevDays.x, L.prevDays.y, L.prevDays.size, 46);
+    drawFittedCentered(prevDaysText, L.prevWorkDays.x, L.prevWorkDays.y, L.prevWorkDays.size, 26);
   }
 
   // 7. Contact Info & Phone Number
-  const [contactL1, contactL2] = wrapTextForLines(font, data.contactLine, 10, [296, 444]);
-  if (contactL1) drawFittedLeft(contactL1, L.contactL1.x, L.contactL1.y, 10, 296);
-  if (contactL2) drawFittedLeft(contactL2, L.contactL2.x, L.contactL2.y, 10, 444);
-  drawFittedLeft(data.phoneText, L.phone.x, L.phone.y, 10.5, 365);
+  const [contactL1, contactL2] = wrapTextForLines(font, data.contactLine, L.contactL1.size, [296, 444]);
+  if (contactL1) drawFittedLeft(contactL1, L.contactL1.x, L.contactL1.y, L.contactL1.size, 296);
+  if (contactL2) drawFittedLeft(contactL2, L.contactL2.x, L.contactL2.y, L.contactL2.size, 444);
+  drawFittedLeft(data.phoneText, L.phone.x, L.phone.y, L.phone.size, 365);
 
   // 8. Applicant Signoff (ขอแสดงความนับถือ) - leave (ลงชื่อ) dotted line blank for hand-signing; only print full name inside ( ... )
-  drawFittedCentered(data.employeeName, L.signName.x, L.signName.y, 10, 150);
-  drawFittedCentered(String(appliedParts.day), L.signDay.x, L.signDay.y, 10, 22);
-  drawFittedCentered(String(appliedParts.month), L.signMonth.x, L.signMonth.y, 10, 60);
-  drawFittedCentered(String(appliedParts.year), L.signYear.x, L.signYear.y, 10, 32);
+  drawFittedCentered(data.employeeName, L.signName.x, L.signName.y, L.signName.size, 150);
+  drawFittedCentered(String(appliedParts.day), L.signDay.x, L.signDay.y, L.signDay.size, 22);
+  drawFittedCentered(String(appliedParts.month), L.signMonth.x, L.signMonth.y, L.signMonth.size, 60);
+  drawFittedCentered(String(appliedParts.year), L.signYear.x, L.signYear.y, L.signYear.size, 32);
 
   // 9. Leave Statistics Table (สถิติการลา ปีงบประมาณ ...)
   const fInfo = getFiscalYearInfo(req.startDate || req.appliedDate || appliedParts);
   const fiscalYearText = String(req.fiscalYear || fInfo.fiscalYearBE);
-  drawFittedCentered(fiscalYearText, L.fiscalYear.x, L.fiscalYear.y, 10, 90, true);
+  drawFittedCentered(fiscalYearText, L.fiscalYear.x, L.fiscalYear.y, L.fiscalYear.size, 90);
 
   const statRows = [
     { key: 'sick', y: L.statRowSick.y },
@@ -1416,23 +1422,23 @@ export async function generateSickPersonalMaternityPdfBytes(req, options = {}) {
     { key: 'maternity', y: L.statRowMaternity.y },
   ];
   const statCols = [
-    L.statCol0.x,
-    L.statCol1.x,
-    L.statCol2.x,
-    L.statCol3.x,
-    L.statCol4.x,
-    L.statCol5.x,
+    L.statCol0,
+    L.statCol1,
+    L.statCol2,
+    L.statCol3,
+    L.statCol4,
+    L.statCol5,
   ];
 
   statRows.forEach(({ key, y }) => {
     const row = data.stats[key];
     if (!row) return;
-    drawFittedCentered(row.prevCount, statCols[0], y, 10, 22, false);
-    drawFittedCentered(row.prevDays, statCols[1], y, 10, 22, false);
-    drawFittedCentered(row.thisCount, statCols[2], y, 10, 22, row.isActive);
-    drawFittedCentered(row.thisDays, statCols[3], y, 10, 22, row.isActive);
-    drawFittedCentered(row.totalCount, statCols[4], y, 10, 22, row.isActive);
-    drawFittedCentered(row.totalDays, statCols[5], y, 10, 22, row.isActive);
+    drawFittedCentered(row.prevCount, statCols[0].x, y, statCols[0].size, 22);
+    drawFittedCentered(row.prevDays, statCols[1].x, y, statCols[1].size, 22);
+    drawFittedCentered(row.thisCount, statCols[2].x, y, statCols[2].size, 22);
+    drawFittedCentered(row.thisDays, statCols[3].x, y, statCols[3].size, 22);
+    drawFittedCentered(row.totalCount, statCols[4].x, y, statCols[4].size, 22);
+    drawFittedCentered(row.totalDays, statCols[5].x, y, statCols[5].size, 22);
   });
 
   // 10. Supervisor Opinion & Official Command are intentionally left blank on exported PDF forms
@@ -1846,10 +1852,10 @@ export async function generateOrdinationPdfBytes(req, options = {}) {
   const fontBold = await pdfDoc.embedFont(fontBoldBytes, { subset: false });
   const inkColor = rgb(0.04, 0.08, 0.2);
 
-  const drawFittedCentered = (text, centerX, y, baseSize = 11, maxWidth = 300) => {
+  const drawFittedCentered = (text, centerX, y, baseSize = PDF_DEFAULT_FONT_SIZE, maxWidth = 300) => {
     const str = sanitizeTextForFont(font, text);
     if (!str) return;
-    let size = baseSize;
+    let size = Number(baseSize) || PDF_DEFAULT_FONT_SIZE;
     let w = font.widthOfTextAtSize(str, size);
     while (w > maxWidth && size > 6.5) {
       size -= 0.4;
@@ -1858,10 +1864,10 @@ export async function generateOrdinationPdfBytes(req, options = {}) {
     page.drawText(str, { x: Math.round((centerX - w / 2) * 10) / 10, y, size, font, color: inkColor });
   };
 
-  const drawFittedLeft = (text, x, y, baseSize = 11, maxWidth = 300) => {
+  const drawFittedLeft = (text, x, y, baseSize = PDF_DEFAULT_FONT_SIZE, maxWidth = 300) => {
     const str = sanitizeTextForFont(font, text);
     if (!str) return;
-    let size = baseSize;
+    let size = Number(baseSize) || PDF_DEFAULT_FONT_SIZE;
     let w = font.widthOfTextAtSize(str, size);
     while (w > maxWidth && size > 6.5) {
       size -= 0.4;
@@ -1886,17 +1892,17 @@ export async function generateOrdinationPdfBytes(req, options = {}) {
     ? data.department
     : `${data.department} สำนักงานสหกรณ์จังหวัดขอนแก่น`;
 
-  drawFittedCentered('สำนักงานสหกรณ์จังหวัดขอนแก่น', L.writtenAt.x, L.writtenAt.y, 11, 168);
-  drawFittedCentered(String(appliedParts.day), L.dateDay.x, L.dateDay.y, 11, 24);
-  drawFittedCentered(String(appliedParts.month), L.dateMonth.x, L.dateMonth.y, 11, 84);
-  drawFittedCentered(String(appliedParts.year), L.dateYear.x, L.dateYear.y, 11, 68);
+  drawFittedCentered('สำนักงานสหกรณ์จังหวัดขอนแก่น', L.writtenAt.x, L.writtenAt.y, L.writtenAt.size, 168);
+  drawFittedCentered(String(appliedParts.day), L.dateDay.x, L.dateDay.y, L.dateDay.size, 24);
+  drawFittedCentered(String(appliedParts.month), L.dateMonth.x, L.dateMonth.y, L.dateMonth.size, 84);
+  drawFittedCentered(String(appliedParts.year), L.dateYear.x, L.dateYear.y, L.dateYear.size, 68);
 
-  drawFittedCentered(data.employeeName, L.name.x, L.name.y, 11, 176);
-  drawFittedCentered(data.title, L.title.x, L.title.y, 11, 150);
-  drawFittedLeft(deptFull, L.department.x, L.department.y, 11, 424);
+  drawFittedCentered(data.employeeName, L.name.x, L.name.y, L.name.size, 176);
+  drawFittedCentered(data.title, L.title.x, L.title.y, L.title.size, 150);
+  drawFittedLeft(deptFull, L.department.x, L.department.y, L.department.size, 424);
 
-  if (req.birthDate) drawFittedCentered(req.birthDate, L.birthDate.x, L.birthDate.y, 10.5, 158);
-  if (req.govStartDate) drawFittedCentered(req.govStartDate, L.govStartDate.x, L.govStartDate.y, 10.5, 160);
+  if (req.birthDate) drawFittedCentered(req.birthDate, L.birthDate.x, L.birthDate.y, L.birthDate.size, 158);
+  if (req.govStartDate) drawFittedCentered(req.govStartDate, L.govStartDate.x, L.govStartDate.y, L.govStartDate.size, 160);
 
   if (req.hasOrdainedBefore === true) {
     drawCheck(L.checkEver.x, L.checkEver.y);
@@ -1904,18 +1910,18 @@ export async function generateOrdinationPdfBytes(req, options = {}) {
     drawCheck(L.checkNever.x, L.checkNever.y);
   }
 
-  if (req.templeName) drawFittedCentered(req.templeName, L.templeName.x, L.templeName.y, 10.5, 144);
-  if (req.templeLoc) drawFittedCentered(req.templeLoc, L.templeLoc.x, L.templeLoc.y, 10.5, 98);
-  if (req.ordainDate) drawFittedCentered(req.ordainDate, L.ordainDate.x, L.ordainDate.y, 10.5, 92);
-  if (req.stayTempleName) drawFittedCentered(req.stayTempleName, L.stayTempleName.x, L.stayTempleName.y, 10.5, 162);
-  if (req.stayTempleLoc) drawFittedCentered(req.stayTempleLoc, L.stayTempleLoc.x, L.stayTempleLoc.y, 10.5, 140);
+  if (req.templeName) drawFittedCentered(req.templeName, L.templeName.x, L.templeName.y, L.templeName.size, 144);
+  if (req.templeLoc) drawFittedCentered(req.templeLoc, L.templeLoc.x, L.templeLoc.y, L.templeLoc.size, 98);
+  if (req.ordainDate) drawFittedCentered(req.ordainDate, L.ordainDate.x, L.ordainDate.y, L.ordainDate.size, 92);
+  if (req.stayTempleName) drawFittedCentered(req.stayTempleName, L.stayTempleName.x, L.stayTempleName.y, L.stayTempleName.size, 162);
+  if (req.stayTempleLoc) drawFittedCentered(req.stayTempleLoc, L.stayTempleLoc.x, L.stayTempleLoc.y, L.stayTempleLoc.size, 140);
 
   const startStr = `${startParts.day} ${startParts.shortMonth} ${startParts.year}`;
   const endStr = `${endParts.day} ${endParts.shortMonth} ${endParts.year}`;
-  drawFittedCentered(formatLeaveDays(req.days || 1), L.thisDays.x, L.thisDays.y, 11, 26);
-  drawFittedCentered(startStr, L.startDate.x, L.startDate.y, 10.5, 90);
-  drawFittedCentered(endStr, L.endDate.x, L.endDate.y, 10.5, 102);
-  drawFittedCentered(data.employeeName, L.signName.x, L.signName.y, 11, 160);
+  drawFittedCentered(formatLeaveDays(req.days || 1), L.thisDays.x, L.thisDays.y, L.thisDays.size, 26);
+  drawFittedCentered(startStr, L.startDate.x, L.startDate.y, L.startDate.size, 90);
+  drawFittedCentered(endStr, L.endDate.x, L.endDate.y, L.endDate.size, 102);
+  drawFittedCentered(data.employeeName, L.signName.x, L.signName.y, L.signName.size, 160);
 
   await fixZeroWidthGlyphs(pdfDoc, font);
   await fixZeroWidthGlyphs(pdfDoc, fontBold);
@@ -1940,10 +1946,10 @@ export async function generateHajjPdfBytes(req, options = {}) {
   const fontBold = await pdfDoc.embedFont(fontBoldBytes, { subset: false });
   const inkColor = rgb(0.04, 0.08, 0.2);
 
-  const drawFittedCentered = (text, centerX, y, baseSize = 11, maxWidth = 300) => {
+  const drawFittedCentered = (text, centerX, y, baseSize = PDF_DEFAULT_FONT_SIZE, maxWidth = 300) => {
     const str = sanitizeTextForFont(font, text);
     if (!str) return;
-    let size = baseSize;
+    let size = Number(baseSize) || PDF_DEFAULT_FONT_SIZE;
     let w = font.widthOfTextAtSize(str, size);
     while (w > maxWidth && size > 6.5) {
       size -= 0.4;
@@ -1952,10 +1958,10 @@ export async function generateHajjPdfBytes(req, options = {}) {
     page.drawText(str, { x: Math.round((centerX - w / 2) * 10) / 10, y, size, font, color: inkColor });
   };
 
-  const drawFittedLeft = (text, x, y, baseSize = 11, maxWidth = 300) => {
+  const drawFittedLeft = (text, x, y, baseSize = PDF_DEFAULT_FONT_SIZE, maxWidth = 300) => {
     const str = sanitizeTextForFont(font, text);
     if (!str) return;
-    let size = baseSize;
+    let size = Number(baseSize) || PDF_DEFAULT_FONT_SIZE;
     let w = font.widthOfTextAtSize(str, size);
     while (w > maxWidth && size > 6.5) {
       size -= 0.4;
@@ -1980,16 +1986,16 @@ export async function generateHajjPdfBytes(req, options = {}) {
     ? data.department
     : `${data.department} สำนักงานสหกรณ์จังหวัดขอนแก่น`;
 
-  drawFittedCentered('สำนักงานสหกรณ์จังหวัดขอนแก่น', L.writtenAt.x, L.writtenAt.y, 11, 168);
-  drawFittedCentered(String(appliedParts.day), L.dateDay.x, L.dateDay.y, 11, 24);
-  drawFittedCentered(String(appliedParts.month), L.dateMonth.x, L.dateMonth.y, 11, 84);
-  drawFittedCentered(String(appliedParts.year), L.dateYear.x, L.dateYear.y, 11, 68);
+  drawFittedCentered('สำนักงานสหกรณ์จังหวัดขอนแก่น', L.writtenAt.x, L.writtenAt.y, L.writtenAt.size, 168);
+  drawFittedCentered(String(appliedParts.day), L.dateDay.x, L.dateDay.y, L.dateDay.size, 24);
+  drawFittedCentered(String(appliedParts.month), L.dateMonth.x, L.dateMonth.y, L.dateMonth.size, 84);
+  drawFittedCentered(String(appliedParts.year), L.dateYear.x, L.dateYear.y, L.dateYear.size, 68);
 
-  drawFittedCentered(data.employeeName, L.name.x, L.name.y, 11, 176);
-  drawFittedCentered(data.title, L.title.x, L.title.y, 11, 150);
-  drawFittedLeft(deptFull, L.department.x, L.department.y, 11, 424);
+  drawFittedCentered(data.employeeName, L.name.x, L.name.y, L.name.size, 176);
+  drawFittedCentered(data.title, L.title.x, L.title.y, L.title.size, 150);
+  drawFittedLeft(deptFull, L.department.x, L.department.y, L.department.size, 424);
 
-  if (req.govStartDate) drawFittedLeft(req.govStartDate, L.govStartDate.x, L.govStartDate.y, 10.5, 354);
+  if (req.govStartDate) drawFittedLeft(req.govStartDate, L.govStartDate.x, L.govStartDate.y, L.govStartDate.size, 354);
 
   if (req.hasHajjBefore === true) {
     drawCheck(L.checkEver.x, L.checkEver.y);
@@ -1999,10 +2005,10 @@ export async function generateHajjPdfBytes(req, options = {}) {
 
   const startStr = `${startParts.day} ${startParts.month} ${startParts.year}`;
   const endStr = `${endParts.day} ${endParts.month} ${endParts.year}`;
-  drawFittedCentered(startStr, L.startDate.x, L.startDate.y, 10.5, 132);
-  drawFittedCentered(endStr, L.endDate.x, L.endDate.y, 10.5, 158);
-  drawFittedCentered(formatLeaveDays(req.days || 1), L.thisDays.x, L.thisDays.y, 11, 36);
-  drawFittedCentered(data.employeeName, L.signName.x, L.signName.y, 11, 160);
+  drawFittedCentered(startStr, L.startDate.x, L.startDate.y, L.startDate.size, 132);
+  drawFittedCentered(endStr, L.endDate.x, L.endDate.y, L.endDate.size, 158);
+  drawFittedCentered(formatLeaveDays(req.days || 1), L.thisDays.x, L.thisDays.y, L.thisDays.size, 36);
+  drawFittedCentered(data.employeeName, L.signName.x, L.signName.y, L.signName.size, 160);
 
   await fixZeroWidthGlyphs(pdfDoc, font);
   await fixZeroWidthGlyphs(pdfDoc, fontBold);
@@ -2027,10 +2033,10 @@ export async function generatePaternityPdfBytes(req, options = {}) {
   const fontBold = await pdfDoc.embedFont(fontBoldBytes, { subset: false });
   const inkColor = rgb(0.04, 0.08, 0.2);
 
-  const drawFittedCentered = (text, centerX, y, baseSize = 11, maxWidth = 300) => {
+  const drawFittedCentered = (text, centerX, y, baseSize = PDF_DEFAULT_FONT_SIZE, maxWidth = 300) => {
     const str = sanitizeTextForFont(font, text);
     if (!str) return;
-    let size = baseSize;
+    let size = Number(baseSize) || PDF_DEFAULT_FONT_SIZE;
     let w = font.widthOfTextAtSize(str, size);
     while (w > maxWidth && size > 6.5) {
       size -= 0.4;
@@ -2039,10 +2045,10 @@ export async function generatePaternityPdfBytes(req, options = {}) {
     page.drawText(str, { x: Math.round((centerX - w / 2) * 10) / 10, y, size, font, color: inkColor });
   };
 
-  const drawFittedLeft = (text, x, y, baseSize = 11, maxWidth = 300) => {
+  const drawFittedLeft = (text, x, y, baseSize = PDF_DEFAULT_FONT_SIZE, maxWidth = 300) => {
     const str = sanitizeTextForFont(font, text);
     if (!str) return;
-    let size = baseSize;
+    let size = Number(baseSize) || PDF_DEFAULT_FONT_SIZE;
     let w = font.widthOfTextAtSize(str, size);
     while (w > maxWidth && size > 6.5) {
       size -= 0.4;
@@ -2062,43 +2068,43 @@ export async function generatePaternityPdfBytes(req, options = {}) {
     ? data.department
     : `${data.department} สำนักงานสหกรณ์จังหวัดขอนแก่น`;
 
-  drawFittedCentered('สำนักงานสหกรณ์จังหวัดขอนแก่น', L.writtenAt.x, L.writtenAt.y, 10.5, 150);
-  drawFittedCentered(String(appliedParts.day), L.dateDay.x, L.dateDay.y, 11, 26);
-  drawFittedCentered(String(appliedParts.month), L.dateMonth.x, L.dateMonth.y, 11, 84);
-  drawFittedCentered(String(appliedParts.year), L.dateYear.x, L.dateYear.y, 11, 44);
+  drawFittedCentered('สำนักงานสหกรณ์จังหวัดขอนแก่น', L.writtenAt.x, L.writtenAt.y, L.writtenAt.size, 150);
+  drawFittedCentered(String(appliedParts.day), L.dateDay.x, L.dateDay.y, L.dateDay.size, 26);
+  drawFittedCentered(String(appliedParts.month), L.dateMonth.x, L.dateMonth.y, L.dateMonth.size, 84);
+  drawFittedCentered(String(appliedParts.year), L.dateYear.x, L.dateYear.y, L.dateYear.size, 44);
 
-  drawFittedLeft('สหกรณ์จังหวัดขอนแก่น', L.addressee.x, L.addressee.y, 11, 152);
-  drawFittedCentered(data.employeeName, L.name.x, L.name.y, 11, 166);
-  drawFittedCentered(data.title, L.title.x, L.title.y, 10.5, 126);
-  if (req.level) drawFittedCentered(req.level, L.level.x, L.level.y, 10.5, 120);
-  drawFittedLeft(deptFull, L.department.x, L.department.y, 10.5, 268);
+  drawFittedLeft('สหกรณ์จังหวัดขอนแก่น', L.addressee.x, L.addressee.y, L.addressee.size, 152);
+  drawFittedCentered(data.employeeName, L.name.x, L.name.y, L.name.size, 166);
+  drawFittedCentered(data.title, L.title.x, L.title.y, L.title.size, 126);
+  if (req.level) drawFittedCentered(req.level, L.level.x, L.level.y, L.level.size, 120);
+  drawFittedLeft(deptFull, L.department.x, L.department.y, L.department.size, 268);
 
-  if (req.wifeName) drawFittedCentered(req.wifeName, L.wifeName.x, L.wifeName.y, 11, 192);
+  if (req.wifeName) drawFittedCentered(req.wifeName, L.wifeName.x, L.wifeName.y, L.wifeName.size, 192);
   if (req.deliveryDate) {
     const delParts = parseDateParts(req.deliveryDate, now);
-    drawFittedCentered(String(delParts.day), L.deliveryDay.x, L.deliveryDay.y, 10.5, 24);
-    drawFittedCentered(String(delParts.month), L.deliveryMonth.x, L.deliveryMonth.y, 10, 46);
-    drawFittedCentered(String(delParts.year), L.deliveryYear.x, L.deliveryYear.y, 10, 28);
+    drawFittedCentered(String(delParts.day), L.deliveryDay.x, L.deliveryDay.y, L.deliveryDay.size, 24);
+    drawFittedCentered(String(delParts.month), L.deliveryMonth.x, L.deliveryMonth.y, L.deliveryMonth.size, 46);
+    drawFittedCentered(String(delParts.year), L.deliveryYear.x, L.deliveryYear.y, L.deliveryYear.size, 28);
   }
 
-  drawFittedCentered(String(startParts.day), L.startDay.x, L.startDay.y, 10.5, 24);
-  drawFittedCentered(String(startParts.month), L.startMonth.x, L.startMonth.y, 10, 46);
-  drawFittedCentered(String(startParts.year), L.startYear.x, L.startYear.y, 10, 28);
-  drawFittedCentered(String(endParts.day), L.endDay.x, L.endDay.y, 10.5, 24);
-  drawFittedCentered(String(endParts.month), L.endMonth.x, L.endMonth.y, 10, 46);
-  drawFittedCentered(String(endParts.year), L.endYear.x, L.endYear.y, 10, 28);
-  drawFittedCentered(formatLeaveDays(req.days || 1), L.thisDays.x, L.thisDays.y, 11, 28);
+  drawFittedCentered(String(startParts.day), L.startDay.x, L.startDay.y, L.startDay.size, 24);
+  drawFittedCentered(String(startParts.month), L.startMonth.x, L.startMonth.y, L.startMonth.size, 46);
+  drawFittedCentered(String(startParts.year), L.startYear.x, L.startYear.y, L.startYear.size, 28);
+  drawFittedCentered(String(endParts.day), L.endDay.x, L.endDay.y, L.endDay.size, 24);
+  drawFittedCentered(String(endParts.month), L.endMonth.x, L.endMonth.y, L.endMonth.size, 46);
+  drawFittedCentered(String(endParts.year), L.endYear.x, L.endYear.y, L.endYear.size, 28);
+  drawFittedCentered(formatLeaveDays(req.days || 1), L.thisDays.x, L.thisDays.y, L.thisDays.size, 28);
 
   const contactText =
     (req.contactAddress && String(req.contactAddress).trim()) ||
     (req.reason && String(req.reason).trim()) ||
     `ติดต่อได้ทางระบบ SmartLeave (${data.department})`;
-  const [c1, c2] = wrapTextForLines(font, contactText, 10.5, [300, 234]);
-  if (c1) drawFittedLeft(c1, L.contactL1.x, L.contactL1.y, 10.5, 300);
-  if (c2) drawFittedLeft(c2, L.contactL2.x, L.contactL2.y, 10.5, 234);
-  if (data.phone) drawFittedLeft(data.phone, L.phone.x, L.phone.y, 10.5, 124);
+  const [c1, c2] = wrapTextForLines(font, contactText, L.contactL1.size, [300, 234]);
+  if (c1) drawFittedLeft(c1, L.contactL1.x, L.contactL1.y, L.contactL1.size, 300);
+  if (c2) drawFittedLeft(c2, L.contactL2.x, L.contactL2.y, L.contactL2.size, 234);
+  if (data.phone) drawFittedLeft(data.phone, L.phone.x, L.phone.y, L.phone.size, 124);
 
-  drawFittedCentered(data.employeeName, L.signName.x, L.signName.y, 11, 158);
+  drawFittedCentered(data.employeeName, L.signName.x, L.signName.y, L.signName.size, 158);
 
   await fixZeroWidthGlyphs(pdfDoc, font);
   await fixZeroWidthGlyphs(pdfDoc, fontBold);
@@ -2143,11 +2149,11 @@ export async function generateCancelLeavePdfBytes(req, options = {}) {
 
   const inkColor = rgb(0.04, 0.08, 0.2);
 
-  const drawFittedCentered = (text, centerX, y, baseSize = 11, maxWidth = 300) => {
+  const drawFittedCentered = (text, centerX, y, baseSize = PDF_DEFAULT_FONT_SIZE, maxWidth = 300) => {
     const f = font;
     const str = sanitizeTextForFont(f, text);
     if (!str) return;
-    let size = baseSize;
+    let size = Number(baseSize) || PDF_DEFAULT_FONT_SIZE;
     let w = f.widthOfTextAtSize(str, size);
     while (w > maxWidth && size > 6.5) {
       size -= 0.4;
@@ -2162,11 +2168,11 @@ export async function generateCancelLeavePdfBytes(req, options = {}) {
     });
   };
 
-  const drawFittedLeft = (text, x, y, baseSize = 10.5, maxWidth = 300) => {
+  const drawFittedLeft = (text, x, y, baseSize = PDF_DEFAULT_FONT_SIZE, maxWidth = 300) => {
     const f = font;
     const str = sanitizeTextForFont(f, text);
     if (!str) return;
-    let size = baseSize;
+    let size = Number(baseSize) || PDF_DEFAULT_FONT_SIZE;
     let w = f.widthOfTextAtSize(str, size);
     while (w > maxWidth && size > 6.5) {
       size -= 0.4;
@@ -2214,48 +2220,48 @@ export async function generateCancelLeavePdfBytes(req, options = {}) {
   const L = getPdfLayouts(options.layoutOverrides).cancel;
 
   // 1. Top-right date (เขียนที่ สำนักงานสหกรณ์จังหวัดขอนแก่น วันที่ ... เดือน ... พ.ศ. ...)
-  drawFittedCentered(String(appliedParts.day), L.dateDay.x, L.dateDay.y, 10.5, 21);
-  drawFittedCentered(String(appliedParts.month), L.dateMonth.x, L.dateMonth.y, 10.5, 45);
-  drawFittedCentered(String(appliedParts.year), L.dateYear.x, L.dateYear.y, 10, 24);
+  drawFittedCentered(String(appliedParts.day), L.dateDay.x, L.dateDay.y, L.dateDay.size, 21);
+  drawFittedCentered(String(appliedParts.month), L.dateMonth.x, L.dateMonth.y, L.dateMonth.size, 45);
+  drawFittedCentered(String(appliedParts.year), L.dateYear.x, L.dateYear.y, L.dateYear.size, 24);
 
   // 2. Main Body Paragraph Line 1 (ข้าพเจ้า ... )
-  drawFittedCentered(data.employeeName, L.name.x, L.name.y, 11, 280, true);
+  drawFittedCentered(data.employeeName, L.name.x, L.name.y, L.name.size, 280);
 
   // 3. Line 2 (ตำแหน่ง ... สังกัด ...)
-  drawFittedCentered(data.title, L.title.x, L.title.y, 10.5, 146);
-  drawFittedCentered(data.department, L.department.x, L.department.y, 10.5, 234);
+  drawFittedCentered(data.title, L.title.x, L.title.y, L.title.size, 146);
+  drawFittedCentered(data.department, L.department.x, L.department.y, L.department.size, 234);
 
   // 4. Line 3 (ได้รับอนุญาตให้ลา ... ตั้งแต่วันที่ ...)
   const cleanLeaveType = (req.type || 'พักผ่อน').replace(/^ลา/, '').trim();
-  drawFittedCentered(cleanLeaveType, L.leaveType.x, L.leaveType.y, 11, 144);
+  drawFittedCentered(cleanLeaveType, L.leaveType.x, L.leaveType.y, L.leaveType.size, 144);
   const origStartStr = `${origStartParts.day} ${origStartParts.month} ${origStartParts.year}`;
-  drawFittedCentered(origStartStr, L.origStart.x, L.origStart.y, 10.5, 174);
+  drawFittedCentered(origStartStr, L.origStart.x, L.origStart.y, L.origStart.size, 174);
 
   // 5. Line 4 (ถึงวันที่ ... รวม ... วัน นั้น)
   const origEndStr = `${origEndParts.day} ${origEndParts.month} ${origEndParts.year}`;
-  drawFittedCentered(origEndStr, L.origEnd.x, L.origEnd.y, 10.5, 188);
-  drawFittedCentered(formatLeaveDays(origDays), L.origDays.x, L.origDays.y, 11, 36, true);
+  drawFittedCentered(origEndStr, L.origEnd.x, L.origEnd.y, L.origEnd.size, 188);
+  drawFittedCentered(formatLeaveDays(origDays), L.origDays.x, L.origDays.y, L.origDays.size, 36);
 
   // 6. Reason for cancellation (เนื่องจาก (ระบุเหตุผล) ...)
   const cleanReason = (req.cancelReason || req.reason || 'มีความจำเป็นเร่งด่วนในการปฏิบัติภารกิจราชการ')
     .replace(/[\r\n]+/g, ' ')
     .trim();
-  const [r1, r2, r3] = wrapTextForLines(font, cleanReason, 10.5, [272, 446, 446]);
-  if (r1) drawFittedLeft(r1, L.reasonL1.x, L.reasonL1.y, 10.5, 272);
-  if (r2) drawFittedLeft(r2, L.reasonL2.x, L.reasonL2.y, 10.5, 446);
-  if (r3) drawFittedLeft(r3, L.reasonL3.x, L.reasonL3.y, 10.5, 446);
+  const [r1, r2, r3] = wrapTextForLines(font, cleanReason, L.reasonL1.size, [272, 446, 446]);
+  if (r1) drawFittedLeft(r1, L.reasonL1.x, L.reasonL1.y, L.reasonL1.size, 272);
+  if (r2) drawFittedLeft(r2, L.reasonL2.x, L.reasonL2.y, L.reasonL2.size, 446);
+  if (r3) drawFittedLeft(r3, L.reasonL3.x, L.reasonL3.y, L.reasonL3.size, 446);
 
   // 7. Cancellation details (จึงขอยกเลิกวันลา ... ตั้งแต่วันที่ ... ถึงวันที่ ... จำนวน ... วัน)
-  drawFittedCentered(cleanLeaveType, L.cancelType.x, L.cancelType.y, 11, 144);
+  drawFittedCentered(cleanLeaveType, L.cancelType.x, L.cancelType.y, L.cancelType.size, 144);
   const cancelStartStr = `${cancelStartParts.day} ${cancelStartParts.month} ${cancelStartParts.year}`;
-  drawFittedCentered(cancelStartStr, L.cancelStart.x, L.cancelStart.y, 10.5, 176);
+  drawFittedCentered(cancelStartStr, L.cancelStart.x, L.cancelStart.y, L.cancelStart.size, 176);
 
   const cancelEndStr = `${cancelEndParts.day} ${cancelEndParts.month} ${cancelEndParts.year}`;
-  drawFittedCentered(cancelEndStr, L.cancelEnd.x, L.cancelEnd.y, 10.5, 186);
-  drawFittedCentered(formatLeaveDays(cancelDays), L.cancelDays.x, L.cancelDays.y, 11, 36, true);
+  drawFittedCentered(cancelEndStr, L.cancelEnd.x, L.cancelEnd.y, L.cancelEnd.size, 186);
+  drawFittedCentered(formatLeaveDays(cancelDays), L.cancelDays.x, L.cancelDays.y, L.cancelDays.size, 36);
 
   // 8. Applicant Signature (ลงชื่อ ... (ชื่อเต็ม))
-  drawFittedCentered(data.employeeName, L.signName.x, L.signName.y, 11, 136);
+  drawFittedCentered(data.employeeName, L.signName.x, L.signName.y, L.signName.size, 136);
 
   // 9. Supervisor Opinion & Command Checkbox (หากได้รับการพิจารณาแล้ว)
   const isCancelApproved =
@@ -2267,21 +2273,21 @@ export async function generateCancelLeavePdfBytes(req, options = {}) {
   if (isCancelApproved) {
     drawCheck(L.checkApproved.x, L.checkApproved.y);
     const approverName = req.cancelApprover || req.approver || 'นายทะเบียน สหกรณ์เจริญ';
-    drawFittedCentered(approverName, L.approverName.x, L.approverName.y, 10.5, 126);
-    drawFittedCentered('สหกรณ์จังหวัดขอนแก่น', L.approverDept.x, L.approverDept.y, 10.5, 130);
+    drawFittedCentered(approverName, L.approverName.x, L.approverName.y, L.approverName.size, 126);
+    drawFittedCentered('สหกรณ์จังหวัดขอนแก่น', L.approverDept.x, L.approverDept.y, L.approverDept.size, 130);
     const decParts = parseDateParts(req.cancelDecidedAt || now, now);
-    drawFittedCentered(String(decParts.day), L.approverDay.x, L.approverDay.y, 10, 19);
-    drawFittedCentered(String(decParts.month), L.approverMonth.x, L.approverMonth.y, 10, 52);
-    drawFittedCentered(String(decParts.year), L.approverYear.x, L.approverYear.y, 9.5, 24);
+    drawFittedCentered(String(decParts.day), L.approverDay.x, L.approverDay.y, L.approverDay.size, 19);
+    drawFittedCentered(String(decParts.month), L.approverMonth.x, L.approverMonth.y, L.approverMonth.size, 52);
+    drawFittedCentered(String(decParts.year), L.approverYear.x, L.approverYear.y, L.approverYear.size, 24);
   } else if (isCancelRejected) {
     drawCheck(L.checkRejected.x, L.checkRejected.y);
     const approverName = req.cancelApprover || req.approver || 'นายทะเบียน สหกรณ์เจริญ';
-    drawFittedCentered(approverName, L.approverName.x, L.approverName.y, 10.5, 126);
-    drawFittedCentered('สหกรณ์จังหวัดขอนแก่น', L.approverDept.x, L.approverDept.y, 10.5, 130);
+    drawFittedCentered(approverName, L.approverName.x, L.approverName.y, L.approverName.size, 126);
+    drawFittedCentered('สหกรณ์จังหวัดขอนแก่น', L.approverDept.x, L.approverDept.y, L.approverDept.size, 130);
     const decParts = parseDateParts(req.cancelDecidedAt || now, now);
-    drawFittedCentered(String(decParts.day), L.approverDay.x, L.approverDay.y, 10, 19);
-    drawFittedCentered(String(decParts.month), L.approverMonth.x, L.approverMonth.y, 10, 52);
-    drawFittedCentered(String(decParts.year), L.approverYear.x, L.approverYear.y, 9.5, 24);
+    drawFittedCentered(String(decParts.day), L.approverDay.x, L.approverDay.y, L.approverDay.size, 19);
+    drawFittedCentered(String(decParts.month), L.approverMonth.x, L.approverMonth.y, L.approverMonth.size, 52);
+    drawFittedCentered(String(decParts.year), L.approverYear.x, L.approverYear.y, L.approverYear.size, 24);
   }
 
   await fixZeroWidthGlyphs(pdfDoc, font);

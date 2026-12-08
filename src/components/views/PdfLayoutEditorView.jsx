@@ -14,9 +14,13 @@ import {
   Search,
   ZoomIn,
   ZoomOut,
+  Type,
+  Minus,
+  Plus,
 } from 'lucide-react';
 import {
   PDF_PAGE_SIZE,
+  PDF_DEFAULT_FONT_SIZE,
   PDF_LAYOUT_DEFAULTS,
   getPdfLayouts,
   savePdfLayoutsToLocal,
@@ -79,6 +83,7 @@ export default function PdfLayoutEditorView() {
   const [previewUrl, setPreviewUrl] = useState(null);
   const [isGeneratingPreview, setIsGeneratingPreview] = useState(false);
   const [draggingKey, setDraggingKey] = useState(null);
+  const [bulkFontSize, setBulkFontSize] = useState(PDF_DEFAULT_FONT_SIZE);
 
   const stageRef = useRef(null);
 
@@ -90,7 +95,10 @@ export default function PdfLayoutEditorView() {
         const res = await api.getPdfLayouts();
         if (!cancelled && res?.success && res.layouts) {
           savePdfLayoutsToLocal(res.layouts);
-          setLayouts(getPdfLayouts(res.layouts));
+          const merged = getPdfLayouts(res.layouts);
+          setLayouts(merged);
+          const firstTextField = Object.values(merged[activeForm] || {}).find((f) => f && f.type !== 'check');
+          if (firstTextField?.size) setBulkFontSize(firstTextField.size);
         }
       } catch (e) {
         // fallback to local cache / defaults
@@ -103,12 +111,14 @@ export default function PdfLayoutEditorView() {
     };
   }, []);
 
-  // เมื่อเปลี่ยนแท็บแบบฟอร์ม ให้เลือกฟิลด์แรกของฟอร์มนั้น
+  // เมื่อเปลี่ยนแท็บแบบฟอร์ม ให้เลือกฟิลด์แรกของฟอร์มนั้น และอัปเดตขนาดตัวหนังสือแสดงผล
   useEffect(() => {
     const keys = Object.keys(PDF_LAYOUT_DEFAULTS[activeForm] || {});
     if (keys.length > 0) {
       setSelectedKey(keys[0]);
     }
+    const firstTextField = Object.values(layouts[activeForm] || {}).find((f) => f && f.type !== 'check');
+    setBulkFontSize(firstTextField?.size ?? PDF_DEFAULT_FONT_SIZE);
     setSearchQuery('');
   }, [activeForm]);
 
@@ -168,6 +178,48 @@ export default function PdfLayoutEditorView() {
     }));
   };
 
+  const updateFieldSize = (key, nextSize) => {
+    const parsed = Number(nextSize);
+    if (!Number.isFinite(parsed)) return;
+    const clampedSize = Math.max(6, Math.min(40, Math.round(parsed * 2) / 2));
+    setLayouts((prev) => {
+      const target = prev[activeForm]?.[key];
+      if (!target || target.type === 'check') return prev;
+      return {
+        ...prev,
+        [activeForm]: {
+          ...prev[activeForm],
+          [key]: {
+            ...target,
+            size: clampedSize,
+          },
+        },
+      };
+    });
+  };
+
+  const applyFontSizeToAllFields = (sizeVal) => {
+    const parsed = Number(sizeVal);
+    if (!Number.isFinite(parsed)) return;
+    const clampedSize = Math.max(6, Math.min(40, Math.round(parsed * 2) / 2));
+    setBulkFontSize(clampedSize);
+    setLayouts((prev) => {
+      const formFields = prev[activeForm] || {};
+      const nextFormFields = {};
+      Object.entries(formFields).forEach(([k, v]) => {
+        nextFormFields[k] = v.type === 'check' ? { ...v } : { ...v, size: clampedSize };
+      });
+      return {
+        ...prev,
+        [activeForm]: nextFormFields,
+      };
+    });
+    showToast?.(
+      `ปรับขนาดตัวหนังสือทุกช่องใน "${currentFormMeta.label}" เป็น ${clampedSize} pt แล้ว (กดบันทึกเพื่อให้มีผลกับทุกคน)`,
+      'success'
+    );
+  };
+
   const nudgeSelected = (dx, dy) => {
     if (!selectedKey || !selectedField) return;
     updateFieldCoord(selectedKey, selectedField.x + dx, selectedField.y + dy);
@@ -217,18 +269,34 @@ export default function PdfLayoutEditorView() {
   const handleResetField = () => {
     const def = PDF_LAYOUT_DEFAULTS[activeForm]?.[selectedKey];
     if (!def) return;
-    updateFieldCoord(selectedKey, def.x, def.y);
-    showToast?.(`รีเซ็ต "${def.label}" กลับเป็นค่าเริ่มต้นแล้ว`, 'success');
+    const defaultSize = def.size ?? PDF_DEFAULT_FONT_SIZE;
+    setLayouts((prev) => ({
+      ...prev,
+      [activeForm]: {
+        ...prev[activeForm],
+        [selectedKey]: {
+          ...prev[activeForm][selectedKey],
+          x: def.x,
+          y: def.y,
+          ...(def.type !== 'check' ? { size: defaultSize } : {}),
+        },
+      },
+    }));
+    showToast?.(`รีเซ็ต "${def.label}" กลับเป็นค่าเริ่มต้น (${defaultSize} pt) แล้ว`, 'success');
   };
 
   const handleResetForm = () => {
-    if (!window.confirm(`ต้องการรีเซ็ตตำแหน่งทั้งหมดของ "${currentFormMeta.label}" กลับเป็นค่าเริ่มต้นหรือไม่?`)) {
+    if (!window.confirm(`ต้องการรีเซ็ตตำแหน่งและขนาดตัวหนังสือทั้งหมดของ "${currentFormMeta.label}" กลับเป็นค่าเริ่มต้นหรือไม่?`)) {
       return;
     }
+    setBulkFontSize(PDF_DEFAULT_FONT_SIZE);
     setLayouts((prev) => ({
       ...prev,
       [activeForm]: Object.fromEntries(
-        Object.entries(PDF_LAYOUT_DEFAULTS[activeForm]).map(([k, v]) => [k, { ...v }])
+        Object.entries(PDF_LAYOUT_DEFAULTS[activeForm]).map(([k, v]) => [
+          k,
+          { ...v, ...(v.type !== 'check' ? { size: v.size ?? PDF_DEFAULT_FONT_SIZE } : {}) },
+        ])
       ),
     }));
     showToast?.(`รีเซ็ต "${currentFormMeta.label}" เรียบร้อยแล้ว (กดบันทึกเพื่ออัปเดตฐานข้อมูล)`, 'info');
@@ -237,22 +305,27 @@ export default function PdfLayoutEditorView() {
   const handleSaveToDatabase = async () => {
     setIsSaving(true);
     try {
-      // บันทึกเฉพาะพิกัด x, y ของแต่ละฟิลด์ให้กะทัดรัด
+      // บันทึกพิกัด x, y และขนาดตัวอักษร size ของแต่ละฟิลด์
       const compactPayload = {};
       Object.keys(PDF_LAYOUT_DEFAULTS).forEach((form) => {
         compactPayload[form] = {};
         Object.entries(layouts[form] || {}).forEach(([key, val]) => {
-          compactPayload[form][key] = {
+          const entry = {
             x: Number(val.x),
             y: Number(val.y),
           };
+          if (val.type !== 'check') {
+            const s = Number(val.size);
+            entry.size = Number.isFinite(s) && s >= 6 && s <= 40 ? s : PDF_DEFAULT_FONT_SIZE;
+          }
+          compactPayload[form][key] = entry;
         });
       });
 
       savePdfLayoutsToLocal(compactPayload);
       const res = await api.savePdfLayouts(compactPayload);
       if (res?.success) {
-        showToast?.('บันทึกตำแหน่งกรอก PDF ลงฐานข้อมูลเรียบร้อยแล้ว (มีผลกับผู้ใช้ทุกคน)', 'success');
+        showToast?.('บันทึกตำแหน่งและขนาดตัวหนังสือ PDF ลงฐานข้อมูลเรียบร้อยแล้ว (มีผลกับผู้ใช้ทุกคน)', 'success');
       } else {
         showToast?.('บันทึกลงเครื่องแล้ว แต่ไม่สามารถซิงค์ฐานข้อมูลได้', 'warning');
       }
@@ -290,9 +363,9 @@ export default function PdfLayoutEditorView() {
             <FileSliders className="w-6 h-6 text-emerald-700" />
           </div>
           <div>
-            <h1 className="text-xl font-bold text-slate-800">ตั้งค่าตำแหน่งกรอกฟอร์ม PDF อัตโนมัติ</h1>
+            <h1 className="text-xl font-bold text-slate-800">ตั้งค่าตำแหน่งและขนาดตัวหนังสือฟอร์ม PDF</h1>
             <p className="text-sm text-slate-500 mt-0.5">
-              ลากจุดหรือคลิกบนแบบฟอร์มเพื่อปรับพิกัดข้อความให้ตรงช่อง และบันทึกให้มีผลกับผู้ใช้ทุกคนในระบบ
+              ลากจุดหรือคลิกบนแบบฟอร์มเพื่อปรับพิกัดข้อความ พร้อมปรับขนาดตัวอักษร (ค่าเริ่มต้น {PDF_DEFAULT_FONT_SIZE} pt) แล้วบันทึกให้มีผลกับผู้ใช้ทุกคน
             </p>
           </div>
         </div>
@@ -468,7 +541,7 @@ export default function PdfLayoutEditorView() {
                         bottom: `${bottomPct}%`,
                         transform: isLeftAlign ? 'translate(0%, 50%)' : 'translate(-50%, 50%)',
                       }}
-                      title={`${field.label} (X: ${field.x}, Y: ${field.y})`}
+                      title={`${field.label} (X: ${field.x}, Y: ${field.y}${field.type !== 'check' ? `, ขนาด: ${field.size ?? PDF_DEFAULT_FONT_SIZE}pt` : ''})`}
                       className={`absolute z-10 cursor-grab active:cursor-grabbing group ${
                         isSelected ? 'z-30' : 'hover:z-20'
                       }`}
@@ -501,6 +574,72 @@ export default function PdfLayoutEditorView() {
 
         {/* Right: Field Inspector & List */}
         <div className="xl:col-span-4 space-y-4">
+          {/* Form-wide Font Size Card */}
+          <div className="bg-white rounded-2xl border border-slate-200/80 shadow-sm p-4 space-y-2.5">
+            <div className="flex items-center justify-between gap-2">
+              <div className="flex items-center gap-2">
+                <Type className="w-4 h-4 text-emerald-700" />
+                <h3 className="text-sm font-bold text-slate-800">ขนาดตัวหนังสือทั้งฟอร์มนี้</h3>
+              </div>
+              <span className="text-[11px] font-semibold text-emerald-700 bg-emerald-50 px-2 py-0.5 rounded-md">
+                มาตรฐาน {PDF_DEFAULT_FONT_SIZE} pt
+              </span>
+            </div>
+            <div className="flex items-center gap-2">
+              <div className="inline-flex items-center border border-slate-200 rounded-xl overflow-hidden bg-slate-50">
+                <button
+                  type="button"
+                  onClick={() => setBulkFontSize((s) => Math.max(6, Math.round((Number(s) - 0.5) * 2) / 2))}
+                  className="p-2 hover:bg-slate-200/70 text-slate-700"
+                  title="ลดขนาด 0.5 pt"
+                >
+                  <Minus className="w-3.5 h-3.5" />
+                </button>
+                <input
+                  type="number"
+                  min="6"
+                  max="40"
+                  step="0.5"
+                  value={bulkFontSize}
+                  onChange={(e) => setBulkFontSize(e.target.value)}
+                  className="w-16 text-center py-1.5 bg-white text-sm font-mono font-bold text-slate-800 outline-none"
+                />
+                <button
+                  type="button"
+                  onClick={() => setBulkFontSize((s) => Math.min(40, Math.round((Number(s) + 0.5) * 2) / 2))}
+                  className="p-2 hover:bg-slate-200/70 text-slate-700"
+                  title="เพิ่มขนาด 0.5 pt"
+                >
+                  <Plus className="w-3.5 h-3.5" />
+                </button>
+              </div>
+              <button
+                type="button"
+                onClick={() => applyFontSizeToAllFields(bulkFontSize)}
+                className="flex-1 px-3 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold transition-colors shadow-2xs"
+              >
+                ใช้กับทุกช่องในฟอร์ม
+              </button>
+            </div>
+            <div className="flex items-center gap-1.5 flex-wrap">
+              <span className="text-[11px] text-slate-400">ขนาดด่วน:</span>
+              {[12, 14, 15, 16, 18].map((pt) => (
+                <button
+                  key={pt}
+                  type="button"
+                  onClick={() => applyFontSizeToAllFields(pt)}
+                  className={`px-2 py-0.5 rounded-md text-[11px] font-semibold transition-colors ${
+                    Number(bulkFontSize) === pt
+                      ? 'bg-emerald-600 text-white'
+                      : 'bg-slate-100 text-slate-600 hover:bg-emerald-50 hover:text-emerald-700'
+                  }`}
+                >
+                  {pt} pt
+                </button>
+              ))}
+            </div>
+          </div>
+
           {/* Selected Field Fine-Tuning Card */}
           {selectedField && (
             <div className="bg-white rounded-2xl border border-slate-200/80 shadow-sm p-4 space-y-3.5">
@@ -552,6 +691,65 @@ export default function PdfLayoutEditorView() {
                   />
                 </div>
               </div>
+
+              {/* Font Size Control for Selected Field */}
+              {selectedField.type !== 'check' && (
+                <div className="pt-2 border-t border-slate-100 space-y-2">
+                  <div className="flex items-center justify-between">
+                    <label className="text-xs font-medium text-slate-600 flex items-center gap-1.5">
+                      <Type className="w-3.5 h-3.5 text-emerald-600" />
+                      <span>ขนาดตัวอักษรช่องนี้ (pt)</span>
+                    </label>
+                    <div className="flex items-center gap-1">
+                      {[12, 14, 16, 18].map((pt) => (
+                        <button
+                          key={pt}
+                          type="button"
+                          onClick={() => updateFieldSize(selectedKey, pt)}
+                          className={`px-2 py-0.5 rounded-md text-[11px] font-semibold transition-colors ${
+                            Number(selectedField.size ?? PDF_DEFAULT_FONT_SIZE) === pt
+                              ? 'bg-emerald-600 text-white'
+                              : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
+                          }`}
+                        >
+                          {pt}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                  <div className="flex items-center gap-2">
+                    <button
+                      type="button"
+                      onClick={() =>
+                        updateFieldSize(selectedKey, Number(selectedField.size ?? PDF_DEFAULT_FONT_SIZE) - 0.5)
+                      }
+                      className="p-2 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700"
+                      title="ลดขนาด 0.5 pt"
+                    >
+                      <Minus className="w-3.5 h-3.5" />
+                    </button>
+                    <input
+                      type="number"
+                      min="6"
+                      max="40"
+                      step="0.5"
+                      value={selectedField.size ?? PDF_DEFAULT_FONT_SIZE}
+                      onChange={(e) => updateFieldSize(selectedKey, e.target.value)}
+                      className="flex-1 px-3 py-1.5 rounded-xl border border-slate-200 text-sm font-mono font-semibold text-center text-slate-800 focus:ring-2 focus:ring-emerald-500 focus:border-emerald-500 outline-none"
+                    />
+                    <button
+                      type="button"
+                      onClick={() =>
+                        updateFieldSize(selectedKey, Number(selectedField.size ?? PDF_DEFAULT_FONT_SIZE) + 0.5)
+                      }
+                      className="p-2 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700"
+                      title="เพิ่มขนาด 0.5 pt"
+                    >
+                      <Plus className="w-3.5 h-3.5" />
+                    </button>
+                  </div>
+                </div>
+              )}
 
               {/* Directional Nudge Controls */}
               <div className="pt-1 border-t border-slate-100 flex items-center justify-between gap-2">
@@ -657,6 +855,7 @@ export default function PdfLayoutEditorView() {
                       <div className="text-xs font-semibold truncate">{field.label}</div>
                       <div className="text-[11px] text-slate-400 font-mono truncate">
                         X: {field.x} , Y: {field.y}
+                        {field.type !== 'check' && ` • ${field.size ?? PDF_DEFAULT_FONT_SIZE}pt`}
                       </div>
                     </div>
                     {isSelected && <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0" />}
