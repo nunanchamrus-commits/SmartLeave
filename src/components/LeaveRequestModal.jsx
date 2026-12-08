@@ -33,6 +33,9 @@ import {
   getTodayThaiISO,
   getLastLeaveDateISO,
   isLeaveCancellable,
+  isWorkingDaysLeaveType,
+  isWeekendISO,
+  calculateLeaveDaysCount,
 } from '../utils/thaiDate';
 
 export default function LeaveRequestModal() {
@@ -101,8 +104,8 @@ export default function LeaveRequestModal() {
     try {
       const year = new Date().getFullYear();
       const hMap = getHolidaysMap(year, customHolidays || []);
-      if (!hMap[today]) return today;
-      // หากวันนี้เป็นวันหยุด ให้เลื่อนไปวันทำการถัดไป
+      if (!hMap[today] && !isWeekendISO(today)) return today;
+      // หากวันนี้เป็นวันหยุดหรือเสาร์-อาทิตย์ ให้เลื่อนไปวันทำการถัดไป
       const d = new Date();
       for (let i = 1; i <= 30; i++) {
         d.setDate(d.getDate() + 1);
@@ -110,7 +113,7 @@ export default function LeaveRequestModal() {
         const m = String(d.getMonth() + 1).padStart(2, '0');
         const day = String(d.getDate()).padStart(2, '0');
         const iso = `${y}-${m}-${day}`;
-        if (!hMap[iso]) return iso;
+        if (!hMap[iso] && !isWeekendISO(iso)) return iso;
       }
     } catch {}
     return today;
@@ -332,19 +335,17 @@ export default function LeaveRequestModal() {
   };
 
   // จำนวนวันที่ขอลา ( ใช้ทั้งในฟอร์มและ Live Preview )
+  // - ลาป่วย, ลากิจ, ลาไปช่วยเหลือภริยาฯ, ลาพักผ่อน: นับเฉพาะวันทำการ (ไม่รวมเสาร์-อาทิตย์ และวันหยุดที่ Admin กำหนด)
+  // - ลาคลอดบุตร, อุปสมบท/ฮัจย์, ตรวจเลือก/เตรียมพล, ศึกษาดูงาน, องค์กรระหว่างประเทศ, ติดตามคู่สมรส, ฟื้นฟูฯ: นับต่อเนื่องรวมวันหยุด
+  const isWorkingDaysType = isWorkingDaysLeaveType(leaveType);
   const allowsHalfDayInCalc = ['vacation', 'personal', 'sick'].includes(leaveType);
-  const calculateDays = () => {
-    if (allowsHalfDayInCalc && (durationMode === 'half-morning' || durationMode === 'half-afternoon')) {
-      return 0.5;
-    }
-    const start = new Date(startDate);
-    const end = new Date(endDate);
-    if (isNaN(start.getTime()) || isNaN(end.getTime())) return 1;
-    const diffTime = end - start;
-    const diffDays = Math.ceil(diffTime / (1000 * 60 * 60 * 24)) + 1;
-    return diffDays > 0 ? diffDays : 1;
-  };
-  const daysCount = calculateDays();
+  const daysCount = calculateLeaveDaysCount({
+    typeKey: leaveType,
+    startDate,
+    endDate: allowsHalfDayInCalc && durationMode !== 'full' ? startDate : endDate,
+    durationMode,
+    customHolidays: customHolidays || [],
+  });
 
   // ===== Live Preview: ตัวอย่างเอกสาร PDF จริงของแบบฟอร์มแต่ละประเภท (Panel ซ้าย) =====
   const [previewUrl, setPreviewUrl] = useState('');
@@ -677,28 +678,35 @@ export default function LeaveRequestModal() {
       return;
     }
 
-    // 2. ตรวจสอบวันหยุดราชการ: บล็อกไม่ให้ขอลาในวันหยุดราชการ
-    const startHol = isDateHoliday(startDate);
-    if (startHol) {
-      const msg = `ไม่สามารถขอลาในวันหยุดราชการได้ (${startHol.name})`;
-      setErrorMsg(msg);
-      openValidationAlert('ไม่สามารถยื่นคำขอลาได้', [], msg);
-      return;
-    }
-    const endHol = isDateHoliday(endDate);
-    if (endHol) {
-      const msg = `ไม่สามารถขอลาในวันหยุดราชการได้ (${endHol.name})`;
-      setErrorMsg(msg);
-      openValidationAlert('ไม่สามารถยื่นคำขอลาได้', [], msg);
-      return;
-    }
-    const datesInRange = enumerateIsoDates(startDate, endDate);
-    const nonHolidayDates = datesInRange.filter((d) => !isDateHoliday(d));
-    if (nonHolidayDates.length === 0) {
-      const msg = 'ช่วงวันที่เลือกเป็นวันหยุดราชการทั้งหมด ไม่สามารถยื่นขอลาได้';
-      setErrorMsg(msg);
-      openValidationAlert('ไม่สามารถยื่นคำขอลาได้', [], msg);
-      return;
+    // 2. ตรวจสอบวันหยุดและวันเสาร์-อาทิตย์เฉพาะประเภทที่ "นับเฉพาะวันทำการ"
+    //    (ลาป่วย, ลากิจ, ลาไปช่วยเหลือภริยาที่คลอดบุตร, ลาพักผ่อน)
+    if (isWorkingDaysLeaveType(leaveType)) {
+      const startHol = isDateHoliday(startDate);
+      if (startHol) {
+        const msg = `ไม่สามารถขอลาในวันหยุดได้ (${startHol.name})`;
+        setErrorMsg(msg);
+        openValidationAlert('ไม่สามารถยื่นคำขอลาได้', [], msg);
+        return;
+      }
+      const endHol = isDateHoliday(endDate);
+      if (endHol) {
+        const msg = `ไม่สามารถขอลาในวันหยุดได้ (${endHol.name})`;
+        setErrorMsg(msg);
+        openValidationAlert('ไม่สามารถยื่นคำขอลาได้', [], msg);
+        return;
+      }
+      if (isWeekendISO(startDate) || isWeekendISO(endDate)) {
+        const msg = 'ประเภทการลานี้นับเฉพาะวันทำการ กรุณาเลือกวันเริ่มต้นและวันสิ้นสุดเป็นวันจันทร์–วันศุกร์';
+        setErrorMsg(msg);
+        openValidationAlert('ไม่สามารถยื่นคำขอลาได้', [], msg);
+        return;
+      }
+      if (daysCount <= 0) {
+        const msg = 'ช่วงวันที่ที่เลือกไม่มีวันทำการเลย (เป็นวันเสาร์-อาทิตย์หรือวันหยุดทั้งหมด) ไม่สามารถยื่นขอลาได้';
+        setErrorMsg(msg);
+        openValidationAlert('ไม่สามารถยื่นคำขอลาได้', [], msg);
+        return;
+      }
     }
 
     if (!allowsHalfDay && durationMode !== 'full') {
@@ -1155,11 +1163,17 @@ export default function LeaveRequestModal() {
                               setDurationMode('full');
                             }
                             setErrorMsg('');
-                            const today = getTodayISO();
                             const minForNew = getMinLeaveDateISO(t.id);
-                            if (startDate < minForNew) {
-                              setStartDate(today);
-                              if (endDate < today) setEndDate(today);
+                            const nextWorkingOnly = isWorkingDaysLeaveType(t.id);
+                            const invalidForNewType =
+                              startDate < minForNew ||
+                              (nextWorkingOnly && (isWeekendISO(startDate) || Boolean(isDateHoliday(startDate))));
+                            if (invalidForNewType) {
+                              const safeInit = getInitialStartDate();
+                              setStartDate(safeInit);
+                              if (endDate < safeInit || (nextWorkingOnly && (isWeekendISO(endDate) || Boolean(isDateHoliday(endDate))))) {
+                                setEndDate(safeInit);
+                              }
                             }
                           }}
                           className={`py-2 px-2 rounded-2xl border text-center transition-all ${
@@ -1268,9 +1282,11 @@ export default function LeaveRequestModal() {
                       <ThaiDatePicker
                         value={startDate}
                         min={getMinLeaveDateISO(leaveType)}
+                        disableHolidays={isWorkingDaysType}
+                        disableWeekends={isWorkingDaysType}
                         onChange={(val) => {
                           setStartDate(val);
-                          if (val > endDate) setEndDate(val);
+                          if (durationMode !== 'full' || val > endDate) setEndDate(val);
                           setErrorMsg('');
                         }}
                       />
@@ -1282,6 +1298,8 @@ export default function LeaveRequestModal() {
                       <ThaiDatePicker
                         value={endDate}
                         disabled={durationMode !== 'full'}
+                        disableHolidays={isWorkingDaysType}
+                        disableWeekends={isWorkingDaysType}
                         onChange={(val) => {
                           setEndDate(val);
                           setErrorMsg('');
@@ -1300,10 +1318,17 @@ export default function LeaveRequestModal() {
                 </div>
 
                 {/* Calculated duration summary badge */}
-                <div className="p-3 bg-emerald-50/80 rounded-2xl flex items-center justify-between text-xs text-emerald-900 border border-emerald-100">
-                  <span className="font-medium">สรุปจำนวนวันลาที่ขอ:</span>
-                  <span className="font-bold text-sm bg-white px-3 py-1 rounded-full shadow-xs border border-emerald-200 text-emerald-800">
-                    {daysCount} วัน
+                <div className="p-3 bg-emerald-50/80 rounded-2xl flex items-center justify-between gap-2 text-xs text-emerald-900 border border-emerald-100">
+                  <div>
+                    <span className="font-medium block">สรุปจำนวนวันลาที่ขอ:</span>
+                    <span className="text-[11px] text-emerald-700/80">
+                      {isWorkingDaysType
+                        ? 'นับเฉพาะวันทำการ (ไม่รวมเสาร์-อาทิตย์ และวันหยุด)'
+                        : 'นับวันต่อเนื่อง (รวมวันเสาร์-อาทิตย์ และวันหยุด)'}
+                    </span>
+                  </div>
+                  <span className="font-bold text-sm bg-white px-3 py-1 rounded-full shadow-xs border border-emerald-200 text-emerald-800 whitespace-nowrap">
+                    {daysCount} {isWorkingDaysType ? 'วันทำการ' : 'วัน'}
                   </span>
                 </div>
 

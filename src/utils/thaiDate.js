@@ -445,3 +445,89 @@ export function isLeaveCancellable(req, todayIso = getTodayThaiISO()) {
   return true;
 }
 
+/**
+ * กลุ่มประเภทการลาที่ "นับเฉพาะวันทำการ" (ไม่รวมเสาร์-อาทิตย์ และวันหยุดที่ Admin กำหนด)
+ * - ลาป่วย (sick), ลากิจ (personal), ลาไปช่วยเหลือภริยาที่คลอดบุตร (paternity), ลาพักผ่อน (vacation)
+ * ส่วนประเภทการลาอื่นอีก 7 ประเภท (ลาคลอดบุตร, อุปสมบท/ฮัจย์, ตรวจเลือก/เตรียมพล, ศึกษาดูงาน,
+ * องค์กรระหว่างประเทศ, ติดตามคู่สมรส, ฟื้นฟูสมรรถภาพด้านอาชีพ) ให้ "นับวันต่อเนื่อง" (รวมวันหยุด)
+ */
+export const WORKING_DAYS_LEAVE_TYPES = ['sick', 'personal', 'paternity', 'vacation'];
+
+export function isWorkingDaysLeaveType(typeKey) {
+  return WORKING_DAYS_LEAVE_TYPES.includes(String(typeKey || '').trim());
+}
+
+/**
+ * ตรวจสอบว่าวันที่ ISO (YYYY-MM-DD) ตรงกับวันเสาร์หรือวันอาทิตย์หรือไม่
+ */
+export function isWeekendISO(isoDate) {
+  if (!isoDate || typeof isoDate !== 'string') return false;
+  const m = isoDate.trim().match(/^(\d{4})-(\d{1,2})-(\d{1,2})/);
+  if (!m) return false;
+  const d = new Date(Date.UTC(parseInt(m[1], 10), parseInt(m[2], 10) - 1, parseInt(m[3], 10)));
+  const day = d.getUTCDay();
+  return day === 0 || day === 6;
+}
+
+/**
+ * คำนวณจำนวนวันลาตามระเบียบ:
+ * - ประเภท "นับเฉพาะวันทำการ" (sick, personal, paternity, vacation): ตัดวันเสาร์-อาทิตย์ และวันหยุดที่ Admin กำหนดออก
+ * - ประเภท "นับต่อเนื่อง" (maternity, ordination, military, study, international, spouse, rehab): นับทุกวันปฏิทินต่อเนื่องกันรวมวันหยุด
+ */
+export function calculateLeaveDaysCount({
+  typeKey = 'vacation',
+  startDate,
+  endDate,
+  durationMode = 'full',
+  customHolidays = [],
+} = {}) {
+  if (!startDate) return 0;
+  const effectiveEnd = endDate && endDate >= startDate ? endDate : startDate;
+
+  const sMatch = String(startDate).trim().match(/^(\d{4})-(\d{1,2})-(\d{1,2})/);
+  const eMatch = String(effectiveEnd).trim().match(/^(\d{4})-(\d{1,2})-(\d{1,2})/);
+  if (!sMatch || !eMatch) return 1;
+
+  const startUtc = Date.UTC(parseInt(sMatch[1], 10), parseInt(sMatch[2], 10) - 1, parseInt(sMatch[3], 10));
+  const endUtc = Date.UTC(parseInt(eMatch[1], 10), parseInt(eMatch[2], 10) - 1, parseInt(eMatch[3], 10));
+  if (endUtc < startUtc) return 0;
+
+  const isWorkingOnly = isWorkingDaysLeaveType(typeKey);
+  const holidaySet = new Set(
+    (Array.isArray(customHolidays) ? customHolidays : [])
+      .map((h) => (typeof h === 'string' ? h : h?.dateStr))
+      .filter(Boolean)
+  );
+
+  const allowsHalf = ['vacation', 'personal', 'sick'].includes(typeKey);
+  if (allowsHalf && (durationMode === 'half-morning' || durationMode === 'half-afternoon')) {
+    const startIso = `${sMatch[1]}-${sMatch[2].padStart(2, '0')}-${sMatch[3].padStart(2, '0')}`;
+    if (isWorkingOnly && (isWeekendISO(startIso) || holidaySet.has(startIso))) {
+      return 0;
+    }
+    return 0.5;
+  }
+
+  // ประเภทที่นับต่อเนื่อง (รวมเสาร์-อาทิตย์ และวันหยุดทุกวัน)
+  if (!isWorkingOnly) {
+    const diffDays = Math.round((endUtc - startUtc) / (1000 * 60 * 60 * 24)) + 1;
+    return diffDays > 0 ? diffDays : 1;
+  }
+
+  // ประเภทที่นับเฉพาะวันทำการ (ไม่รวมเสาร์-อาทิตย์ และวันหยุดที่ Admin กำหนด)
+  let count = 0;
+  const cur = new Date(startUtc);
+  const maxLoop = 2000;
+  let steps = 0;
+  while (cur.getTime() <= endUtc && steps < maxLoop) {
+    const dow = cur.getUTCDay();
+    const iso = `${cur.getUTCFullYear()}-${String(cur.getUTCMonth() + 1).padStart(2, '0')}-${String(cur.getUTCDate()).padStart(2, '0')}`;
+    if (dow !== 0 && dow !== 6 && !holidaySet.has(iso)) {
+      count += 1;
+    }
+    cur.setUTCDate(cur.getUTCDate() + 1);
+    steps += 1;
+  }
+  return count;
+}
+

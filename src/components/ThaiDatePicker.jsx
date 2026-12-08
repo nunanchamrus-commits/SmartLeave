@@ -36,6 +36,7 @@ export default function ThaiDatePicker({
   max,
   disabled = false,
   disableHolidays = true,
+  disableWeekends = false,
   className = '',
   placeholder = 'เลือกวันที่ (พ.ศ.)',
 }) {
@@ -113,11 +114,17 @@ export default function ThaiDatePicker({
     }
   };
 
+  const isWeekendDay = (y, m, d) => {
+    const dow = new Date(y, m, d).getDay();
+    return dow === 0 || dow === 6;
+  };
+
   const handleSelectDay = (day) => {
     const iso = toISO(viewYear, viewMonth, day);
     if (min && iso < min) return;
     if (max && iso > max) return;
     if (disableHolidays && holidaysMap[iso]) return;
+    if (disableWeekends && isWeekendDay(viewYear, viewMonth, day)) return;
     if (onChange) onChange(iso);
     setOpen(false);
   };
@@ -126,6 +133,7 @@ export default function ThaiDatePicker({
     if (min && todayISO < min) return;
     if (max && todayISO > max) return;
     if (disableHolidays && holidaysMap[todayISO]) return;
+    if (disableWeekends && isWeekendDay(now.getFullYear(), now.getMonth(), now.getDate())) return;
     setViewYear(now.getFullYear());
     setViewMonth(now.getMonth());
     if (onChange) onChange(todayISO);
@@ -225,14 +233,21 @@ export default function ThaiDatePicker({
               const isToday = todayISO === iso;
               const holiday = disableHolidays ? holidaysMap[iso] : null;
               const isHoliday = Boolean(holiday);
-              const isDisabled = Boolean((min && iso < min) || (max && iso > max) || isHoliday);
+              const isWeekend = disableWeekends && isWeekendDay(viewYear, viewMonth, day);
+              const isDisabled = Boolean((min && iso < min) || (max && iso > max) || isHoliday || isWeekend);
               return (
                 <button
                   type="button"
                   key={iso}
                   disabled={isDisabled}
                   onClick={() => handleSelectDay(day)}
-                  title={holiday ? `วันหยุดราชการ: ${holiday.name} (ไม่สามารถขอลาได้)` : undefined}
+                  title={
+                    holiday
+                      ? `วันหยุด: ${holiday.name} (ไม่สามารถเลือกได้)`
+                      : isWeekend
+                      ? 'วันเสาร์-อาทิตย์ (ประเภทลานี้นับเฉพาะวันทำการ)'
+                      : undefined
+                  }
                   className={`relative h-8 w-8 mx-auto rounded-lg text-xs font-medium flex items-center justify-center transition-all ${
                     isSelected
                       ? 'bg-[#2F855A] text-white font-bold shadow-xs'
@@ -258,7 +273,12 @@ export default function ThaiDatePicker({
               <button
                 type="button"
                 onClick={handleSelectToday}
-                disabled={Boolean((min && todayISO < min) || (max && todayISO > max) || (disableHolidays && holidaysMap[todayISO]))}
+                disabled={Boolean(
+                  (min && todayISO < min) ||
+                    (max && todayISO > max) ||
+                    (disableHolidays && holidaysMap[todayISO]) ||
+                    (disableWeekends && isWeekendDay(now.getFullYear(), now.getMonth(), now.getDate()))
+                )}
                 className="text-emerald-700 hover:text-emerald-900 font-bold disabled:opacity-40"
               >
                 วันนี้ ({formatThaiDateBE(todayISO)})

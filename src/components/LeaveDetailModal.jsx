@@ -26,6 +26,8 @@ import {
   getLastLeaveDateISO,
   isLeaveCancellable,
   getTodayThaiISO,
+  isWorkingDaysLeaveType,
+  calculateLeaveDaysCount,
 } from '../utils/thaiDate';
 import ThaiDatePicker from './ThaiDatePicker';
 import ValidationAlertModal from './ValidationAlertModal';
@@ -156,14 +158,16 @@ export default function LeaveDetailModal() {
     setIsEditing(true);
   };
 
-  const calcInclusiveDays = (startIso, endIso, prevDays = 1) => {
+  const calcEditDays = (typeKey, startIso, endIso, prevDays = 1) => {
     if (!startIso || !endIso) return prevDays || 1;
-    if (startIso === endIso && Number(prevDays) === 0.5) return 0.5;
-    const s = new Date(startIso);
-    const e = new Date(endIso);
-    if (Number.isNaN(s.getTime()) || Number.isNaN(e.getTime())) return prevDays || 1;
-    const diff = Math.round((e - s) / (1000 * 60 * 60 * 24)) + 1;
-    return diff > 0 ? diff : 1;
+    const isHalf = startIso === endIso && Number(prevDays) === 0.5 && ['vacation', 'personal', 'sick'].includes(typeKey);
+    return calculateLeaveDaysCount({
+      typeKey,
+      startDate: startIso,
+      endDate: endIso,
+      durationMode: isHalf ? 'half-morning' : 'full',
+      customHolidays: customHolidays || [],
+    });
   };
 
   const handleSaveEdit = async (e) => {
@@ -203,25 +207,27 @@ export default function LeaveDetailModal() {
       return;
     }
 
-    // ตรวจสอบวันหยุดราชการ: บล็อกไม่ให้เลือกวันหยุดราชการ
-    if (editForm.startDate) {
-      const year = parseInt(editForm.startDate.slice(0, 4), 10);
-      const hMap = getHolidaysMap(year, customHolidays || []);
-      if (hMap[editForm.startDate]) {
-        const msg = `ไม่สามารถเลือกวันลาในวันหยุดราชการได้ (${hMap[editForm.startDate].name})`;
-        if (showToast) showToast(msg, 'error');
-        setValidationAlert({ isOpen: true, title: 'ไม่สามารถเลือกวันหยุดราชการได้', message: msg, items: [] });
-        return;
+    // ตรวจสอบวันหยุดเฉพาะประเภทที่นับเฉพาะวันทำการ (ลาป่วย, ลากิจ, ลาช่วยเหลือภริยาฯ, ลาพักผ่อน)
+    if (isWorkingDaysLeaveType(editForm.typeKey)) {
+      if (editForm.startDate) {
+        const year = parseInt(editForm.startDate.slice(0, 4), 10);
+        const hMap = getHolidaysMap(year, customHolidays || []);
+        if (hMap[editForm.startDate]) {
+          const msg = `ไม่สามารถเลือกวันลาในวันหยุดได้ (${hMap[editForm.startDate].name})`;
+          if (showToast) showToast(msg, 'error');
+          setValidationAlert({ isOpen: true, title: 'ไม่สามารถเลือกวันหยุดได้', message: msg, items: [] });
+          return;
+        }
       }
-    }
-    if (editForm.endDate) {
-      const year = parseInt(editForm.endDate.slice(0, 4), 10);
-      const hMap = getHolidaysMap(year, customHolidays || []);
-      if (hMap[editForm.endDate]) {
-        const msg = `ไม่สามารถเลือกวันลาในวันหยุดราชการได้ (${hMap[editForm.endDate].name})`;
-        if (showToast) showToast(msg, 'error');
-        setValidationAlert({ isOpen: true, title: 'ไม่สามารถเลือกวันหยุดราชการได้', message: msg, items: [] });
-        return;
+      if (editForm.endDate) {
+        const year = parseInt(editForm.endDate.slice(0, 4), 10);
+        const hMap = getHolidaysMap(year, customHolidays || []);
+        if (hMap[editForm.endDate]) {
+          const msg = `ไม่สามารถเลือกวันลาในวันหยุดได้ (${hMap[editForm.endDate].name})`;
+          if (showToast) showToast(msg, 'error');
+          setValidationAlert({ isOpen: true, title: 'ไม่สามารถเลือกวันหยุดได้', message: msg, items: [] });
+          return;
+        }
       }
     }
 
@@ -363,7 +369,14 @@ export default function LeaveDetailModal() {
                 <label className="block font-semibold text-slate-700 mb-1">ประเภทการลา</label>
                 <select
                   value={editForm.typeKey}
-                  onChange={(e) => setEditForm({ ...editForm, typeKey: e.target.value })}
+                  onChange={(e) => {
+                    const nextType = e.target.value;
+                    setEditForm((prev) => ({
+                      ...prev,
+                      typeKey: nextType,
+                      days: calcEditDays(nextType, prev.startDate, prev.endDate, prev.days),
+                    }));
+                  }}
                   className="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl outline-none focus:ring-2 focus:ring-emerald-500/20 text-slate-800 cursor-pointer"
                 >
                   <option value="vacation">ลาพักผ่อน</option>
@@ -395,6 +408,8 @@ export default function LeaveDetailModal() {
                   </label>
                   <ThaiDatePicker
                     value={editForm.startDate}
+                    disableHolidays={isWorkingDaysLeaveType(editForm.typeKey)}
+                    disableWeekends={isWorkingDaysLeaveType(editForm.typeKey)}
                     onChange={(val) =>
                       setEditForm((prev) => {
                         const nextEnd = prev.endDate && val <= prev.endDate ? prev.endDate : val;
@@ -402,7 +417,7 @@ export default function LeaveDetailModal() {
                           ...prev,
                           startDate: val,
                           endDate: nextEnd,
-                          days: calcInclusiveDays(val, nextEnd, prev.days),
+                          days: calcEditDays(prev.typeKey, val, nextEnd, prev.days),
                         };
                       })
                     }
@@ -415,11 +430,13 @@ export default function LeaveDetailModal() {
                   <ThaiDatePicker
                     value={editForm.endDate}
                     min={editForm.startDate}
+                    disableHolidays={isWorkingDaysLeaveType(editForm.typeKey)}
+                    disableWeekends={isWorkingDaysLeaveType(editForm.typeKey)}
                     onChange={(val) =>
                       setEditForm((prev) => ({
                         ...prev,
                         endDate: val,
-                        days: calcInclusiveDays(prev.startDate, val, prev.days),
+                        days: calcEditDays(prev.typeKey, prev.startDate, val, prev.days),
                       }))
                     }
                   />
