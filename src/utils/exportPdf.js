@@ -130,8 +130,6 @@ export const PDF_LAYOUT_DEFAULTS = {
     cancelEnd: { label: 'วันที่สิ้นสุดยกเลิก', x: 212.0, y: 488.5 },
     cancelDays: { label: 'จำนวนวันยกเลิก', x: 358.3, y: 488.5 },
     signName: { label: 'ชื่อผู้ลงนาม', x: 406.8, y: 423.5 },
-    checkApproved: { label: 'ติ๊ก อนุญาต', x: 166.6, y: 222.0, type: 'check' },
-    checkRejected: { label: 'ติ๊ก ไม่อนุญาต', x: 235.3, y: 222.0, type: 'check' },
     approverName: { label: 'ชื่อผู้อนุมัติ', x: 400.7, y: 130.0 },
     approverDept: { label: 'หน่วยงานผู้อนุมัติ', x: 404.6, y: 113.0 },
     approverDay: { label: 'วันที่อนุมัติ (วัน)', x: 331.8, y: 96.0 },
@@ -148,8 +146,6 @@ export const PDF_LAYOUT_DEFAULTS = {
     department: { label: 'สังกัด', x: 118.0, y: 613.5, align: 'left' },
     birthDate: { label: 'เกิดวันที่', x: 205.8, y: 594.5 },
     govStartDate: { label: 'เข้ารับราชการเมื่อวันที่', x: 464.1, y: 594.5 },
-    checkNever: { label: 'ติ๊ก ยังไม่เคยอุปสมบท', x: 178.1, y: 577.5, type: 'check' },
-    checkEver: { label: 'ติ๊ก เคยอุปสมบท', x: 260.0, y: 577.5, type: 'check' },
     templeName: { label: 'อุปสมบท ณ วัด', x: 187.8, y: 556.5 },
     templeLoc: { label: 'วัดตั้งอยู่ ณ', x: 352.1, y: 556.5 },
     ordainDate: { label: 'กำหนดวันที่อุปสมบท', x: 500.1, y: 556.5 },
@@ -169,8 +165,6 @@ export const PDF_LAYOUT_DEFAULTS = {
     title: { label: 'ตำแหน่ง', x: 471.0, y: 637.0 },
     department: { label: 'สังกัด', x: 118.0, y: 618.0, align: 'left' },
     govStartDate: { label: 'เข้ารับราชการเมื่อวันที่', x: 188.0, y: 599.5, align: 'left' },
-    checkNever: { label: 'ติ๊ก ยังไม่เคยไปฮัจย์', x: 178.1, y: 582.0, type: 'check' },
-    checkEver: { label: 'ติ๊ก เคยไปฮัจย์', x: 260.0, y: 582.0, type: 'check' },
     startDate: { label: 'ตั้งแต่วันที่', x: 480.3, y: 561.0 },
     endDate: { label: 'ถึงวันที่', x: 200.8, y: 542.0 },
     thisDays: { label: 'มีกำหนด (วัน)', x: 343.0, y: 542.0 },
@@ -1881,11 +1875,6 @@ export async function generateOrdinationPdfBytes(req, options = {}) {
     page.drawText(str, { x, y, size, font, color: inkColor });
   };
 
-  const drawCheck = (cx, cy) => {
-    page.drawLine({ start: { x: cx - 3.2, y: cy + 0.2 }, end: { x: cx - 0.6, y: cy - 2.6 }, thickness: 1.6, color: inkColor });
-    page.drawLine({ start: { x: cx - 0.6, y: cy - 2.6 }, end: { x: cx + 4.0, y: cy + 3.4 }, thickness: 1.6, color: inkColor });
-  };
-
   const now = new Date();
   const appliedParts = parseDateParts(req.appliedDate, now);
   const startParts = parseDateParts(req.startDate, now);
@@ -1909,11 +1898,7 @@ export async function generateOrdinationPdfBytes(req, options = {}) {
   if (req.birthDate) drawFittedCentered(req.birthDate, L.birthDate.x, L.birthDate.y, L.birthDate.size, 158);
   if (req.govStartDate) drawFittedCentered(req.govStartDate, L.govStartDate.x, L.govStartDate.y, L.govStartDate.size, 160);
 
-  if (req.hasOrdainedBefore === true) {
-    drawCheck(L.checkEver.x, L.checkEver.y);
-  } else if (req.hasOrdainedBefore === false) {
-    drawCheck(L.checkNever.x, L.checkNever.y);
-  }
+  // ไม่ติ๊ก "เคย" หรือ "ยังไม่เคย" อุปสมบทอัตโนมัติ เพื่อให้พิมพ์แล้วติ๊กด้วยมือเอง
 
   if (req.templeName) drawFittedCentered(req.templeName, L.templeName.x, L.templeName.y, L.templeName.size, 144);
   if (req.templeLoc) drawFittedCentered(req.templeLoc, L.templeLoc.x, L.templeLoc.y, L.templeLoc.size, 98);
@@ -1975,11 +1960,6 @@ export async function generateHajjPdfBytes(req, options = {}) {
     page.drawText(str, { x, y, size, font, color: inkColor });
   };
 
-  const drawCheck = (cx, cy) => {
-    page.drawLine({ start: { x: cx - 3.2, y: cy + 0.2 }, end: { x: cx - 0.6, y: cy - 2.6 }, thickness: 1.6, color: inkColor });
-    page.drawLine({ start: { x: cx - 0.6, y: cy - 2.6 }, end: { x: cx + 4.0, y: cy + 3.4 }, thickness: 1.6, color: inkColor });
-  };
-
   const now = new Date();
   const appliedParts = parseDateParts(req.appliedDate, now);
   const startParts = parseDateParts(req.startDate, now);
@@ -2002,11 +1982,7 @@ export async function generateHajjPdfBytes(req, options = {}) {
 
   if (req.govStartDate) drawFittedLeft(req.govStartDate, L.govStartDate.x, L.govStartDate.y, L.govStartDate.size, 354);
 
-  if (req.hasHajjBefore === true) {
-    drawCheck(L.checkEver.x, L.checkEver.y);
-  } else if (req.hasHajjBefore === false) {
-    drawCheck(L.checkNever.x, L.checkNever.y);
-  }
+  // ไม่ติ๊ก "เคย" หรือ "ยังไม่เคย" ไปประกอบพิธีฮัจย์อัตโนมัติ เพื่อให้พิมพ์แล้วติ๊กด้วยมือเอง
 
   const startStr = `${startParts.day} ${startParts.month} ${startParts.year}`;
   const endStr = `${endParts.day} ${endParts.month} ${endParts.year}`;
@@ -2186,21 +2162,6 @@ export async function generateCancelLeavePdfBytes(req, options = {}) {
     page.drawText(str, { x, y, size, font: f, color: inkColor });
   };
 
-  const drawCheck = (cx, cy, color = inkColor) => {
-    page.drawLine({
-      start: { x: cx - 3.2, y: cy + 0.2 },
-      end: { x: cx - 0.6, y: cy - 2.6 },
-      thickness: 1.65,
-      color,
-    });
-    page.drawLine({
-      start: { x: cx - 0.6, y: cy - 2.6 },
-      end: { x: cx + 4.2, y: cy + 3.6 },
-      thickness: 1.65,
-      color,
-    });
-  };
-
   const now = new Date();
   const reqTime = req.cancelRequestedAt || req.cancelDate || req.appliedDate || now;
   const appliedParts = parseDateParts(reqTime, now);
@@ -2268,24 +2229,14 @@ export async function generateCancelLeavePdfBytes(req, options = {}) {
   // 8. Applicant Signature (ลงชื่อ ... (ชื่อเต็ม))
   drawFittedCentered(data.employeeName, L.signName.x, L.signName.y, L.signName.size, 136);
 
-  // 9. Supervisor Opinion & Command Checkbox (หากได้รับการพิจารณาแล้ว)
-  const isCancelApproved =
+  // 9. Supervisor Opinion & Command (ไม่ติ๊ก อนุญาต/ไม่อนุญาต อัตโนมัติ เพื่อให้พิมพ์แล้วติ๊กด้วยมือเอง)
+  const isCancelDecided =
     req.cancelStatus === 'approved' ||
     req.cancelStatus === 'อนุมัติ' ||
-    (req.status === 'ยกเลิกวันลา' && req.cancelStatus !== 'rejected');
-  const isCancelRejected = req.cancelStatus === 'rejected';
+    req.cancelStatus === 'rejected' ||
+    req.status === 'ยกเลิกวันลา';
 
-  if (isCancelApproved) {
-    drawCheck(L.checkApproved.x, L.checkApproved.y);
-    const approverName = req.cancelApprover || req.approver || 'นายทะเบียน สหกรณ์เจริญ';
-    drawFittedCentered(approverName, L.approverName.x, L.approverName.y, L.approverName.size, 126);
-    drawFittedCentered('สหกรณ์จังหวัดขอนแก่น', L.approverDept.x, L.approverDept.y, L.approverDept.size, 130);
-    const decParts = parseDateParts(req.cancelDecidedAt || now, now);
-    drawFittedCentered(String(decParts.day), L.approverDay.x, L.approverDay.y, L.approverDay.size, 19);
-    drawFittedCentered(String(decParts.month), L.approverMonth.x, L.approverMonth.y, L.approverMonth.size, 52);
-    drawFittedCentered(String(decParts.year), L.approverYear.x, L.approverYear.y, L.approverYear.size, 24);
-  } else if (isCancelRejected) {
-    drawCheck(L.checkRejected.x, L.checkRejected.y);
+  if (isCancelDecided) {
     const approverName = req.cancelApprover || req.approver || 'นายทะเบียน สหกรณ์เจริญ';
     drawFittedCentered(approverName, L.approverName.x, L.approverName.y, L.approverName.size, 126);
     drawFittedCentered('สหกรณ์จังหวัดขอนแก่น', L.approverDept.x, L.approverDept.y, L.approverDept.size, 130);
@@ -2767,7 +2718,6 @@ export async function generateSamplePdfBytes(formKey, layoutOverrides = null) {
         days: 15,
         startDate: '2026-04-10',
         endDate: '2026-04-24',
-        hasOrdainedBefore: false,
       },
       { layoutOverrides }
     );
@@ -2783,7 +2733,6 @@ export async function generateSamplePdfBytes(formKey, layoutOverrides = null) {
         days: 30,
         startDate: '2026-05-01',
         endDate: '2026-05-30',
-        hasHajjBefore: false,
       },
       { layoutOverrides }
     );
