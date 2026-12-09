@@ -14,7 +14,7 @@ import {
   Users,
 } from 'lucide-react';
 import { useLeave } from '../../context/LeaveContext';
-import { downloadLeaveSlipPdf, downloadCancelLeaveSlipPdf } from '../../utils/exportPdf';
+import { downloadLeaveSlipPdf, downloadCancelLeaveSlipPdf, formatPdfRequestId } from '../../utils/exportPdf';
 import { getFiscalYearInfo, isDateInFiscalYear, isDateInFiscalRound } from '../../utils/thaiDate';
 import EmptyState from '../EmptyState';
 
@@ -101,7 +101,7 @@ export default function LeaveHistoryView() {
     setDownloadingId(req.id);
     try {
       await downloadLeaveSlipPdf(req);
-      if (showToast) showToast(`ส่งออกใบลา ${req.id} เป็น PDF สำเร็จ`, 'success');
+      if (showToast) showToast(`ส่งออกใบลา ${formatPdfRequestId(req) || req.id} เป็น PDF สำเร็จ`, 'success');
     } catch (e) {
       console.error(e);
       if (showToast) showToast('เกิดข้อผิดพลาดในการดาวน์โหลด PDF', 'error');
@@ -113,7 +113,7 @@ export default function LeaveHistoryView() {
   const exportToCSV = () => {
     const headers = ['รหัส', 'ชื่อผู้ขอ', 'ประเภทการลา', 'ช่วงวันที่', 'จำนวนวัน', 'สถานะ', 'เหตุผล'];
     const rows = filteredRequests.map((r) => [
-      r.id,
+      formatPdfRequestId(r) || r.id,
       r.employeeName,
       r.type,
       `"${r.dateRange}"`,

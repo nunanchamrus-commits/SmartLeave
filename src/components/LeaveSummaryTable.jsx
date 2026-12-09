@@ -36,12 +36,18 @@ export const ALL_LEAVE_TYPES = [
   'ลาไปฟื้นฟูสมรรถภาพด้านอาชีพ',
 ];
 
-// Helper formatting request ID to SL-XXXX
+// Helper formatting request ID to SL-0000 (เช่น SL-0001, SL-0015)
 export const formatRequestId = (id) => {
-  if (!id) return '-';
-  const str = String(id);
+  if (id === undefined || id === null || id === '') return '-';
+  const str = String(id).trim();
+  if (!str) return '-';
+  if (str.toUpperCase() === 'PREVIEW') return 'SL-0000';
+  const slMatch = str.match(/^SL-(\d+)$/i);
+  if (slMatch) return `SL-${slMatch[1].padStart(4, '0')}`;
+  const reqMatch = str.match(/^req-(\d+)$/i);
+  if (reqMatch) return `SL-${reqMatch[1].padStart(4, '0')}`;
+  if (/^\d+$/.test(str)) return `SL-${str.padStart(4, '0')}`;
   if (str.startsWith('SL-') || str.startsWith('sl-')) return str.toUpperCase();
-  if (str.startsWith('req-')) return `SL-${str.slice(4)}`;
   return `SL-${str}`;
 };
 

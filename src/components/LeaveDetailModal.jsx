@@ -18,7 +18,7 @@ import {
   Edit3,
 } from 'lucide-react';
 import { useLeave } from '../context/LeaveContext';
-import { downloadLeaveSlipPdf, downloadCancelLeaveSlipPdf } from '../utils/exportPdf';
+import { downloadLeaveSlipPdf, downloadCancelLeaveSlipPdf, formatPdfRequestId } from '../utils/exportPdf';
 import { getHolidaysMap } from '../data/holidays';
 import {
   formatThaiDateRangeBE,
@@ -326,7 +326,7 @@ export default function LeaveDetailModal() {
               <h3 className="font-bold text-base font-prompt">
                 {isEditing ? 'แก้ไขรายละเอียดคำขอลา' : 'รายละเอียดคำขอลา'}
               </h3>
-              <p className="text-[11px] text-emerald-200/80">รหัสคำขอ: {req.id}</p>
+              <p className="text-[11px] text-emerald-200/80">เลขที่คำขอ: {formatPdfRequestId(req) || req.id}</p>
             </div>
           </div>
           <div className="flex items-center space-x-1.5">

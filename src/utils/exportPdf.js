@@ -254,16 +254,20 @@ export function savePdfLayoutsToLocal(layouts) {
 }
 
 /**
- * แปลงรหัสคำขอเป็นรูปแบบเลขที่คำขอสำหรับแสดงมุมซ้ายบนของใบลา PDF (เช่น SL-15)
+ * แปลงรหัสคำขอเป็นรูปแบบเลขที่คำขอ SL-0000 (เช่น SL-0001, SL-0015)
  */
-function formatPdfRequestId(req) {
-  const raw = req?.id;
+export function formatPdfRequestId(reqOrId) {
+  const raw = reqOrId && typeof reqOrId === 'object' ? reqOrId.id : reqOrId;
   if (raw === undefined || raw === null) return '';
   const str = String(raw).trim();
   if (!str) return '';
-  if (str.toUpperCase() === 'PREVIEW') return 'รอออกเลขที่';
+  if (str.toUpperCase() === 'PREVIEW') return 'SL-0000';
+  const slMatch = str.match(/^SL-(\d+)$/i);
+  if (slMatch) return `SL-${slMatch[1].padStart(4, '0')}`;
+  const reqMatch = str.match(/^req-(\d+)$/i);
+  if (reqMatch) return `SL-${reqMatch[1].padStart(4, '0')}`;
+  if (/^\d+$/.test(str)) return `SL-${str.padStart(4, '0')}`;
   if (str.startsWith('SL-') || str.startsWith('sl-')) return str.toUpperCase();
-  if (str.startsWith('req-')) return `SL-${str.slice(4)}`;
   return `SL-${str}`;
 }
 
@@ -1668,7 +1672,7 @@ export function generateGovernmentVacationLeaveHTML(req) {
       <!-- Watermark Footer -->
       <div style="margin-top: 16px; padding-top: 6px; border-top: 1px dashed #cbd5e1; font-size: 9pt; color: #94a3b8; display: flex; justify-content: space-between;">
         <span>แบบใบลาพักผ่อน • สำนักงานสหกรณ์จังหวัดขอนแก่น (ระบบ SmartLeave)</span>
-        <span>เลขที่อ้างอิง: ${req.id} • วันที่พิมพ์ ${appliedParts.day} ${appliedParts.month} ${appliedParts.year}</span>
+        <span>เลขที่อ้างอิง: ${formatPdfRequestId(req) || req.id} • วันที่พิมพ์ ${appliedParts.day} ${appliedParts.month} ${appliedParts.year}</span>
       </div>
     </div>
   `;
@@ -1722,7 +1726,7 @@ export function generateStandardElectronicLeaveSlipHTML(req) {
           </div>
         </div>
         <div style="text-align: right; font-size: 11px; color: #64748b; line-height: 1.6;">
-          <div>เลขที่เอกสาร: <strong style="color: #0f172a; font-size: 13px;">${req.id}</strong></div>
+          <div>เลขที่เอกสาร: <strong style="color: #0f172a; font-size: 13px;">${formatPdfRequestId(req) || req.id}</strong></div>
           <div>วันที่พิมพ์: <strong>${printParts.day} ${printParts.month} ${printParts.year}</strong></div>
           <div>เวลาที่พิมพ์: <strong>${printTime} น.</strong></div>
         </div>
@@ -1831,7 +1835,7 @@ export function generateStandardElectronicLeaveSlipHTML(req) {
       <!-- Watermark Footer -->
       <div style="margin-top: 36px; padding-top: 12px; border-top: 1px dashed #cbd5e1; display: flex; justify-content: space-between; align-items: center; font-size: 10px; color: #94a3b8;">
         <div>🔒 สำนักงานสหกรณ์จังหวัดขอนแก่น • ระบบบริหารจัดการวันเวลาของการลา SmartLeave</div>
-        <div>รหัสอ้างอิง: SL-${req.id}-${now.getTime().toString(36).toUpperCase()}</div>
+        <div>รหัสอ้างอิง: ${formatPdfRequestId(req) || `SL-${req.id}`}-${now.getTime().toString(36).toUpperCase()}</div>
       </div>
     </div>
   `;
@@ -2314,7 +2318,8 @@ export async function generateCancelLeavePdfBytes(req, options = {}) {
  */
 export async function downloadCancelLeaveSlipPdf(req) {
   const empName = (req.employeeName || 'พนักงาน').replace(/\s+/g, '_');
-  const filename = `ใบขอยกเลิกวันลา_${req.id || Date.now()}_${empName}.pdf`;
+  const reqCode = formatPdfRequestId(req) || req.id || Date.now();
+  const filename = `ใบขอยกเลิกวันลา_${reqCode}_${empName}.pdf`;
 
   try {
     const pdfBytes = await generateCancelLeavePdfBytes(req);
@@ -2338,7 +2343,8 @@ export async function downloadCancelLeaveSlipPdf(req) {
  * Open Print/Preview Window for Cancel Leave PDF
  */
 export async function printCancelLeaveSlip(req) {
-  const title = `ใบขอยกเลิกวันลา_${req.id || Date.now()}`;
+  const reqCode = formatPdfRequestId(req) || req.id || Date.now();
+  const title = `ใบขอยกเลิกวันลา_${reqCode}`;
   const printWindow = window.open('', '_blank');
 
   if (printWindow) {
@@ -2380,7 +2386,8 @@ export async function downloadLeaveSlipPdf(req, options = {}) {
   const category = getLeaveCategory(req);
   const cleanName = (req.employeeName || 'ผู้ขอลา').replace(/\s+/g, '_');
   const filenamePrefix = getSlipFilenamePrefix(category);
-  const filename = `${filenamePrefix}_${req.id}_${cleanName}.pdf`;
+  const reqCode = formatPdfRequestId(req) || req.id;
+  const filename = `${filenamePrefix}_${reqCode}_${cleanName}.pdf`;
 
   const useOfficialTemplate =
     category === 'vacation' ||
@@ -2582,7 +2589,7 @@ export async function downloadLeaveSummaryPdf(
       .map(
         (r, i) => `
     <tr style="border-bottom: 1px solid #f1f5f9; ${i % 2 === 0 ? 'background: #ffffff;' : 'background: #f8fafc;'}">
-      <td style="padding: 7px 10px; font-weight: 600; font-size: 11px;">${r.id}</td>
+      <td style="padding: 7px 10px; font-weight: 600; font-size: 11px;">${formatPdfRequestId(r) || r.id}</td>
       <td style="padding: 7px 10px; font-size: 11px;">${r.employeeName || '-'}</td>
       <td style="padding: 7px 10px; font-size: 11px; color: #15803d; font-weight: 600;">${r.type}</td>
       <td style="padding: 7px 10px; font-size: 11px;">${r.dateRange}</td>

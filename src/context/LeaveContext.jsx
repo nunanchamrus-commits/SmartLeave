@@ -1523,7 +1523,13 @@ export function LeaveProvider({ children }) {
     mutationEpochRef.current += 1;
     const now = new Date();
     const submissionTimeFormatted = formatThaiDateTime(now);
-    const id = `req-${Date.now()}`;
+    const baseRequests = leaveRequestsRef.current;
+    const maxNumericId = (baseRequests || []).reduce((max, r) => {
+      const m = String(r?.id ?? '').match(/(\d+)$/);
+      const num = m ? Number(m[1]) : 0;
+      return Number.isFinite(num) && num < 1000000000 && num > max ? num : max;
+    }, 0);
+    const id = maxNumericId + 1;
     const newReq = {
       id,
       userId: currentUser?.raw_id || cleanNumericUserId(currentUser?.id) || undefined,
@@ -1540,7 +1546,6 @@ export function LeaveProvider({ children }) {
       ...newRequestData,
     };
 
-    const baseRequests = leaveRequestsRef.current;
     const updated = [newReq, ...baseRequests];
     setLeaveRequests(updated);
     leaveRequestsRef.current = updated;

@@ -1,6 +1,7 @@
 import React, { useState, useEffect } from 'react';
 import { Check, X, Clock, AlertCircle } from 'lucide-react';
 import ValidationAlertModal from './ValidationAlertModal';
+import { formatPdfRequestId } from '../utils/exportPdf';
 
 export default function StatusConfirmModal({
   isOpen,
@@ -101,7 +102,7 @@ export default function StatusConfirmModal({
         <div className={`px-4 sm:px-6 py-3.5 sm:py-4 flex items-center justify-between text-white ${headerBg}`}>
           <div>
             <h3 className="font-bold text-base font-prompt">{titleText}</h3>
-            <p className="text-[11px] opacity-80">รหัสคำขอ: {req.id}</p>
+            <p className="text-[11px] opacity-80">เลขที่คำขอ: {formatPdfRequestId(req) || req.id}</p>
           </div>
           <button
             type="button"

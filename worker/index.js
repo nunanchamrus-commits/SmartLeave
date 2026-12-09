@@ -306,17 +306,29 @@ function resolvePositionValue(title, position, fallback = null) {
   return fallback;
 }
 
+function formatRequestCode(requestId, requestNo = '') {
+  if (requestId !== undefined && requestId !== null && /^\d+$/.test(String(requestId).trim())) {
+    return `SL-${String(requestId).trim().padStart(4, '0')}`;
+  }
+  const str = String(requestNo || '').trim();
+  const slMatch = str.match(/^SL-(\d+)$/i);
+  if (slMatch) return `SL-${slMatch[1].padStart(4, '0')}`;
+  return str || 'SL-0000';
+}
+
 async function findLeaveRequest(db, rawLeaveId) {
   const cleanId = String(rawLeaveId || '').trim();
   if (!cleanId) return null;
-  if (/^\d+$/.test(cleanId)) {
+  const slNumMatch = cleanId.match(/^SL-0*(\d+)$/i);
+  const numericCandidate = /^\d+$/.test(cleanId) ? Number(cleanId) : (slNumMatch ? Number(slNumMatch[1]) : null);
+  if (numericCandidate !== null && Number.isFinite(numericCandidate)) {
     const byId = await db.prepare(`
       SELECT lr.*, lt.name_th as type_name
       FROM leave_requests lr
       LEFT JOIN leave_types lt ON lr.leave_type_id = lt.leave_type_id
       WHERE lr.request_id = ? OR lr.request_no = ?
       LIMIT 1
-    `).bind(Number(cleanId), cleanId).first().catch(() => null);
+    `).bind(numericCandidate, cleanId).first().catch(() => null);
     if (byId) return byId;
   }
   return await db.prepare(`
@@ -502,7 +514,7 @@ async function createLeaveStatusNotification(db, reqInfo, displayStatus, remark 
         : displayStatus === 'ยังไม่ยื่นเอกสาร'
           ? 'warning'
           : 'pending';
-  const reqNoText = reqInfo.request_no || `#${reqInfo.request_id}`;
+  const reqNoText = formatRequestCode(reqInfo.request_id, reqInfo.request_no);
   const typeText = reqInfo.type_name ? ` (${reqInfo.type_name})` : '';
   const dateText = reqInfo.start_date
     ? formatThaiDateRangeBE(reqInfo.start_date, reqInfo.end_date, reqInfo.total_days)
@@ -1325,7 +1337,7 @@ async function notifyAdminNewLeaveRequestEmail({ env, reqInfo, requester, baseUr
       return;
     }
 
-    const reqNo = reqInfo.request_no || 'LV-NEW';
+    const reqNo = formatRequestCode(reqInfo.request_id, reqInfo.request_no);
     const requesterName = requester?.name || 'เจ้าหน้าที่';
     const typeName = reqInfo.type_name || 'การลา';
     const totalDays = Number(reqInfo.total_days || 1);
@@ -1381,7 +1393,7 @@ async function notifyUserLeaveDecisionEmail({ env, reqInfo, displayStatus, remar
     }
 
     const userName = `${user.prefix || ''}${user.first_name || ''} ${user.last_name || ''}`.trim() || user.english_name || 'ผู้ใช้งาน';
-    const reqNo = reqInfo.request_no || `#${reqInfo.request_id}`;
+    const reqNo = formatRequestCode(reqInfo.request_id, reqInfo.request_no);
     let typeName = reqInfo.type_name || '';
     if (!typeName && reqInfo.leave_type_id) {
       const lt = await env.DB.prepare('SELECT name_th FROM leave_types WHERE leave_type_id = ?').bind(reqInfo.leave_type_id).first().catch(() => null);
@@ -3513,7 +3525,7 @@ export async function onRequest(context) {
       const body = await request.json().catch(() => ({}));
       const { typeKey, startDate, endDate, days, reason, substitute, status, attachment, attachmentName, attachmentUrl } = body;
 
-      const reqNo = `LV-${new Date().getFullYear()}-${Math.floor(1000 + Math.random() * 9000)}`;
+      const tempReqNo = `TMP-${Date.now()}-${Math.floor(1000 + Math.random() * 9000)}`;
 
       // หา leave_type_id จาก code
       const leaveType = await env.DB.prepare('SELECT leave_type_id, name_th FROM leave_types WHERE code = ?')
@@ -3600,7 +3612,7 @@ export async function onRequest(context) {
         )
         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, CASE WHEN ? = 'approved' THEN datetime('now', '+7 hours') ELSE NULL END, datetime('now', '+7 hours'), datetime('now', '+7 hours'))
       `).bind(
-        reqNo,
+        tempReqNo,
         userId,
         typeId,
         safeStart,
@@ -3616,7 +3628,12 @@ export async function onRequest(context) {
         mapped.dbStatus
       ).run();
 
-      const createdId = insertRes.meta?.last_row_id || reqNo;
+      const createdId = insertRes.meta?.last_row_id || tempReqNo;
+      const reqNo = formatRequestCode(createdId, tempReqNo);
+      if (insertRes.meta?.last_row_id) {
+        await env.DB.prepare('UPDATE leave_requests SET request_no = ? WHERE request_id = ?')
+          .bind(reqNo, insertRes.meta.last_row_id).run().catch(() => { });
+      }
 
       if (mapped.dbStatus === 'approved') {
         const fiscalYear = extractFiscalYear(safeStart);
@@ -3980,7 +3997,7 @@ export async function onRequest(context) {
       await createLeaveStatusNotification(env.DB, reqInfo, 'อนุมัติ', remarkText, env, new URL(request.url).origin);
 
       // ทำเครื่องหมายแจ้งเตือนคำขอนี้ในฝั่ง Admin เป็นอ่านแล้วอัตโนมัติ
-      const reqCode = reqInfo.request_no || `REQ-${reqInfo.request_id}`;
+      const reqCode = formatRequestCode(reqInfo.request_id, reqInfo.request_no);
       await env.DB.prepare(`
         UPDATE notifications SET is_read = 1
         WHERE (target_role IN ('admin', 'approver') OR title LIKE '%มีคำขอ%')
@@ -4031,7 +4048,7 @@ export async function onRequest(context) {
       await createLeaveStatusNotification(env.DB, reqInfo, 'ไม่อนุมัติ', remarkText, env, new URL(request.url).origin);
 
       // ทำเครื่องหมายแจ้งเตือนคำขอนี้ในฝั่ง Admin เป็นอ่านแล้วอัตโนมัติ
-      const reqCode = reqInfo.request_no || `REQ-${reqInfo.request_id}`;
+      const reqCode = formatRequestCode(reqInfo.request_id, reqInfo.request_no);
       await env.DB.prepare(`
         UPDATE notifications SET is_read = 1
         WHERE (target_role IN ('admin', 'approver') OR title LIKE '%มีคำขอ%')
@@ -4157,7 +4174,7 @@ export async function onRequest(context) {
       const requesterName = requester
         ? `${requester.prefix || ''}${requester.first_name} ${requester.last_name || ''}`.trim()
         : 'เจ้าหน้าที่';
-      const reqCode = reqInfo.request_no || `REQ-${reqInfo.request_id}`;
+      const reqCode = formatRequestCode(reqInfo.request_id, reqInfo.request_no);
       const typeName = (reqInfo.type_name || 'การลา').replace(/พักร้อน/g, 'พักผ่อน');
 
       const cancelRangeBE = formatCancelDatesBEWorker(rawDates, safeCancelStart, safeCancelEnd, safeCancelDays)
@@ -4269,7 +4286,7 @@ export async function onRequest(context) {
         }
       }
 
-      const reqCode = reqInfo.request_no || `REQ-${reqInfo.request_id}`;
+      const reqCode = formatRequestCode(reqInfo.request_id, reqInfo.request_no);
       const typeName = (reqInfo.type_name || 'การลา').replace(/พักร้อน/g, 'พักผ่อน');
 
       // แจ้งเตือน User เจ้าของคำขอ
@@ -4330,7 +4347,7 @@ export async function onRequest(context) {
         WHERE request_id = ?
       `).bind(remarkText, reqInfo.request_id).run();
 
-      const reqCode = reqInfo.request_no || `REQ-${reqInfo.request_id}`;
+      const reqCode = formatRequestCode(reqInfo.request_id, reqInfo.request_no);
       const typeName = (reqInfo.type_name || 'การลา').replace(/พักร้อน/g, 'พักผ่อน');
 
       const rangeBE = formatThaiDateRangeBE(reqInfo.start_date, reqInfo.end_date, reqInfo.total_days);
