@@ -63,6 +63,19 @@ export default function LeaveRequestModal() {
   // สำหรับ Admin: เลือกพนักงานที่จะยื่นใบลาแทน (ว่าง = ตัวเอง)
   const [selectedEmployeeId, setSelectedEmployeeId] = useState('');
   const [employeeSearchQuery, setEmployeeSearchQuery] = useState('');
+  const [isEmployeeDropdownOpen, setIsEmployeeDropdownOpen] = useState(false);
+  const employeePickerRef = useRef(null);
+
+  useEffect(() => {
+    if (!isEmployeeDropdownOpen) return undefined;
+    const handleClickOutside = (e) => {
+      if (employeePickerRef.current && !employeePickerRef.current.contains(e.target)) {
+        setIsEmployeeDropdownOpen(false);
+      }
+    };
+    document.addEventListener('mousedown', handleClickOutside);
+    return () => document.removeEventListener('mousedown', handleClickOutside);
+  }, [isEmployeeDropdownOpen]);
 
   const selectedEmployeeObj =
     isAdmin && selectedEmployeeId
@@ -119,19 +132,15 @@ export default function LeaveRequestModal() {
       }
     : quotas;
 
-  const filteredEmployeesForSelect = (employees || []).filter((emp) => {
-    // ตัดบัญชีของ Admin ปัจจุบันออกจากรายการย่อย (มีตัวเลือก "ตัวฉันเอง" อยู่ด้านบนแล้ว)
+  const allOtherEmployees = (employees || []).filter((emp) => {
     const isSelf =
       (currentUser?.raw_id && emp.raw_id && Number(emp.raw_id) === Number(currentUser.raw_id)) ||
       (currentUser?.id && emp.id && String(emp.id) === String(currentUser.id)) ||
       (currentUser?.email && emp.email && emp.email.toLowerCase() === currentUser.email.toLowerCase());
-    if (isSelf) return false;
-    const isCurrentlySelected =
-      selectedEmployeeId &&
-      (String(emp.id) === String(selectedEmployeeId) ||
-        String(emp.raw_id) === String(selectedEmployeeId) ||
-        String(emp.employeeId) === String(selectedEmployeeId));
-    if (isCurrentlySelected) return true;
+    return !isSelf;
+  });
+
+  const filteredEmployeesForSelect = allOtherEmployees.filter((emp) => {
     const q = employeeSearchQuery.trim().toLowerCase();
     if (!q) return true;
     return (
@@ -141,6 +150,16 @@ export default function LeaveRequestModal() {
       String(emp.employeeId || '').toLowerCase().includes(q)
     );
   });
+
+  const selfMatchesSearch = (() => {
+    const q = employeeSearchQuery.trim().toLowerCase();
+    if (!q) return true;
+    return (
+      'ตัวฉันเอง'.includes(q) ||
+      String(currentUser?.name || '').toLowerCase().includes(q) ||
+      String(currentUser?.department || '').toLowerCase().includes(q)
+    );
+  })();
 
   const isMale =
     activeApplicant?.gender === 'ชาย' ||
@@ -312,6 +331,7 @@ export default function LeaveRequestModal() {
       setIsLeaveSubmitting(false);
       setSelectedEmployeeId('');
       setEmployeeSearchQuery('');
+      setIsEmployeeDropdownOpen(false);
       if (typeof setPreselectedCancelId === 'function' && preselectedCancelId) {
         setPreselectedCancelId(null);
       }
@@ -1231,9 +1251,12 @@ export default function LeaveRequestModal() {
                   </div>
                 )}
 
-                {/* Admin: เลือกพนักงานที่ต้องการลาให้ */}
+                {/* Admin: เลือกพนักงานที่ต้องการลาให้ (ช่องค้นหา + dropdown ด้านข้าง และขึ้นรายชื่อให้กดเลือกด้านล่างเวลาค้นหา) */}
                 {isAdmin && (
-                  <div className="p-3.5 bg-emerald-50/70 border border-emerald-200 rounded-2xl space-y-2.5">
+                  <div
+                    ref={employeePickerRef}
+                    className="p-3.5 bg-emerald-50/70 border border-emerald-200 rounded-2xl space-y-2.5"
+                  >
                     <div className="flex items-center justify-between gap-2 flex-wrap">
                       <label className="font-bold text-emerald-950 text-xs sm:text-sm flex items-center space-x-1.5">
                         <Users className="w-4 h-4 text-emerald-700" />
@@ -1245,23 +1268,49 @@ export default function LeaveRequestModal() {
                         </span>
                       )}
                     </div>
+
                     <div className="grid grid-cols-1 sm:grid-cols-12 gap-2">
+                      {/* ช่องค้นหาชื่อพนักงานด้านซ้าย */}
                       <div className="sm:col-span-5 relative">
                         <Search className="w-3.5 h-3.5 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
                         <input
                           type="text"
                           value={employeeSearchQuery}
-                          onChange={(e) => setEmployeeSearchQuery(e.target.value)}
+                          onFocus={() => {
+                            if (employeeSearchQuery.trim() !== '') setIsEmployeeDropdownOpen(true);
+                          }}
+                          onChange={(e) => {
+                            const val = e.target.value;
+                            setEmployeeSearchQuery(val);
+                            setIsEmployeeDropdownOpen(val.trim() !== '');
+                          }}
                           placeholder="ค้นหาชื่อ / สังกัด..."
-                          className="w-full pl-8 pr-3 py-2 bg-white border border-emerald-200 rounded-xl text-xs text-slate-800 placeholder-slate-400 outline-none focus:ring-2 focus:ring-emerald-500/20 focus:border-emerald-600"
+                          className="w-full pl-8 pr-8 py-2 bg-white border border-emerald-200 rounded-xl text-xs text-slate-800 placeholder-slate-400 outline-none focus:ring-2 focus:ring-emerald-500/20 focus:border-emerald-600"
                         />
+                        {employeeSearchQuery && (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setEmployeeSearchQuery('');
+                              setIsEmployeeDropdownOpen(false);
+                            }}
+                            aria-label="ล้างคำค้นหา"
+                            className="absolute right-2.5 top-1/2 -translate-y-1/2 p-0.5 rounded-full text-slate-400 hover:text-slate-600 hover:bg-slate-100"
+                          >
+                            <X className="w-3.5 h-3.5" />
+                          </button>
+                        )}
                       </div>
+
+                      {/* Dropdown เลือกรายชื่อพนักงานด้านข้าง */}
                       <div className="sm:col-span-7">
                         <select
                           aria-label="เลือกพนักงานที่ต้องการลาให้"
                           value={selectedEmployeeId}
                           onChange={(e) => {
                             setSelectedEmployeeId(e.target.value);
+                            setEmployeeSearchQuery('');
+                            setIsEmployeeDropdownOpen(false);
                             setErrorMsg('');
                           }}
                           className="w-full px-3 py-2 bg-white border border-emerald-200 rounded-xl text-xs sm:text-sm font-semibold text-slate-800 outline-none focus:ring-2 focus:ring-emerald-500/20 focus:border-emerald-600 cursor-pointer"
@@ -1269,7 +1318,7 @@ export default function LeaveRequestModal() {
                           <option value="">
                             ตัวฉันเอง ({currentUser?.name || 'ผู้ดูแลระบบ'})
                           </option>
-                          {filteredEmployeesForSelect.map((emp) => {
+                          {allOtherEmployees.map((emp) => {
                             const val = emp.id || emp.raw_id || emp.employeeId;
                             return (
                               <option key={val} value={val}>
@@ -1281,17 +1330,111 @@ export default function LeaveRequestModal() {
                         </select>
                       </div>
                     </div>
+
+                    {/* รายชื่อผลการค้นหาแสดงด้านล่างเมื่อมีการพิมพ์ค้นหา */}
+                    {isEmployeeDropdownOpen && employeeSearchQuery.trim() !== '' && (
+                      <div className="max-h-52 overflow-y-auto bg-white border border-emerald-200 rounded-xl shadow-md divide-y divide-slate-100">
+                        {selfMatchesSearch && (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setSelectedEmployeeId('');
+                              setEmployeeSearchQuery('');
+                              setIsEmployeeDropdownOpen(false);
+                              setErrorMsg('');
+                            }}
+                            className={`w-full text-left px-3 py-2 text-xs flex items-center justify-between gap-2 transition-colors cursor-pointer ${
+                              !isActingForOther
+                                ? 'bg-emerald-50 text-emerald-900 font-bold'
+                                : 'hover:bg-slate-50 text-slate-700'
+                            }`}
+                          >
+                            <div className="min-w-0">
+                              <div className="truncate">
+                                ตัวฉันเอง ({currentUser?.name || 'ผู้ดูแลระบบ'})
+                              </div>
+                              {currentUser?.department && (
+                                <div className="text-[10px] text-slate-400 truncate">
+                                  {currentUser.department}
+                                </div>
+                              )}
+                            </div>
+                            {!isActingForOther && (
+                              <Check className="w-3.5 h-3.5 text-emerald-600 flex-shrink-0" />
+                            )}
+                          </button>
+                        )}
+
+                        {filteredEmployeesForSelect.map((emp) => {
+                          const val = emp.id || emp.raw_id || emp.employeeId;
+                          const isSelected =
+                            selectedEmployeeObj &&
+                            String(selectedEmployeeObj.id || selectedEmployeeObj.raw_id || selectedEmployeeObj.employeeId) ===
+                              String(val);
+                          return (
+                            <button
+                              key={val}
+                              type="button"
+                              onClick={() => {
+                                setSelectedEmployeeId(String(val));
+                                setEmployeeSearchQuery('');
+                                setIsEmployeeDropdownOpen(false);
+                                setErrorMsg('');
+                              }}
+                              className={`w-full text-left px-3 py-2 text-xs flex items-center justify-between gap-2 transition-colors cursor-pointer ${
+                                isSelected
+                                  ? 'bg-emerald-50 text-emerald-900 font-bold'
+                                  : 'hover:bg-emerald-50/50 text-slate-800'
+                              }`}
+                            >
+                              <div className="min-w-0">
+                                <div className="font-semibold truncate">{emp.name}</div>
+                                <div className="text-[10px] text-slate-500 truncate">
+                                  {[emp.title || emp.position, emp.department].filter(Boolean).join(' • ') || '-'}
+                                </div>
+                              </div>
+                              {isSelected && (
+                                <Check className="w-3.5 h-3.5 text-emerald-600 flex-shrink-0" />
+                              )}
+                            </button>
+                          );
+                        })}
+
+                        {!selfMatchesSearch && filteredEmployeesForSelect.length === 0 && (
+                          <div className="px-3 py-3 text-center text-xs text-slate-400">
+                            ไม่พบรายชื่อพนักงานที่ค้นหา
+                          </div>
+                        )}
+                      </div>
+                    )}
+
                     {isActingForOther && (
-                      <div className="text-[11px] text-emerald-800 bg-white/80 border border-emerald-200/80 rounded-xl px-3 py-1.5 flex flex-wrap items-center justify-between gap-1">
-                        <span>
+                      <div className="text-[11px] text-emerald-900 bg-white/85 border border-emerald-200/80 rounded-xl px-3 py-1.5 flex flex-wrap items-center justify-between gap-2">
+                        <span className="truncate">
                           กำลังยื่นใบลาให้: <strong>{selectedEmployeeObj.name}</strong>
                           {selectedEmployeeObj.title || selectedEmployeeObj.position
                             ? ` (${selectedEmployeeObj.title || selectedEmployeeObj.position})`
                             : ''}
                         </span>
-                        <span className="text-emerald-700 font-semibold">
-                          {selectedEmployeeObj.department || ''}
-                        </span>
+                        <div className="flex items-center gap-2 flex-shrink-0">
+                          {selectedEmployeeObj.department && (
+                            <span className="text-emerald-700 font-semibold">
+                              {selectedEmployeeObj.department}
+                            </span>
+                          )}
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setSelectedEmployeeId('');
+                              setEmployeeSearchQuery('');
+                              setIsEmployeeDropdownOpen(false);
+                              setErrorMsg('');
+                            }}
+                            className="text-[10px] font-bold text-slate-500 hover:text-rose-600 underline cursor-pointer"
+                          >
+                            เปลี่ยนเป็นตัวเอง
+                          </button>
+                        </div>
                       </div>
                     )}
                   </div>
