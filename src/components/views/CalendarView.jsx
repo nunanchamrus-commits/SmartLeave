@@ -329,7 +329,7 @@ export default function CalendarView() {
             onClick={() => openLeaveRequestForDate ? openLeaveRequestForDate(null) : setIsRequestModalOpen(true)}
             className="px-4 py-2 bg-[#2F855A] hover:bg-[#256F4A] text-white rounded-xl text-xs sm:text-sm font-semibold transition-all shadow-sm"
           >
-            + ขอลา
+            {isAdmin ? '+ ขอลา / ลาให้พนักงาน' : '+ ขอลา'}
           </button>
         </div>
       </div>
@@ -681,7 +681,7 @@ export default function CalendarView() {
                     className="inline-flex items-center space-x-1.5 px-4 py-2 rounded-xl bg-[#2F855A] hover:bg-[#256F4A] text-white text-xs font-semibold transition-colors shadow-xs cursor-pointer"
                   >
                     <CalendarPlus className="w-3.5 h-3.5" />
-                    <span>ขอลา</span>
+                    <span>ขอลา / ลาให้พนักงาน</span>
                   </button>
                   {myLeaveOnSelectedDay && isLeaveCancellable(myLeaveOnSelectedDay, todayStr) && (
                     <button

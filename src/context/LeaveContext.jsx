@@ -1496,30 +1496,36 @@ export function LeaveProvider({ children }) {
     const reqTypeKey = newRequestData?.typeKey;
     const reqStartDate = newRequestData?.startDate;
 
-    if (reqTypeKey === 'sick' && reqStartDate && reqStartDate < getBackdateMinISO(30)) {
-      if (showToast) showToast('การลาป่วยสามารถลาย้อนหลังได้ไม่เกิน 30 วัน', 'error');
-      return { success: false, message: 'การลาป่วยสามารถลาย้อนหลังได้ไม่เกิน 30 วัน' };
+    if (!isAdmin) {
+      if (reqTypeKey === 'sick' && reqStartDate && reqStartDate < getBackdateMinISO(30)) {
+        if (showToast) showToast('การลาป่วยสามารถลาย้อนหลังได้ไม่เกิน 30 วัน', 'error');
+        return { success: false, message: 'การลาป่วยสามารถลาย้อนหลังได้ไม่เกิน 30 วัน' };
+      }
+      if (reqTypeKey === 'maternity' && reqStartDate && reqStartDate < getBackdateMinISO(30)) {
+        if (showToast) showToast('การลาคลอดบุตรสามารถลาย้อนหลังได้ไม่เกิน 30 วัน', 'error');
+        return { success: false, message: 'การลาคลอดบุตรสามารถลาย้อนหลังได้ไม่เกิน 30 วัน' };
+      }
+      if (reqTypeKey === 'paternity' && reqStartDate && reqStartDate < getBackdateMinISO(15)) {
+        if (showToast) showToast('การลาไปช่วยเหลือภริยาที่คลอดบุตรสามารถลาย้อนหลังได้ไม่เกิน 15 วัน', 'error');
+        return { success: false, message: 'การลาไปช่วยเหลือภริยาที่คลอดบุตรสามารถลาย้อนหลังได้ไม่เกิน 15 วัน' };
+      }
+      if (reqTypeKey === 'rehab' && reqStartDate && reqStartDate < getBackdateMinISO(30)) {
+        if (showToast) showToast('การลาไปฟื้นฟูสมรรถภาพด้านอาชีพสามารถลาย้อนหลังได้ไม่เกิน 30 วัน', 'error');
+        return { success: false, message: 'การลาไปฟื้นฟูสมรรถภาพด้านอาชีพสามารถลาย้อนหลังได้ไม่เกิน 30 วัน' };
+      }
+      if (
+        !['sick', 'maternity', 'paternity', 'rehab'].includes(reqTypeKey) &&
+        reqStartDate &&
+        reqStartDate < todayIso
+      ) {
+        if (showToast) showToast('การลาประเภทนี้ไม่สามารถลาย้อนหลังได้', 'error');
+        return { success: false, message: 'การลาประเภทนี้ไม่สามารถลาย้อนหลังได้' };
+      }
     }
-    if (reqTypeKey === 'maternity' && reqStartDate && reqStartDate < getBackdateMinISO(30)) {
-      if (showToast) showToast('การลาคลอดบุตรสามารถลาย้อนหลังได้ไม่เกิน 30 วัน', 'error');
-      return { success: false, message: 'การลาคลอดบุตรสามารถลาย้อนหลังได้ไม่เกิน 30 วัน' };
-    }
-    if (reqTypeKey === 'paternity' && reqStartDate && reqStartDate < getBackdateMinISO(15)) {
-      if (showToast) showToast('การลาไปช่วยเหลือภริยาที่คลอดบุตรสามารถลาย้อนหลังได้ไม่เกิน 15 วัน', 'error');
-      return { success: false, message: 'การลาไปช่วยเหลือภริยาที่คลอดบุตรสามารถลาย้อนหลังได้ไม่เกิน 15 วัน' };
-    }
-    if (reqTypeKey === 'rehab' && reqStartDate && reqStartDate < getBackdateMinISO(30)) {
-      if (showToast) showToast('การลาไปฟื้นฟูสมรรถภาพด้านอาชีพสามารถลาย้อนหลังได้ไม่เกิน 30 วัน', 'error');
-      return { success: false, message: 'การลาไปฟื้นฟูสมรรถภาพด้านอาชีพสามารถลาย้อนหลังได้ไม่เกิน 30 วัน' };
-    }
-    if (
-      !['sick', 'maternity', 'paternity', 'rehab'].includes(reqTypeKey) &&
-      reqStartDate &&
-      reqStartDate < todayIso
-    ) {
-      if (showToast) showToast('การลาประเภทนี้ไม่สามารถลาย้อนหลังได้', 'error');
-      return { success: false, message: 'การลาประเภทนี้ไม่สามารถลาย้อนหลังได้' };
-    }
+
+    const { targetEmployee, applicantName, ...cleanRequestData } = newRequestData || {};
+    const targetUser = isAdmin && targetEmployee ? targetEmployee : currentUser;
+
     mutationEpochRef.current += 1;
     const now = new Date();
     const submissionTimeFormatted = formatThaiDateTime(now);
@@ -1532,18 +1538,18 @@ export function LeaveProvider({ children }) {
     const id = maxNumericId + 1;
     const newReq = {
       id,
-      userId: currentUser?.raw_id || cleanNumericUserId(currentUser?.id) || undefined,
-      user_id: currentUser?.raw_id || cleanNumericUserId(currentUser?.id) || undefined,
-      employeeId: currentUser?.employeeId || currentUser?.id,
-      employeeEmail: currentUser?.email,
-      employeeName: currentUser?.name,
-      department: currentUser?.department,
+      userId: targetUser?.raw_id || cleanNumericUserId(targetUser?.id) || undefined,
+      user_id: targetUser?.raw_id || cleanNumericUserId(targetUser?.id) || undefined,
+      employeeId: targetUser?.employeeId || targetUser?.id,
+      employeeEmail: targetUser?.email,
+      employeeName: targetUser?.name,
+      department: targetUser?.department,
       status: 'ยังไม่ยื่นเอกสาร',
       appliedDate: 'วันนี้',
       approvedDate: null,
       approver: 'รอการตรวจสอบและอนุมัติ',
       note: '',
-      ...newRequestData,
+      ...cleanRequestData,
     };
 
     const updated = [newReq, ...baseRequests];
@@ -1555,10 +1561,10 @@ export function LeaveProvider({ children }) {
     // 1. แจ้งเตือนฝั่ง User: แสดงวันเวลาจริงที่กดยื่นคำขอ
     const userNotif = normalizeNotificationItem({
       id: `notif-user-${Date.now()}`,
-      userId: currentUser.raw_id ?? currentUser.id,
-      employeeId: currentUser.employeeId || currentUser.id,
-      email: currentUser.email,
-      employeeName: currentUser.name,
+      userId: targetUser?.raw_id ?? targetUser?.id,
+      employeeId: targetUser?.employeeId || targetUser?.id,
+      email: targetUser?.email,
+      employeeName: targetUser?.name,
       title: `ยื่นคำขอ${newReq.type}สำเร็จ`,
       description: `คำขอลาวันที่ ${newReq.dateRange} (สถานะ: ยังไม่ยื่นเอกสาร)`,
       time: submissionTimeFormatted,
@@ -1573,9 +1579,9 @@ export function LeaveProvider({ children }) {
       id: `notif-admin-${Date.now() + 1}`,
       forAdmin: true,
       targetRole: 'admin',
-      employeeId: currentUser.employeeId || currentUser.id,
-      employeeName: currentUser.name,
-      title: `มีคำขอ${newReq.type}ใหม่จาก ${currentUser.name}`,
+      employeeId: targetUser?.employeeId || targetUser?.id,
+      employeeName: targetUser?.name,
+      title: `มีคำขอ${newReq.type}ใหม่จาก ${targetUser?.name}`,
       description: `คำขอลาวันที่ ${newReq.dateRange} (${newReq.days || 1} วัน) รอการตรวจสอบ`,
       time: submissionTimeFormatted,
       read: false,
@@ -1595,11 +1601,21 @@ export function LeaveProvider({ children }) {
     let createdApiResult = null;
     try {
       if (api && api.createLeaveRequest) {
+        const targetUid =
+          targetUser?.raw_id ||
+          (targetUser?.id ? String(targetUser.id).replace(/^usr-/i, '') : null);
+        const actorUid =
+          currentUser?.raw_id ||
+          (currentUser?.id ? String(currentUser.id).replace(/^usr-/i, '') : null);
         createdApiResult = await api.createLeaveRequest({
-          ...newRequestData,
-          employeeId: currentUser.employeeId,
-          email: currentUser.email,
-          userId: currentUser.id ? String(currentUser.id).replace('usr-', '') : null,
+          ...cleanRequestData,
+          employeeId: targetUser?.employeeId,
+          email: targetUser?.email,
+          employeeName: targetUser?.name,
+          department: targetUser?.department,
+          userId: targetUid,
+          submittedByAdmin: Boolean(isAdmin),
+          actorUserId: actorUid,
         });
         apiSynced = true;
       }

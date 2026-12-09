@@ -12,6 +12,8 @@ import {
   FileText,
   FileDown,
   Eye,
+  Users,
+  Search,
 } from 'lucide-react';
 import {
   downloadLeaveSlipPdf,
@@ -44,7 +46,10 @@ export default function LeaveRequestModal() {
     setIsRequestModalOpen,
     submitLeaveRequest,
     submitCancelLeaveRequest,
+    leaveRequests,
     myLeaveRequests,
+    doesLeaveBelongToUser,
+    employees,
     quotas,
     currentUser,
     isAdmin,
@@ -55,13 +60,95 @@ export default function LeaveRequestModal() {
     customHolidays,
   } = useLeave();
 
+  // สำหรับ Admin: เลือกพนักงานที่จะยื่นใบลาแทน (ว่าง = ตัวเอง)
+  const [selectedEmployeeId, setSelectedEmployeeId] = useState('');
+  const [employeeSearchQuery, setEmployeeSearchQuery] = useState('');
+
+  const selectedEmployeeObj =
+    isAdmin && selectedEmployeeId
+      ? (employees || []).find(
+          (emp) =>
+            String(emp.id) === String(selectedEmployeeId) ||
+            String(emp.raw_id) === String(selectedEmployeeId) ||
+            String(emp.employeeId) === String(selectedEmployeeId)
+        ) || null
+      : null;
+
+  const activeApplicant = selectedEmployeeObj || currentUser;
+  const isActingForOther = Boolean(isAdmin && selectedEmployeeObj);
+
+  const activeQuotas = selectedEmployeeObj
+    ? {
+        vacation: {
+          remaining: Number(selectedEmployeeObj.vacationRem ?? selectedEmployeeObj.vacationLimit ?? 10),
+          used: Number(selectedEmployeeObj.vacationUsed ?? 0),
+          limit: Number(selectedEmployeeObj.vacationLimit ?? 10),
+        },
+        personal: {
+          remaining: Number(
+            selectedEmployeeObj.personalRem ??
+              selectedEmployeeObj.personalLimit ??
+              (selectedEmployeeObj.employmentType === 'พนักงานราชการ' ? 10 : 45)
+          ),
+          used: Number(selectedEmployeeObj.personalUsed ?? 0),
+          limit: Number(
+            selectedEmployeeObj.personalLimit ??
+              (selectedEmployeeObj.employmentType === 'พนักงานราชการ' ? 10 : 45)
+          ),
+        },
+        sick: {
+          remaining:
+            selectedEmployeeObj.employmentType === 'พนักงานราชการ'
+              ? 'เท่าที่ป่วยจริง'
+              : Number(selectedEmployeeObj.sickRem ?? selectedEmployeeObj.sickLimit ?? 60),
+          used: Number(selectedEmployeeObj.sickUsed ?? 0),
+          limit:
+            selectedEmployeeObj.employmentType === 'พนักงานราชการ'
+              ? 'เท่าที่ป่วยจริง'
+              : Number(selectedEmployeeObj.sickLimit ?? 60),
+          isSickAsActual: selectedEmployeeObj.employmentType === 'พนักงานราชการ',
+        },
+        maternity: { remaining: Number(selectedEmployeeObj.maternityRem ?? 90) },
+        paternity: { remaining: Number(selectedEmployeeObj.paternityRem ?? 15) },
+        ordination: { remaining: Number(selectedEmployeeObj.ordinationRem ?? 120) },
+        military: { remaining: Number(selectedEmployeeObj.militaryRem ?? 7) },
+        study: { remaining: Number(selectedEmployeeObj.studyRem ?? 1460) },
+        international: { remaining: Number(selectedEmployeeObj.internationalRem ?? 1460) },
+        spouse: { remaining: Number(selectedEmployeeObj.spouseRem ?? 730) },
+        rehab: { remaining: Number(selectedEmployeeObj.rehabRem ?? 365) },
+      }
+    : quotas;
+
+  const filteredEmployeesForSelect = (employees || []).filter((emp) => {
+    // ตัดบัญชีของ Admin ปัจจุบันออกจากรายการย่อย (มีตัวเลือก "ตัวฉันเอง" อยู่ด้านบนแล้ว)
+    const isSelf =
+      (currentUser?.raw_id && emp.raw_id && Number(emp.raw_id) === Number(currentUser.raw_id)) ||
+      (currentUser?.id && emp.id && String(emp.id) === String(currentUser.id)) ||
+      (currentUser?.email && emp.email && emp.email.toLowerCase() === currentUser.email.toLowerCase());
+    if (isSelf) return false;
+    const isCurrentlySelected =
+      selectedEmployeeId &&
+      (String(emp.id) === String(selectedEmployeeId) ||
+        String(emp.raw_id) === String(selectedEmployeeId) ||
+        String(emp.employeeId) === String(selectedEmployeeId));
+    if (isCurrentlySelected) return true;
+    const q = employeeSearchQuery.trim().toLowerCase();
+    if (!q) return true;
+    return (
+      String(emp.name || '').toLowerCase().includes(q) ||
+      String(emp.department || '').toLowerCase().includes(q) ||
+      String(emp.title || emp.position || '').toLowerCase().includes(q) ||
+      String(emp.employeeId || '').toLowerCase().includes(q)
+    );
+  });
+
   const isMale =
-    currentUser?.gender === 'ชาย' ||
-    currentUser?.gender === 'male' ||
-    Boolean(currentUser?.prefix?.includes('นาย')) ||
-    Boolean(currentUser?.prefixEn?.includes('Mr.')) ||
-    Boolean(currentUser?.name?.startsWith('นาย')) ||
-    Boolean(currentUser?.englishName?.startsWith('Mr.'));
+    activeApplicant?.gender === 'ชาย' ||
+    activeApplicant?.gender === 'male' ||
+    Boolean(activeApplicant?.prefix?.includes('นาย')) ||
+    Boolean(activeApplicant?.prefixEn?.includes('Mr.')) ||
+    Boolean(activeApplicant?.name?.startsWith('นาย')) ||
+    Boolean(activeApplicant?.englishName?.startsWith('Mr.'));
 
   const availableLeaveTypes = [
     { id: 'vacation', label: 'ลาพักผ่อน' },
@@ -223,6 +310,8 @@ export default function LeaveRequestModal() {
       setValidationAlert({ isOpen: false, title: 'กรุณากรอกข้อมูลให้ครบถ้วน', message: '', items: [] });
       setLastSubmittedLeave(null);
       setIsLeaveSubmitting(false);
+      setSelectedEmployeeId('');
+      setEmployeeSearchQuery('');
       if (typeof setPreselectedCancelId === 'function' && preselectedCancelId) {
         setPreselectedCancelId(null);
       }
@@ -389,10 +478,19 @@ export default function LeaveRequestModal() {
     if (previewUrlRef.current) URL.revokeObjectURL(previewUrlRef.current);
   }, []);
 
-  // รายการลาเดิมของฉัน (สำหรับคำนวณ "ลาครั้งล่าสุด" และสถิติในใบลาป่วย/กิจ/คลอด)
-  const allRequestsForPdf = (myLeaveRequests || []).map((r) => ({
+  // รายการลาเดิมของผู้ขอลา (สำหรับคำนวณ "ลาครั้งล่าสุด" และสถิติในใบลาป่วย/กิจ/คลอด)
+  const applicantLeaves = isActingForOther
+    ? (leaveRequests || []).filter((r) =>
+        doesLeaveBelongToUser
+          ? doesLeaveBelongToUser(r, activeApplicant)
+          : (activeApplicant?.employeeId && r.employeeId === activeApplicant.employeeId) ||
+            (activeApplicant?.name && r.employeeName === activeApplicant.name)
+      )
+    : myLeaveRequests || [];
+
+  const allRequestsForPdf = applicantLeaves.map((r) => ({
     ...r,
-    employeeName: r.employeeName || currentUser?.name,
+    employeeName: r.employeeName || activeApplicant?.name,
   }));
 
   // สัญญาณที่ทำให้ preview ต้องสร้างใหม่ (debounce ผ่าน useEffect ด้านล่าง)
@@ -408,14 +506,15 @@ export default function LeaveRequestModal() {
     durationMode,
     reason,
     substitute,
-    currentUser?.name,
-    currentUser?.accumulatedVacation,
-    quotas?.vacation?.limit,
-    quotas?.vacation?.used,
-    quotas?.sick?.used,
-    quotas?.personal?.used,
-    (myLeaveRequests || []).length,
-    (myLeaveRequests || []).filter((r) => r.status === 'อนุมัติ').reduce((s, r) => s + Number(r.days || 0), 0),
+    selectedEmployeeId,
+    activeApplicant?.name,
+    activeApplicant?.accumulatedVacation,
+    activeQuotas?.vacation?.limit,
+    activeQuotas?.vacation?.used,
+    activeQuotas?.sick?.used,
+    activeQuotas?.personal?.used,
+    applicantLeaves.length,
+    applicantLeaves.filter((r) => r.status === 'อนุมัติ').reduce((s, r) => s + Number(r.days || 0), 0),
     selectedCancelId,
     [...activeCancelDates].join(','),
     cancelReason,
@@ -459,13 +558,13 @@ export default function LeaveRequestModal() {
         if (modalTab === 'leave') {
           const previewReq = {
             id: 'PREVIEW',
-            userId: currentUser?.raw_id ?? currentUser?.userId ?? currentUser?.id,
-            employeeId: currentUser?.employeeId,
-            email: currentUser?.email,
-            employeeName: currentUser?.name,
-            title: currentUser?.title || currentUser?.position,
-            department: currentUser?.department,
-            phone: currentUser?.phone,
+            userId: activeApplicant?.raw_id ?? activeApplicant?.userId ?? activeApplicant?.id,
+            employeeId: activeApplicant?.employeeId,
+            email: activeApplicant?.email,
+            employeeName: activeApplicant?.name,
+            title: activeApplicant?.title || activeApplicant?.position,
+            department: activeApplicant?.department,
+            phone: activeApplicant?.phone,
             status: 'ยังไม่ยื่นเอกสาร',
             appliedDate: getTodayISO(),
             startDate,
@@ -473,7 +572,7 @@ export default function LeaveRequestModal() {
             days: daysCount,
             reason: reason.trim(),
             substitute: substitute.trim(),
-            accumulatedVacation: currentUser?.accumulatedVacation,
+            accumulatedVacation: activeApplicant?.accumulatedVacation,
             allRequests: allRequestsForPdf,
             typeKey: leaveType,
             ordinationSubType: leaveType === 'ordination' ? ordinationSubType : undefined,
@@ -532,11 +631,11 @@ export default function LeaveRequestModal() {
     try {
       await downloadLeaveSlipPdf({
         ...target,
-        employeeName: target.employeeName || currentUser?.name,
-        title: target.title || currentUser?.title || currentUser?.position,
-        department: target.department || currentUser?.department,
-        phone: target.phone || currentUser?.phone,
-        email: target.email || currentUser?.email,
+        employeeName: target.employeeName || activeApplicant?.name,
+        title: target.title || activeApplicant?.title || activeApplicant?.position,
+        department: target.department || activeApplicant?.department,
+        phone: target.phone || activeApplicant?.phone,
+        email: target.email || activeApplicant?.email,
       });
     } catch (err) {
       console.error('Error downloading leave slip PDF:', err);
@@ -616,34 +715,34 @@ export default function LeaveRequestModal() {
 
   // Get quota info
   const getCurrentQuota = () => {
-    const isSickAsActual = currentUser?.employmentType === 'พนักงานราชการ' || quotas.sick?.isSickAsActual;
+    const isSickAsActual = activeApplicant?.employmentType === 'พนักงานราชการ' || activeQuotas.sick?.isSickAsActual;
     switch (leaveType) {
       case 'vacation':
-        return { name: 'ลาพักผ่อน', remaining: Number(quotas.vacation?.remaining ?? 10), isActual: false };
+        return { name: 'ลาพักผ่อน', remaining: Number(activeQuotas.vacation?.remaining ?? 10), isActual: false };
       case 'personal':
-        return { name: 'ลากิจ', remaining: Number(quotas.personal?.remaining ?? (currentUser?.employmentType === 'พนักงานราชการ' ? 10 : 45)), isActual: false };
+        return { name: 'ลากิจ', remaining: Number(activeQuotas.personal?.remaining ?? (activeApplicant?.employmentType === 'พนักงานราชการ' ? 10 : 45)), isActual: false };
       case 'sick':
         return {
           name: 'ลาป่วย',
-          remaining: isSickAsActual ? 999 : Number(quotas.sick?.remaining ?? 60),
+          remaining: isSickAsActual ? 999 : Number(activeQuotas.sick?.remaining ?? 60),
           isActual: isSickAsActual,
         };
       case 'maternity':
-        return { name: 'ลาคลอดบุตร', remaining: Number(quotas.maternity ? quotas.maternity.remaining : 90), isActual: false };
+        return { name: 'ลาคลอดบุตร', remaining: Number(activeQuotas.maternity ? activeQuotas.maternity.remaining : 90), isActual: false };
       case 'paternity':
-        return { name: 'ลาไปช่วยเหลือภริยาที่คลอดบุตร', remaining: Number(quotas.paternity?.remaining ?? 15), isActual: false };
+        return { name: 'ลาไปช่วยเหลือภริยาที่คลอดบุตร', remaining: Number(activeQuotas.paternity?.remaining ?? 15), isActual: false };
       case 'ordination':
-        return { name: 'ลาอุปสมบทหรือลาไปประกอบพิธีฮัจย์', remaining: Number(quotas.ordination?.remaining ?? 120), isActual: false };
+        return { name: 'ลาอุปสมบทหรือลาไปประกอบพิธีฮัจย์', remaining: Number(activeQuotas.ordination?.remaining ?? 120), isActual: false };
       case 'military':
-        return { name: 'ลาเข้ารับการตรวจเลือกหรือเข้ารับการเตรียมพล', remaining: Number(quotas.military?.remaining ?? 7), isActual: false };
+        return { name: 'ลาเข้ารับการตรวจเลือกหรือเข้ารับการเตรียมพล', remaining: Number(activeQuotas.military?.remaining ?? 7), isActual: false };
       case 'study':
-        return { name: 'ลาไปศึกษา ฝึกอบรม หรือดูงาน', remaining: Number(quotas.study?.remaining ?? 1460), isActual: false };
+        return { name: 'ลาไปศึกษา ฝึกอบรม หรือดูงาน', remaining: Number(activeQuotas.study?.remaining ?? 1460), isActual: false };
       case 'international':
-        return { name: 'ลาไปปฏิบัติงานในองค์กรระหว่างประเทศ', remaining: Number(quotas.international?.remaining ?? 1460), isActual: false };
+        return { name: 'ลาไปปฏิบัติงานในองค์กรระหว่างประเทศ', remaining: Number(activeQuotas.international?.remaining ?? 1460), isActual: false };
       case 'spouse':
-        return { name: 'ลาติดตามคู่สมรส', remaining: Number(quotas.spouse?.remaining ?? 730), isActual: false };
+        return { name: 'ลาติดตามคู่สมรส', remaining: Number(activeQuotas.spouse?.remaining ?? 730), isActual: false };
       case 'rehab':
-        return { name: 'ลาไปฟื้นฟูสมรรถภาพด้านอาชีพ', remaining: Number(quotas.rehab?.remaining ?? 365), isActual: false };
+        return { name: 'ลาไปฟื้นฟูสมรรถภาพด้านอาชีพ', remaining: Number(activeQuotas.rehab?.remaining ?? 365), isActual: false };
       default:
         return { name: 'อื่นๆ', remaining: 10, isActual: false };
     }
@@ -803,6 +902,7 @@ export default function LeaveRequestModal() {
       attachment: fileName,
       attachmentName: fileName,
       attachmentUrl: fileData,
+      ...(isActingForOther ? { targetEmployee: selectedEmployeeObj, applicantName: selectedEmployeeObj?.name } : {}),
     };
 
     setErrorMsg('');
@@ -824,11 +924,11 @@ export default function LeaveRequestModal() {
       const submittedRecord = {
         ...payload,
         ...(res && typeof res === 'object' ? res : {}),
-        employeeName: currentUser?.name,
-        title: currentUser?.title || currentUser?.position,
-        department: currentUser?.department,
-        phone: currentUser?.phone,
-        email: currentUser?.email,
+        employeeName: activeApplicant?.name,
+        title: activeApplicant?.title || activeApplicant?.position,
+        department: activeApplicant?.department,
+        phone: activeApplicant?.phone,
+        email: activeApplicant?.email,
       };
       setLastSubmittedLeave(submittedRecord);
       setConfirmAction(null);
@@ -1047,7 +1147,9 @@ export default function LeaveRequestModal() {
                   ส่งคำขอเรียบร้อยแล้ว!
                 </h4>
                 <p className="text-xs sm:text-sm text-slate-500 max-w-sm">
-                  คำขอลาของคุณถูกส่งไปยังผู้ดูแลระบบเพื่อพิจารณาอนุญาตแล้ว
+                  {lastSubmittedLeave?.employeeName && isActingForOther
+                    ? `บันทึกคำขอลาให้ ${lastSubmittedLeave.employeeName} เรียบร้อยแล้ว`
+                    : 'คำขอลาของคุณถูกส่งไปยังผู้ดูแลระบบเพื่อพิจารณาอนุญาตแล้ว'}
                 </p>
                 {lastSubmittedLeave && (
                   <button
@@ -1129,6 +1231,72 @@ export default function LeaveRequestModal() {
                   </div>
                 )}
 
+                {/* Admin: เลือกพนักงานที่ต้องการลาให้ */}
+                {isAdmin && (
+                  <div className="p-3.5 bg-emerald-50/70 border border-emerald-200 rounded-2xl space-y-2.5">
+                    <div className="flex items-center justify-between gap-2 flex-wrap">
+                      <label className="font-bold text-emerald-950 text-xs sm:text-sm flex items-center space-x-1.5">
+                        <Users className="w-4 h-4 text-emerald-700" />
+                        <span>ยื่นใบลาให้ (ผู้ขอลา)</span>
+                      </label>
+                      {isActingForOther && (
+                        <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-emerald-600 text-white">
+                          โหมดลาแทนพนักงาน
+                        </span>
+                      )}
+                    </div>
+                    <div className="grid grid-cols-1 sm:grid-cols-12 gap-2">
+                      <div className="sm:col-span-5 relative">
+                        <Search className="w-3.5 h-3.5 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+                        <input
+                          type="text"
+                          value={employeeSearchQuery}
+                          onChange={(e) => setEmployeeSearchQuery(e.target.value)}
+                          placeholder="ค้นหาชื่อ / สังกัด..."
+                          className="w-full pl-8 pr-3 py-2 bg-white border border-emerald-200 rounded-xl text-xs text-slate-800 placeholder-slate-400 outline-none focus:ring-2 focus:ring-emerald-500/20 focus:border-emerald-600"
+                        />
+                      </div>
+                      <div className="sm:col-span-7">
+                        <select
+                          aria-label="เลือกพนักงานที่ต้องการลาให้"
+                          value={selectedEmployeeId}
+                          onChange={(e) => {
+                            setSelectedEmployeeId(e.target.value);
+                            setErrorMsg('');
+                          }}
+                          className="w-full px-3 py-2 bg-white border border-emerald-200 rounded-xl text-xs sm:text-sm font-semibold text-slate-800 outline-none focus:ring-2 focus:ring-emerald-500/20 focus:border-emerald-600 cursor-pointer"
+                        >
+                          <option value="">
+                            ตัวฉันเอง ({currentUser?.name || 'ผู้ดูแลระบบ'})
+                          </option>
+                          {filteredEmployeesForSelect.map((emp) => {
+                            const val = emp.id || emp.raw_id || emp.employeeId;
+                            return (
+                              <option key={val} value={val}>
+                                {emp.name}
+                                {emp.department ? ` — ${emp.department}` : ''}
+                              </option>
+                            );
+                          })}
+                        </select>
+                      </div>
+                    </div>
+                    {isActingForOther && (
+                      <div className="text-[11px] text-emerald-800 bg-white/80 border border-emerald-200/80 rounded-xl px-3 py-1.5 flex flex-wrap items-center justify-between gap-1">
+                        <span>
+                          กำลังยื่นใบลาให้: <strong>{selectedEmployeeObj.name}</strong>
+                          {selectedEmployeeObj.title || selectedEmployeeObj.position
+                            ? ` (${selectedEmployeeObj.title || selectedEmployeeObj.position})`
+                            : ''}
+                        </span>
+                        <span className="text-emerald-700 font-semibold">
+                          {selectedEmployeeObj.department || ''}
+                        </span>
+                      </div>
+                    )}
+                  </div>
+                )}
+
                 {/* Leave Type Selection */}
                 <div>
                   <label className="block font-semibold text-slate-700 mb-2">
@@ -1137,26 +1305,26 @@ export default function LeaveRequestModal() {
                   <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-2">
                     {availableLeaveTypes.map((t) => {
                       let remBadge = '';
-                      if (t.id === 'vacation') remBadge = `${quotas.vacation?.remaining ?? 10} วัน`;
-                      else if (t.id === 'personal') remBadge = `${quotas.personal?.remaining ?? (currentUser?.employmentType === 'พนักงานราชการ' ? 10 : 45)} วัน`;
+                      if (t.id === 'vacation') remBadge = `${activeQuotas.vacation?.remaining ?? 10} วัน`;
+                      else if (t.id === 'personal') remBadge = `${activeQuotas.personal?.remaining ?? (activeApplicant?.employmentType === 'พนักงานราชการ' ? 10 : 45)} วัน`;
                       else if (t.id === 'sick') {
-                        const isSickActual = currentUser?.employmentType === 'พนักงานราชการ' || quotas.sick?.isSickAsActual;
-                        remBadge = isSickActual ? 'เท่าที่ป่วยจริง' : `${quotas.sick?.remaining ?? 60} วัน`;
-                      } else if (t.id === 'maternity') remBadge = `${quotas.maternity?.remaining ?? 90} วัน`;
-                      else if (t.id === 'paternity') remBadge = `${quotas.paternity?.remaining ?? 15} วัน`;
-                      else if (t.id === 'ordination') remBadge = `${quotas.ordination?.remaining ?? 120} วัน`;
-                      else if (t.id === 'military') remBadge = `${quotas.military?.remaining ?? 7} วัน`;
+                        const isSickActual = activeApplicant?.employmentType === 'พนักงานราชการ' || activeQuotas.sick?.isSickAsActual;
+                        remBadge = isSickActual ? 'เท่าที่ป่วยจริง' : `${activeQuotas.sick?.remaining ?? 60} วัน`;
+                      } else if (t.id === 'maternity') remBadge = `${activeQuotas.maternity?.remaining ?? 90} วัน`;
+                      else if (t.id === 'paternity') remBadge = `${activeQuotas.paternity?.remaining ?? 15} วัน`;
+                      else if (t.id === 'ordination') remBadge = `${activeQuotas.ordination?.remaining ?? 120} วัน`;
+                      else if (t.id === 'military') remBadge = `${activeQuotas.military?.remaining ?? 7} วัน`;
                       else if (t.id === 'study') {
-                        const rem = quotas.study?.remaining ?? 1460;
+                        const rem = activeQuotas.study?.remaining ?? 1460;
                         remBadge = rem === 1460 ? '4 ปี' : `${rem} วัน`;
                       } else if (t.id === 'international') {
-                        const rem = quotas.international?.remaining ?? 1460;
+                        const rem = activeQuotas.international?.remaining ?? 1460;
                         remBadge = rem === 1460 ? '4 ปี' : `${rem} วัน`;
                       } else if (t.id === 'spouse') {
-                        const rem = quotas.spouse?.remaining ?? 730;
+                        const rem = activeQuotas.spouse?.remaining ?? 730;
                         remBadge = rem === 730 ? '2 ปี' : `${rem} วัน`;
                       } else if (t.id === 'rehab') {
-                        const rem = quotas.rehab?.remaining ?? 365;
+                        const rem = activeQuotas.rehab?.remaining ?? 365;
                         remBadge = rem === 365 ? '12 เดือน' : `${rem} วัน`;
                       }
 
@@ -1170,16 +1338,18 @@ export default function LeaveRequestModal() {
                               setDurationMode('full');
                             }
                             setErrorMsg('');
-                            const minForNew = getMinLeaveDateISO(t.id);
-                            const nextWorkingOnly = isWorkingDaysLeaveType(t.id);
-                            const invalidForNewType =
-                              startDate < minForNew ||
-                              (nextWorkingOnly && (isWeekendISO(startDate) || Boolean(isDateHoliday(startDate))));
-                            if (invalidForNewType) {
-                              const safeInit = getInitialStartDate();
-                              setStartDate(safeInit);
-                              if (endDate < safeInit || (nextWorkingOnly && (isWeekendISO(endDate) || Boolean(isDateHoliday(endDate))))) {
-                                setEndDate(safeInit);
+                            if (!isAdmin) {
+                              const minForNew = getMinLeaveDateISO(t.id);
+                              const nextWorkingOnly = isWorkingDaysLeaveType(t.id);
+                              const invalidForNewType =
+                                startDate < minForNew ||
+                                (nextWorkingOnly && (isWeekendISO(startDate) || Boolean(isDateHoliday(startDate))));
+                              if (invalidForNewType) {
+                                const safeInit = getInitialStartDate();
+                                setStartDate(safeInit);
+                                if (endDate < safeInit || (nextWorkingOnly && (isWeekendISO(endDate) || Boolean(isDateHoliday(endDate))))) {
+                                  setEndDate(safeInit);
+                                }
                               }
                             }
                           }}
@@ -1945,6 +2115,14 @@ export default function LeaveRequestModal() {
             <div className="p-5 space-y-4 text-xs sm:text-sm">
               {confirmAction.mode === 'leave' ? (
                 <div className="p-4 rounded-2xl bg-slate-50 border border-slate-200/80 space-y-2.5">
+                  {confirmAction.payload.applicantName && (
+                    <div className="flex items-center justify-between gap-2 pb-2 border-b border-slate-200/70">
+                      <span className="text-slate-500 text-xs">ยื่นใบลาให้:</span>
+                      <span className="font-bold text-slate-900 text-right">
+                        {confirmAction.payload.applicantName}
+                      </span>
+                    </div>
+                  )}
                   <div className="flex items-center justify-between gap-2">
                     <span className="text-slate-500 text-xs">ประเภทการลา:</span>
                     <span className="font-bold text-emerald-800 bg-emerald-50 px-2.5 py-0.5 rounded-lg border border-emerald-200/70 text-xs">

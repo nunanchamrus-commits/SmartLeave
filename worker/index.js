@@ -3593,7 +3593,18 @@ export async function onRequest(context) {
       }
 
       const getBackdateMinISO = (days) => getThaiDateISO(days);
-      const isRequesterAdmin = Number(requesterRoleId) === 1;
+      let actorIsAdmin = false;
+      if (body.submittedByAdmin && body.actorUserId !== undefined && body.actorUserId !== null) {
+        const cleanActorUid = String(body.actorUserId).replace(/^usr-/i, '').trim();
+        if (/^\d+$/.test(cleanActorUid)) {
+          const actorRow = await env.DB.prepare('SELECT role_id FROM users WHERE user_id = ? LIMIT 1')
+            .bind(Number(cleanActorUid)).first().catch(() => null);
+          if (actorRow && Number(actorRow.role_id) === 1) {
+            actorIsAdmin = true;
+          }
+        }
+      }
+      const isRequesterAdmin = Number(requesterRoleId) === 1 || actorIsAdmin;
 
       if (!isRequesterAdmin) {
         if (typeKey === 'sick' && safeStart < getBackdateMinISO(30)) {
