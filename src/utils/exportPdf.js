@@ -41,6 +41,7 @@ export const PDF_DEFAULT_FONT_SIZE = 16;
 
 export const PDF_LAYOUT_DEFAULTS = {
   vacation: {
+    requestId: { label: 'เลขที่คำขอ (มุมซ้ายบน)', x: 42.0, y: 812.0, align: 'left' },
     dateDay: { label: 'วันที่ (วัน)', x: 378.2, y: 767.5 },
     dateMonth: { label: 'วันที่ (เดือน)', x: 450.3, y: 767.5 },
     dateYear: { label: 'วันที่ (พ.ศ.)', x: 523.8, y: 767.5 },
@@ -69,6 +70,7 @@ export const PDF_LAYOUT_DEFAULTS = {
     handoverSubstitute: { label: 'ผู้ปฏิบัติแทน (ชื่อ)', x: 152.1, y: 22.0 },
   },
   sick: {
+    requestId: { label: 'เลขที่คำขอ (มุมซ้ายบน)', x: 42.0, y: 812.0, align: 'left' },
     dateDay: { label: 'วันที่ (วัน)', x: 367.2, y: 742.0 },
     dateMonth: { label: 'วันที่ (เดือน)', x: 442.0, y: 742.0 },
     dateYear: { label: 'วันที่ (พ.ศ.)', x: 520.5, y: 742.0 },
@@ -112,6 +114,7 @@ export const PDF_LAYOUT_DEFAULTS = {
     statCol5: { label: 'ตารางสถิติ: รวม (วัน)', x: 269.6, y: 207.2 },
   },
   cancel: {
+    requestId: { label: 'เลขที่คำขอ (มุมซ้ายบน)', x: 42.0, y: 812.0, align: 'left' },
     dateDay: { label: 'วันที่ (วัน)', x: 369.1, y: 740.5 },
     dateMonth: { label: 'วันที่ (เดือน)', x: 427.2, y: 740.5 },
     dateYear: { label: 'วันที่ (พ.ศ.)', x: 483.1, y: 740.5 },
@@ -137,6 +140,7 @@ export const PDF_LAYOUT_DEFAULTS = {
     approverYear: { label: 'วันที่อนุมัติ (พ.ศ.)', x: 458.4, y: 96.0 },
   },
   ordination: {
+    requestId: { label: 'เลขที่คำขอ (มุมซ้ายบน)', x: 42.0, y: 812.0, align: 'left' },
     writtenAt: { label: 'เขียนที่', x: 460.7, y: 732.5 },
     dateDay: { label: 'วันที่ (วัน)', x: 337.0, y: 713.5 },
     dateMonth: { label: 'วันที่ (เดือน)', x: 414.8, y: 713.5 },
@@ -157,6 +161,7 @@ export const PDF_LAYOUT_DEFAULTS = {
     signName: { label: 'ชื่อผู้ลงนาม', x: 402.5, y: 430.5 },
   },
   hajj: {
+    requestId: { label: 'เลขที่คำขอ (มุมซ้ายบน)', x: 42.0, y: 812.0, align: 'left' },
     writtenAt: { label: 'เขียนที่', x: 460.7, y: 737.0 },
     dateDay: { label: 'วันที่ (วัน)', x: 337.0, y: 718.0 },
     dateMonth: { label: 'วันที่ (เดือน)', x: 414.8, y: 718.0 },
@@ -171,6 +176,7 @@ export const PDF_LAYOUT_DEFAULTS = {
     signName: { label: 'ชื่อผู้ลงนาม', x: 402.5, y: 454.0 },
   },
   paternity: {
+    requestId: { label: 'เลขที่คำขอ (มุมซ้ายบน)', x: 42.0, y: 812.0, align: 'left' },
     writtenAt: { label: 'เขียนที่', x: 460.8, y: 770.0 },
     dateDay: { label: 'วันที่ (วัน)', x: 349.5, y: 746.0 },
     dateMonth: { label: 'วันที่ (เดือน)', x: 429.1, y: 746.0 },
@@ -245,6 +251,19 @@ export function savePdfLayoutsToLocal(layouts) {
   } catch (e) {
     // ignore storage errors
   }
+}
+
+/**
+ * แปลงรหัสคำขอเป็นรูปแบบเลขที่คำขอสำหรับแสดงมุมซ้ายบนของใบลา PDF (เช่น SL-15)
+ */
+function formatPdfRequestId(req) {
+  const raw = req?.id;
+  if (raw === undefined || raw === null) return '';
+  const str = String(raw).trim();
+  if (!str || str.toUpperCase() === 'PREVIEW') return '';
+  if (str.startsWith('SL-') || str.startsWith('sl-')) return str.toUpperCase();
+  if (str.startsWith('req-')) return `SL-${str.slice(4)}`;
+  return `SL-${str}`;
 }
 
 /**
@@ -1212,6 +1231,12 @@ export async function generateVacationPdfBytes(req, options = {}) {
   const data = resolveVacationEmployeeData(req);
   const L = getPdfLayouts(options.layoutOverrides).vacation;
 
+  // 0. Top-left Request ID (เลขที่คำขอ)
+  const requestIdText = formatPdfRequestId(req);
+  if (requestIdText && L.requestId) {
+    drawFittedLeft(`เลขที่คำขอ: ${requestIdText}`, L.requestId.x, L.requestId.y, L.requestId.size, 220);
+  }
+
   // 1. Top-right date (เขียนที่ สำนักงานสหกรณ์จังหวัดขอนแก่น วันที่ ... เดือน ... พ.ศ. ...)
   drawFittedCentered(String(appliedParts.day), L.dateDay.x, L.dateDay.y, L.dateDay.size, 34);
   drawFittedCentered(String(appliedParts.month), L.dateMonth.x, L.dateMonth.y, L.dateMonth.size, 82);
@@ -1352,6 +1377,12 @@ export async function generateSickPersonalMaternityPdfBytes(req, options = {}) {
   const thisDaysText = formatLeaveDays(data.thisLeaveDays);
   const L = getPdfLayouts(options.layoutOverrides).sick;
 
+  // 0. Top-left Request ID (เลขที่คำขอ)
+  const requestIdText = formatPdfRequestId(req);
+  if (requestIdText && L.requestId) {
+    drawFittedLeft(`เลขที่คำขอ: ${requestIdText}`, L.requestId.x, L.requestId.y, L.requestId.size, 220);
+  }
+
   // 1. Top-right date (เขียนที่ สำนักงานสหกรณ์จังหวัดขอนแก่น วันที่ ... เดือน ... พ.ศ. ...)
   drawFittedCentered(String(appliedParts.day), L.dateDay.x, L.dateDay.y, L.dateDay.size, 20);
   drawFittedCentered(String(appliedParts.month), L.dateMonth.x, L.dateMonth.y, L.dateMonth.size, 72);
@@ -1462,8 +1493,11 @@ export function generateGovernmentVacationLeaveHTML(req) {
 
   const data = resolveVacationEmployeeData(req);
 
+  const requestIdText = formatPdfRequestId(req);
+
   return `
-    <div style="font-family: 'TH Sarabun New', 'THSarabunNew', 'Sarabun', sans-serif; color: #000000; padding: 30px 48px 24px 48px; background: #ffffff; width: 794px; min-height: 1120px; box-sizing: border-box; line-height: 1.62; font-size: 16pt;">
+    <div style="font-family: 'TH Sarabun New', 'THSarabunNew', 'Sarabun', sans-serif; color: #000000; padding: 30px 48px 24px 48px; background: #ffffff; width: 794px; min-height: 1120px; box-sizing: border-box; line-height: 1.62; font-size: 16pt; position: relative;">
+      ${requestIdText ? `<div style="position: absolute; top: 18px; left: 32px; font-size: 14pt; font-weight: 600; color: #0f172a;">เลขที่คำขอ: ${requestIdText}</div>` : ''}
       <!-- Official Emblem of Khonkaen Provincial Cooperative Office -->
       <div style="text-align: center; margin-bottom: 6px;">
         <img
@@ -1667,9 +1701,11 @@ export function generateStandardElectronicLeaveSlipHTML(req) {
     'ไม่อนุมัติ': { bg: '#fee2e2', text: '#b91c1c', border: '#fca5a5' },
   };
   const sc = statusColors[req.status] || statusColors['ยังไม่ยื่นเอกสาร'];
+  const requestIdText = formatPdfRequestId(req);
 
   return `
     <div style="font-family: 'TH Sarabun New', 'THSarabunNew', 'Sarabun', sans-serif; color: #1e293b; padding: 28px 32px; background: #ffffff; width: 100%; box-sizing: border-box; line-height: 1.4;">
+      ${requestIdText ? `<div style="font-size: 14pt; font-weight: 700; color: #0f172a; margin-bottom: 6px; text-align: left;">เลขที่คำขอ: ${requestIdText}</div>` : ''}
       <!-- Header Banner with Official Emblem -->
       <div style="display: flex; justify-content: space-between; align-items: flex-start; border-bottom: 2.5px solid #15803d; padding-bottom: 16px; margin-bottom: 22px;">
         <div style="display: flex; align-items: center; gap: 14px;">
@@ -1882,6 +1918,11 @@ export async function generateOrdinationPdfBytes(req, options = {}) {
   const data = resolveEmployeeBaseProfile(req);
   const L = getPdfLayouts(options.layoutOverrides).ordination;
 
+  const requestIdText = formatPdfRequestId(req);
+  if (requestIdText && L.requestId) {
+    drawFittedLeft(`เลขที่คำขอ: ${requestIdText}`, L.requestId.x, L.requestId.y, L.requestId.size, 220);
+  }
+
   const deptFull = data.department.includes('สำนักงานสหกรณ์จังหวัดขอนแก่น')
     ? data.department
     : `${data.department} สำนักงานสหกรณ์จังหวัดขอนแก่น`;
@@ -1967,6 +2008,11 @@ export async function generateHajjPdfBytes(req, options = {}) {
   const data = resolveEmployeeBaseProfile(req);
   const L = getPdfLayouts(options.layoutOverrides).hajj;
 
+  const requestIdText = formatPdfRequestId(req);
+  if (requestIdText && L.requestId) {
+    drawFittedLeft(`เลขที่คำขอ: ${requestIdText}`, L.requestId.x, L.requestId.y, L.requestId.size, 220);
+  }
+
   const deptFull = data.department.includes('สำนักงานสหกรณ์จังหวัดขอนแก่น')
     ? data.department
     : `${data.department} สำนักงานสหกรณ์จังหวัดขอนแก่น`;
@@ -2044,6 +2090,11 @@ export async function generatePaternityPdfBytes(req, options = {}) {
   const endParts = parseDateParts(req.endDate, req.startDate ? new Date(req.startDate) : now);
   const data = resolveEmployeeBaseProfile(req);
   const L = getPdfLayouts(options.layoutOverrides).paternity;
+
+  const requestIdText = formatPdfRequestId(req);
+  if (requestIdText && L.requestId) {
+    drawFittedLeft(`เลขที่คำขอ: ${requestIdText}`, L.requestId.x, L.requestId.y, L.requestId.size, 220);
+  }
 
   const deptFull = data.department.includes('สำนักงานสหกรณ์จังหวัดขอนแก่น')
     ? data.department
@@ -2184,6 +2235,12 @@ export async function generateCancelLeavePdfBytes(req, options = {}) {
 
   const data = resolveEmployeeBaseProfile(req);
   const L = getPdfLayouts(options.layoutOverrides).cancel;
+
+  // 0. Top-left Request ID (เลขที่คำขอ)
+  const requestIdText = formatPdfRequestId(req);
+  if (requestIdText && L.requestId) {
+    drawFittedLeft(`เลขที่คำขอ: ${requestIdText}`, L.requestId.x, L.requestId.y, L.requestId.size, 220);
+  }
 
   // 1. Top-right date (เขียนที่ สำนักงานสหกรณ์จังหวัดขอนแก่น วันที่ ... เดือน ... พ.ศ. ...)
   drawFittedCentered(String(appliedParts.day), L.dateDay.x, L.dateDay.y, L.dateDay.size, 21);
@@ -2653,7 +2710,7 @@ export async function downloadLeaveSummaryPdf(
  */
 export async function generateSamplePdfBytes(formKey, layoutOverrides = null) {
   const sampleBase = {
-    id: 'SAMPLE-001',
+    id: 'SL-0001',
     employeeName: 'นายสมชาย ใจดี',
     title: 'นักวิชาการสหกรณ์ชำนาญการ',
     department: 'กลุ่มส่งเสริมสหกรณ์ 1',
