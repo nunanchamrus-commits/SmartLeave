@@ -260,7 +260,8 @@ function formatPdfRequestId(req) {
   const raw = req?.id;
   if (raw === undefined || raw === null) return '';
   const str = String(raw).trim();
-  if (!str || str.toUpperCase() === 'PREVIEW') return '';
+  if (!str) return '';
+  if (str.toUpperCase() === 'PREVIEW') return 'รอออกเลขที่';
   if (str.startsWith('SL-') || str.startsWith('sl-')) return str.toUpperCase();
   if (str.startsWith('req-')) return `SL-${str.slice(4)}`;
   return `SL-${str}`;

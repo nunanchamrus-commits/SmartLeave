@@ -1587,9 +1587,10 @@ export function LeaveProvider({ children }) {
     pendingMutationRef.current += 1;
     let apiSynced = false;
     let apiError = null;
+    let createdApiResult = null;
     try {
       if (api && api.createLeaveRequest) {
-        await api.createLeaveRequest({
+        createdApiResult = await api.createLeaveRequest({
           ...newRequestData,
           employeeId: currentUser.employeeId,
           email: currentUser.email,
@@ -1614,7 +1615,13 @@ export function LeaveProvider({ children }) {
       await fetchLiveDatabaseData({ resetBaseline: true, silent: true });
     }
 
-    return { ...newReq, success: true };
+    const finalId = createdApiResult?.id ?? newReq.id;
+    return {
+      ...newReq,
+      id: finalId,
+      ...(createdApiResult?.request_no ? { request_no: createdApiResult.request_no } : {}),
+      success: true,
+    };
   };
 
   // Update status (Admin / Approver only) across the 4 workflow statuses
