@@ -422,6 +422,14 @@ async function adjustUserLeaveQuota(db, userId, leaveTypeId, fiscalYear, deltaDa
   const delta = Number(deltaDays);
   if (!Number.isFinite(delta) || delta === 0) return;
   const year = Number(fiscalYear) || new Date().getFullYear();
+  const typeIdNum = Number(leaveTypeId);
+
+  const u = await db.prepare(
+    'SELECT employment_type, years_of_service, gender, prefix FROM users WHERE user_id = ? LIMIT 1'
+  ).bind(userId).first().catch(() => null);
+  const empType = String(u?.employment_type || 'ข้าราชการ').trim();
+  const isGovEmp = empType === 'พนักงานราชการ';
+  const isMale = Boolean(u && (u.gender === 'ชาย' || (u.prefix && u.prefix.includes('นาย'))));
 
   const existing = await db.prepare(`
     SELECT quota_id, total_quota, used_days, remaining_days
@@ -431,26 +439,34 @@ async function adjustUserLeaveQuota(db, userId, leaveTypeId, fiscalYear, deltaDa
   `).bind(userId, leaveTypeId, year).first().catch(() => null);
 
   if (existing) {
-    const totalQuota = Number(existing.total_quota ?? 0);
+    let totalQuota = Number(existing.total_quota ?? 0);
+    if (typeIdNum === 3 && totalQuota === 15.0) {
+      totalQuota = isGovEmp ? 10.0 : 45.0;
+    } else if (typeIdNum === 2) {
+      if (isGovEmp) totalQuota = 999.0;
+      else if (totalQuota === 30.0) totalQuota = 60.0;
+    }
     const nextUsed = Math.max(0, Number(existing.used_days ?? 0) + delta);
-    const nextRem = Math.max(0, totalQuota - nextUsed);
+    const nextRem = typeIdNum === 2 && isGovEmp ? 999.0 : Math.max(0, totalQuota - nextUsed);
     await db.prepare(`
       UPDATE employee_leave_quotas
-      SET used_days = ?,
+      SET total_quota = ?,
+          used_days = ?,
           remaining_days = ?,
           updated_at = datetime('now', 'localtime')
       WHERE quota_id = ?
-    `).bind(nextUsed, nextRem, existing.quota_id).run().catch(() => { });
+    `).bind(totalQuota, nextUsed, nextRem, existing.quota_id).run().catch(() => { });
     return;
   }
 
   let defaultTotal = 10.0;
-  if (Number(leaveTypeId) === 2) defaultTotal = 30.0;
-  else if (Number(leaveTypeId) === 3) defaultTotal = 15.0;
-  else if (Number(leaveTypeId) === 4) {
-    const u = await db.prepare('SELECT gender, prefix FROM users WHERE user_id = ? LIMIT 1')
-      .bind(userId).first().catch(() => null);
-    const isMale = u && (u.gender === 'ชาย' || (u.prefix && u.prefix.includes('นาย')));
+  if (typeIdNum === 1) {
+    defaultTotal = getVacationQuotaByRule(empType, u?.years_of_service ?? 0);
+  } else if (typeIdNum === 2) {
+    defaultTotal = isGovEmp ? 999.0 : 60.0;
+  } else if (typeIdNum === 3) {
+    defaultTotal = isGovEmp ? 10.0 : 45.0;
+  } else if (typeIdNum === 4) {
     defaultTotal = isMale ? 0.0 : 90.0;
   } else {
     const lt = await db.prepare('SELECT default_days_per_year FROM leave_types WHERE leave_type_id = ? LIMIT 1')
@@ -461,7 +477,7 @@ async function adjustUserLeaveQuota(db, userId, leaveTypeId, fiscalYear, deltaDa
   }
 
   const nextUsed = Math.max(0, delta);
-  const nextRem = Math.max(0, defaultTotal - nextUsed);
+  const nextRem = typeIdNum === 2 && isGovEmp ? 999.0 : Math.max(0, defaultTotal - nextUsed);
   await db.prepare(`
     INSERT OR REPLACE INTO employee_leave_quotas (user_id, leave_type_id, fiscal_year, total_quota, used_days, remaining_days, updated_at)
     VALUES (?, ?, ?, ?, ?, ?, datetime('now', 'localtime'))
