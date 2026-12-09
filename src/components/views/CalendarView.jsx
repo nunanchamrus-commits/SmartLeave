@@ -430,14 +430,18 @@ export default function CalendarView() {
                       ? 'bg-emerald-50/40 border-emerald-400 ring-2 ring-emerald-500/20 shadow-xs cursor-pointer hover:bg-emerald-50/70'
                       : item.holiday
                       ? 'bg-purple-50/30 border-purple-200/90 hover:border-purple-300 hover:bg-purple-50/60 hover:shadow-sm cursor-pointer'
-                      : item.isPast
+                      : item.isPast && !isAdmin
                       ? 'bg-slate-50/70 border-slate-100 hover:border-slate-200 hover:bg-slate-100/60 cursor-pointer'
                       : 'bg-white border-slate-100 hover:border-emerald-300 hover:bg-emerald-50/20 hover:shadow-sm cursor-pointer'
                     : 'bg-slate-50/50 border-slate-50 text-slate-300'
                 }`}
                 title={
                   item.isCurrent
-                    ? item.holiday
+                    ? isAdmin
+                      ? item.holiday
+                        ? `วันหยุด: ${item.holiday.name} (คลิกดูรายละเอียดหรือกดขอลา)`
+                        : 'คลิกเพื่อดูรายละเอียดการลาหรือกดขอลาในวันนี้'
+                      : item.holiday
                       ? `วันหยุดราชการ: ${item.holiday.name} (คลิกดูรายละเอียด)`
                       : item.isPast
                       ? item.events?.length > 0
@@ -455,7 +459,7 @@ export default function CalendarView() {
                         : item.isCurrent
                         ? item.holiday
                           ? 'text-purple-900 font-extrabold'
-                          : item.isPast
+                          : item.isPast && !isAdmin
                           ? 'text-slate-400'
                           : 'text-slate-700'
                         : 'text-slate-300'
@@ -661,7 +665,43 @@ export default function CalendarView() {
 
             {/* Modal Footer */}
             <div className="px-5 py-3.5 bg-slate-50 border-t border-slate-100 flex items-center justify-between gap-2">
-              {selectedDayItem.holiday ? (
+              {isAdmin ? (
+                <div className="flex items-center flex-wrap gap-2">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const targetDate = selectedDayItem.dateStr;
+                      setSelectedDayStr(null);
+                      if (openLeaveRequestForDate) {
+                        openLeaveRequestForDate(targetDate);
+                      } else {
+                        setIsRequestModalOpen(true);
+                      }
+                    }}
+                    className="inline-flex items-center space-x-1.5 px-4 py-2 rounded-xl bg-[#2F855A] hover:bg-[#256F4A] text-white text-xs font-semibold transition-colors shadow-xs cursor-pointer"
+                  >
+                    <CalendarPlus className="w-3.5 h-3.5" />
+                    <span>ขอลา</span>
+                  </button>
+                  {myLeaveOnSelectedDay && isLeaveCancellable(myLeaveOnSelectedDay, todayStr) && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setSelectedDayStr(null);
+                        if (openCancelLeaveModal) {
+                          openCancelLeaveModal(myLeaveOnSelectedDay.id);
+                        } else {
+                          setIsRequestModalOpen(true);
+                        }
+                      }}
+                      className="inline-flex items-center space-x-1.5 px-4 py-2 rounded-xl bg-rose-600 hover:bg-rose-700 text-white text-xs font-semibold transition-colors shadow-xs cursor-pointer"
+                    >
+                      <CalendarX2 className="w-3.5 h-3.5" />
+                      <span>ยกเลิกวันลา</span>
+                    </button>
+                  )}
+                </div>
+              ) : selectedDayItem.holiday ? (
                 <div className="flex items-center gap-2 text-xs font-semibold text-rose-600 bg-rose-50 border border-rose-200 px-3.5 py-2 rounded-xl">
                   <span>🚫</span>
                   <span>เป็นวันหยุดราชการ (ไม่สามารถขอลาได้)</span>

@@ -47,6 +47,7 @@ export default function LeaveRequestModal() {
     myLeaveRequests,
     quotas,
     currentUser,
+    isAdmin,
     preselectedCancelId,
     setPreselectedCancelId,
     preselectedLeaveDate,
@@ -339,13 +340,19 @@ export default function LeaveRequestModal() {
   // - ลาคลอดบุตร, อุปสมบท/ฮัจย์, ตรวจเลือก/เตรียมพล, ศึกษาดูงาน, องค์กรระหว่างประเทศ, ติดตามคู่สมรส, ฟื้นฟูฯ: นับต่อเนื่องรวมวันหยุด
   const isWorkingDaysType = isWorkingDaysLeaveType(leaveType);
   const allowsHalfDayInCalc = ['vacation', 'personal', 'sick'].includes(leaveType);
-  const daysCount = calculateLeaveDaysCount({
+  const rawDaysCount = calculateLeaveDaysCount({
     typeKey: leaveType,
     startDate,
     endDate: allowsHalfDayInCalc && durationMode !== 'full' ? startDate : endDate,
     durationMode,
     customHolidays: customHolidays || [],
   });
+  const daysCount =
+    isAdmin && rawDaysCount <= 0 && startDate
+      ? allowsHalfDayInCalc && durationMode !== 'full'
+        ? 0.5
+        : Math.max(1, enumerateIsoDates(startDate, endDate || startDate).length)
+      : rawDaysCount;
 
   // ===== Live Preview: ตัวอย่างเอกสาร PDF จริงของแบบฟอร์มแต่ละประเภท (Panel ซ้าย) =====
   const [previewUrl, setPreviewUrl] = useState('');
@@ -678,9 +685,9 @@ export default function LeaveRequestModal() {
       return;
     }
 
-    // 2. ตรวจสอบวันหยุดและวันเสาร์-อาทิตย์เฉพาะประเภทที่ "นับเฉพาะวันทำการ"
+    // 2. ตรวจสอบวันหยุดและวันเสาร์-อาทิตย์เฉพาะประเภทที่ "นับเฉพาะวันทำการ" (ไม่บล็อคฝั่ง Admin)
     //    (ลาป่วย, ลากิจ, ลาไปช่วยเหลือภริยาที่คลอดบุตร, ลาพักผ่อน)
-    if (isWorkingDaysLeaveType(leaveType)) {
+    if (!isAdmin && isWorkingDaysLeaveType(leaveType)) {
       const startHol = isDateHoliday(startDate);
       if (startHol) {
         const msg = `ไม่สามารถขอลาในวันหยุดได้ (${startHol.name})`;
@@ -717,7 +724,7 @@ export default function LeaveRequestModal() {
     }
 
     const minAllowedIso = getMinLeaveDateISO(leaveType);
-    if (startDate < minAllowedIso) {
+    if (!isAdmin && startDate < minAllowedIso) {
       let msg = 'การลาประเภทนี้ไม่สามารถลาย้อนหลังได้';
       if (leaveType === 'sick') {
         msg = 'การลาป่วยสามารถลาย้อนหลังได้ไม่เกิน 30 วัน';
@@ -1281,9 +1288,9 @@ export default function LeaveRequestModal() {
                       </label>
                       <ThaiDatePicker
                         value={startDate}
-                        min={getMinLeaveDateISO(leaveType)}
-                        disableHolidays={isWorkingDaysType}
-                        disableWeekends={isWorkingDaysType}
+                        min={isAdmin ? undefined : getMinLeaveDateISO(leaveType)}
+                        disableHolidays={isAdmin ? false : isWorkingDaysType}
+                        disableWeekends={isAdmin ? false : isWorkingDaysType}
                         onChange={(val) => {
                           setStartDate(val);
                           if (durationMode !== 'full' || val > endDate) setEndDate(val);
@@ -1298,13 +1305,13 @@ export default function LeaveRequestModal() {
                       <ThaiDatePicker
                         value={endDate}
                         disabled={durationMode !== 'full'}
-                        disableHolidays={isWorkingDaysType}
-                        disableWeekends={isWorkingDaysType}
+                        disableHolidays={isAdmin ? false : isWorkingDaysType}
+                        disableWeekends={isAdmin ? false : isWorkingDaysType}
                         onChange={(val) => {
                           setEndDate(val);
                           setErrorMsg('');
                         }}
-                        min={startDate || getMinLeaveDateISO(leaveType)}
+                        min={isAdmin ? (startDate || undefined) : (startDate || getMinLeaveDateISO(leaveType))}
                       />
                     </div>
                   </div>

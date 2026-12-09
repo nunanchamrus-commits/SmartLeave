@@ -3535,25 +3535,33 @@ export async function onRequest(context) {
 
       // หา user_id ของเจ้าหน้าที่ผู้ยื่นคำขออย่างปลอดภัย
       let userId = null;
+      let requesterRoleId = null;
       const cleanBodyUid = body.userId !== undefined && body.userId !== null
         ? String(body.userId).replace(/^usr-/i, '').trim()
         : '';
       if (/^\d+$/.test(cleanBodyUid)) {
-        const foundById = await env.DB.prepare('SELECT user_id FROM users WHERE user_id = ? LIMIT 1')
+        const foundById = await env.DB.prepare('SELECT user_id, role_id FROM users WHERE user_id = ? LIMIT 1')
           .bind(Number(cleanBodyUid)).first().catch(() => null);
-        if (foundById) userId = foundById.user_id;
+        if (foundById) {
+          userId = foundById.user_id;
+          requesterRoleId = foundById.role_id;
+        }
       }
       if (!userId && (body.employeeId || body.email)) {
         const found = await env.DB.prepare(
-          'SELECT user_id FROM users WHERE LOWER(employee_code) = LOWER(?) OR LOWER(email) = LOWER(?) LIMIT 1'
+          'SELECT user_id, role_id FROM users WHERE LOWER(employee_code) = LOWER(?) OR LOWER(email) = LOWER(?) LIMIT 1'
         ).bind(body.employeeId || '', body.email || '').first().catch(() => null);
-        if (found) userId = found.user_id;
+        if (found) {
+          userId = found.user_id;
+          requesterRoleId = found.role_id;
+        }
       }
       if (!userId) {
         const firstUser = await env.DB.prepare(
-          "SELECT user_id FROM users WHERE is_active = 1 ORDER BY user_id ASC LIMIT 1"
+          "SELECT user_id, role_id FROM users WHERE is_active = 1 ORDER BY user_id ASC LIMIT 1"
         ).first().catch(() => null);
         userId = firstUser ? firstUser.user_id : null;
+        requesterRoleId = firstUser ? firstUser.role_id : null;
       }
       if (!userId) {
         return jsonResponse({ success: false, message: 'ไม่พบข้อมูลผู้ยื่นคำขอในระบบ' }, 400);
@@ -3585,21 +3593,24 @@ export async function onRequest(context) {
       }
 
       const getBackdateMinISO = (days) => getThaiDateISO(days);
+      const isRequesterAdmin = Number(requesterRoleId) === 1;
 
-      if (typeKey === 'sick' && safeStart < getBackdateMinISO(30)) {
-        return jsonResponse({ success: false, message: 'การลาป่วยสามารถลาย้อนหลังได้ไม่เกิน 30 วัน' }, 400);
-      }
-      if (typeKey === 'maternity' && safeStart < getBackdateMinISO(30)) {
-        return jsonResponse({ success: false, message: 'การลาคลอดบุตรสามารถลาย้อนหลังได้ไม่เกิน 30 วัน' }, 400);
-      }
-      if (typeKey === 'paternity' && safeStart < getBackdateMinISO(15)) {
-        return jsonResponse({ success: false, message: 'การลาไปช่วยเหลือภริยาที่คลอดบุตรสามารถลาย้อนหลังได้ไม่เกิน 15 วัน' }, 400);
-      }
-      if (typeKey === 'rehab' && safeStart < getBackdateMinISO(30)) {
-        return jsonResponse({ success: false, message: 'การลาไปฟื้นฟูสมรรถภาพด้านอาชีพสามารถลาย้อนหลังได้ไม่เกิน 30 วัน' }, 400);
-      }
-      if (!['sick', 'maternity', 'paternity', 'rehab'].includes(typeKey) && safeStart < todayStr) {
-        return jsonResponse({ success: false, message: 'การลาประเภทนี้ไม่สามารถลาย้อนหลังได้' }, 400);
+      if (!isRequesterAdmin) {
+        if (typeKey === 'sick' && safeStart < getBackdateMinISO(30)) {
+          return jsonResponse({ success: false, message: 'การลาป่วยสามารถลาย้อนหลังได้ไม่เกิน 30 วัน' }, 400);
+        }
+        if (typeKey === 'maternity' && safeStart < getBackdateMinISO(30)) {
+          return jsonResponse({ success: false, message: 'การลาคลอดบุตรสามารถลาย้อนหลังได้ไม่เกิน 30 วัน' }, 400);
+        }
+        if (typeKey === 'paternity' && safeStart < getBackdateMinISO(15)) {
+          return jsonResponse({ success: false, message: 'การลาไปช่วยเหลือภริยาที่คลอดบุตรสามารถลาย้อนหลังได้ไม่เกิน 15 วัน' }, 400);
+        }
+        if (typeKey === 'rehab' && safeStart < getBackdateMinISO(30)) {
+          return jsonResponse({ success: false, message: 'การลาไปฟื้นฟูสมรรถภาพด้านอาชีพสามารถลาย้อนหลังได้ไม่เกิน 30 วัน' }, 400);
+        }
+        if (!['sick', 'maternity', 'paternity', 'rehab'].includes(typeKey) && safeStart < todayStr) {
+          return jsonResponse({ success: false, message: 'การลาประเภทนี้ไม่สามารถลาย้อนหลังได้' }, 400);
+        }
       }
 
       await ensureTableColumns(env.DB, 'leave_requests', SCHEMA_COLUMNS.leave_requests).catch(() => { });
