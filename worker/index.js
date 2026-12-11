@@ -119,6 +119,27 @@ function formatCancelDatesBEWorker(rawCancelDates, cancelStartDate, cancelEndDat
 // - ข้าราชการ / ลูกจ้างประจำ: ประจำปี 10 วัน, อายุงาน 1-9 ปี สะสมรวมไม่เกิน 20 วัน, 10 ปีขึ้นไป สะสมรวมไม่เกิน 30 วัน (< 1 ปี ได้ 10 วัน)
 // - พนักงานราชการ: ประจำปี 10 วัน, อายุงาน >= 1 ปี สะสมรวมไม่เกิน 15 วัน (< 1 ปี ได้ 10 วัน)
 // -------------------------------------------------------------
+function calculateYearsFromHireDate(hireDateStr) {
+  if (!hireDateStr || typeof hireDateStr !== 'string') return null;
+  const m = hireDateStr.trim().match(/^(\d{4})-(\d{1,2})-(\d{1,2})/);
+  if (!m) return null;
+  const hYear = parseInt(m[1], 10);
+  const hMonth = parseInt(m[2], 10) - 1;
+  const hDay = parseInt(m[3], 10);
+  const nowThai = new Date(Date.now() + 7 * 60 * 60 * 1000);
+  let years = nowThai.getUTCFullYear() - hYear;
+  let months = nowThai.getUTCMonth() - hMonth;
+  if (nowThai.getUTCDate() < hDay) months -= 1;
+  if (months < 0) years -= 1;
+  return Math.max(0, years);
+}
+
+function resolveUserYearsOfService(hireDateStr, fallbackYears = 0) {
+  const fromHire = calculateYearsFromHireDate(hireDateStr);
+  if (fromHire !== null) return fromHire;
+  return Math.max(0, Number(fallbackYears) || 0);
+}
+
 function getVacationQuotaByRule(employmentType, yearsOfService = 0) {
   const empType = String(employmentType || 'ข้าราชการ').trim();
   const years = Math.max(0, Number(yearsOfService) || 0);
@@ -141,6 +162,7 @@ const SCHEMA_COLUMNS = {
     english_name: 'TEXT',
     gender: "TEXT DEFAULT 'หญิง'",
     employment_type: "TEXT DEFAULT 'ข้าราชการ'",
+    hire_date: 'TEXT',
     years_of_service: 'REAL DEFAULT 0',
     phone: "TEXT DEFAULT '081-234-5678'",
     department_id: 'INTEGER',
@@ -1488,6 +1510,7 @@ async function autoMigrateDatabase(db) {
       english_name TEXT,
       gender TEXT DEFAULT 'หญิง',
       employment_type TEXT DEFAULT 'ข้าราชการ',
+      hire_date TEXT,
       years_of_service REAL DEFAULT 0,
       phone TEXT DEFAULT '081-234-5678',
       department_id INTEGER,
@@ -1907,7 +1930,8 @@ export async function onRequest(context) {
           englishName: fullEnglishName,
           gender,
           employmentType: user.employment_type || 'ข้าราชการ',
-          yearsOfService: Number(user.years_of_service ?? 0),
+          hireDate: user.hire_date || '',
+          yearsOfService: resolveUserYearsOfService(user.hire_date, user.years_of_service ?? 0),
           email: user.email,
           phone: user.phone || '081-234-5678',
           title: user.position || (user.role_id === 3 ? 'ผู้อำนวยการกลุ่มงานบริหาร / ผู้อนุมัติ' : 'นักวิชาการสหกรณ์ปฏิบัติการ'),
@@ -2097,7 +2121,8 @@ export async function onRequest(context) {
           englishName: fullEnglishName,
           gender,
           employmentType: user.employment_type || 'ข้าราชการ',
-          yearsOfService: Number(user.years_of_service ?? 0),
+          hireDate: user.hire_date || '',
+          yearsOfService: resolveUserYearsOfService(user.hire_date, user.years_of_service ?? 0),
           email: user.email,
           phone: user.phone || '081-234-5678',
           title: user.position || (user.role_id === 3 ? 'ผู้อำนวยการกลุ่มงานบริหาร / ผู้อนุมัติ' : 'นักวิชาการสหกรณ์ปฏิบัติการ'),
@@ -2796,6 +2821,7 @@ export async function onRequest(context) {
           englishName: fullEnglishName,
           gender: userGender,
           employmentType: empType,
+          hireDate: userHireDate || '',
           yearsOfService: userYearsOfService,
           title: jobPosition,
           email: regEmail,
@@ -2886,6 +2912,7 @@ export async function onRequest(context) {
     // GET /api/employees
     // -------------------------------------------------------------
     if (path === '/employees' && method === 'GET') {
+      await ensureTableColumns(env.DB, 'users', SCHEMA_COLUMNS.users);
       const urlObj = new URL(request.url);
       const yearQuery = urlObj.searchParams.get('year') || urlObj.searchParams.get('fiscalYear');
       const currentYear = yearQuery ? extractFiscalYear(yearQuery) : extractFiscalYear();
@@ -2903,6 +2930,7 @@ export async function onRequest(context) {
           COALESCE(u.english_name, ((CASE WHEN u.prefix_en IS NOT NULL AND u.prefix_en != '' THEN u.prefix_en || ' ' ELSE '' END) || COALESCE(u.first_name_en, '') || ' ' || COALESCE(u.last_name_en, ''))) as englishName,
           COALESCE(u.gender, CASE WHEN u.prefix LIKE '%นาง%' THEN 'หญิง' ELSE 'ชาย' END) as gender,
           COALESCE(u.employment_type, 'ข้าราชการ') as employmentType,
+          COALESCE(u.hire_date, '') as hireDate,
           COALESCE(u.years_of_service, 0) as yearsOfService,
           u.email,
           COALESCE(u.phone, '081-234-5678') as phone,
@@ -2971,11 +2999,14 @@ export async function onRequest(context) {
           return match;
         });
         if (!cleanName) cleanName = `${pfx}${cleanFn} ${row.lastName || ''}`.trim();
+        const computedYears = resolveUserYearsOfService(row.hireDate, row.yearsOfService ?? 0);
         return {
           ...row,
           prefix: pfx,
           firstName: cleanFn,
           name: cleanName,
+          hireDate: row.hireDate || '',
+          yearsOfService: computedYears,
         };
       });
 
@@ -2992,7 +3023,7 @@ export async function onRequest(context) {
         prefix, firstName, lastName, fullName,
         prefixEn, firstNameEn, lastNameEn, englishName,
         employeeCode, email, phone, title, position, department,
-        gender, employmentType, yearsOfService, years_of_service, role, password,
+        gender, employmentType, hireDate, hire_date, yearsOfService, years_of_service, role, password,
         vacationLimit, personalLimit, sickLimit, maternityLimit
       } = body;
 
@@ -3023,7 +3054,10 @@ export async function onRequest(context) {
       const jobPosition = resolvePositionValue(title, position, 'เจ้าหน้าที่สหกรณ์');
       const userGender = gender || (prefix?.includes('นาง') ? 'หญิง' : 'ชาย');
       const empType = employmentType || 'ข้าราชการ';
-      const userYearsOfService = Math.max(0, Number(yearsOfService ?? years_of_service ?? 0) || 0);
+      const userHireDate = (typeof hireDate === 'string' && hireDate.trim())
+        ? hireDate.trim()
+        : ((typeof hire_date === 'string' && hire_date.trim()) ? hire_date.trim() : null);
+      const userYearsOfService = resolveUserYearsOfService(userHireDate, yearsOfService ?? years_of_service ?? 0);
       const roleId = (role === 'admin' || role === 'SYSTEM_ADMIN') ? 1 : ((role === 'approver' || role === 'APPROVER') ? 3 : 4);
       const userEmail = email || `${empCode.toLowerCase()}@smartleave.com`;
       const userPhone = phone || '081-234-5678';
@@ -3034,8 +3068,8 @@ export async function onRequest(context) {
       await ensureTableColumns(env.DB, 'users', SCHEMA_COLUMNS.users);
 
       const insertRes = await env.DB.prepare(`
-        INSERT INTO users (employee_code, email, password_hash, prefix, first_name, last_name, prefix_en, first_name_en, last_name_en, english_name, gender, employment_type, years_of_service, phone, role_id, department_id, position, avatar_url, is_active)
-        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1)
+        INSERT INTO users (employee_code, email, password_hash, prefix, first_name, last_name, prefix_en, first_name_en, last_name_en, english_name, gender, employment_type, hire_date, years_of_service, phone, role_id, department_id, position, avatar_url, is_active)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1)
       `).bind(
         empCode,
         userEmail,
@@ -3049,6 +3083,7 @@ export async function onRequest(context) {
         fullEnglishName || '',
         userGender,
         empType,
+        userHireDate,
         userYearsOfService,
         userPhone,
         roleId,
@@ -3102,6 +3137,7 @@ export async function onRequest(context) {
           department: department || 'กลุ่มส่งเสริมสหกรณ์ 1',
           gender: userGender,
           employmentType: empType,
+          hireDate: userHireDate || '',
           yearsOfService: userYearsOfService,
           role: roleId === 1 ? 'admin' : (roleId === 3 ? 'approver' : 'employee'),
           vacationLimit: vacLim,
@@ -3133,10 +3169,10 @@ export async function onRequest(context) {
       const cleanId = empIdStr.replace(/^usr-/, '');
       let user = null;
       if (/^\d+$/.test(cleanId)) {
-        user = await env.DB.prepare('SELECT user_id, employee_code, email, gender, prefix, employment_type, years_of_service FROM users WHERE user_id = ?').bind(Number(cleanId)).first().catch(() => null);
+        user = await env.DB.prepare('SELECT user_id, employee_code, email, gender, prefix, employment_type, hire_date, years_of_service FROM users WHERE user_id = ?').bind(Number(cleanId)).first().catch(() => null);
       }
       if (!user) {
-        user = await env.DB.prepare('SELECT user_id, employee_code, email, gender, prefix, employment_type, years_of_service FROM users WHERE employee_code = ? OR LOWER(email) = LOWER(?)')
+        user = await env.DB.prepare('SELECT user_id, employee_code, email, gender, prefix, employment_type, hire_date, years_of_service FROM users WHERE employee_code = ? OR LOWER(email) = LOWER(?)')
           .bind(empIdStr, empIdStr).first().catch(() => null);
       }
 
@@ -3148,14 +3184,21 @@ export async function onRequest(context) {
       let {
         prefix, firstName, lastName, name, fullName,
         prefixEn, firstNameEn, lastNameEn, englishName,
-        phone, title, position, department, gender, employmentType, yearsOfService, years_of_service, role, avatar, email
+        phone, title, position, department, gender, employmentType, hireDate, hire_date, yearsOfService, years_of_service, role, avatar, email
       } = body;
+      const hasHireDateField = hireDate !== undefined || hire_date !== undefined;
+      const nextHireDate = hasHireDateField
+        ? (String(hireDate ?? hire_date ?? '').trim() || null)
+        : (user.hire_date ?? null);
+      const yearsFromHire = calculateYearsFromHireDate(nextHireDate);
       const parsedYears =
-        yearsOfService !== undefined && yearsOfService !== null && yearsOfService !== ''
-          ? Math.max(0, Number(yearsOfService) || 0)
-          : (years_of_service !== undefined && years_of_service !== null && years_of_service !== ''
-            ? Math.max(0, Number(years_of_service) || 0)
-            : null);
+        yearsFromHire !== null
+          ? yearsFromHire
+          : (yearsOfService !== undefined && yearsOfService !== null && yearsOfService !== ''
+            ? Math.max(0, Number(yearsOfService) || 0)
+            : (years_of_service !== undefined && years_of_service !== null && years_of_service !== ''
+              ? Math.max(0, Number(years_of_service) || 0)
+              : null));
 
       // จัดการตรวจสอบและอัปเดตอีเมล (หากแอดมินแก้ไขอีเมลพนักงาน)
       let updateEmail = (typeof email === 'string' && email.trim()) ? email.trim().toLowerCase() : null;
@@ -3212,6 +3255,7 @@ export async function onRequest(context) {
             english_name = COALESCE(?, english_name),
             gender = COALESCE(?, gender),
             employment_type = COALESCE(?, employment_type),
+            hire_date = ?,
             years_of_service = COALESCE(?, years_of_service),
             email = COALESCE(?, email),
             phone = COALESCE(?, phone),
@@ -3231,6 +3275,7 @@ export async function onRequest(context) {
         fullEn ?? null,
         gender ?? null,
         employmentType ?? null,
+        nextHireDate,
         parsedYears,
         updateEmail ?? null,
         phone ?? null,

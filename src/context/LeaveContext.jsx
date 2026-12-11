@@ -17,6 +17,7 @@ import {
   getTodayThaiISO,
   getLastLeaveDateISO,
   isLeaveCancellable,
+  resolveEffectiveYearsOfService,
 } from '../utils/thaiDate';
 
 const LeaveContext = createContext();
@@ -438,13 +439,15 @@ function normalizeEmployeeQuotas(emp) {
   const isMale = isMaleEmployee(emp) || emp.gender === 'ชาย';
   const gender = isMale ? 'ชาย' : (emp.gender || inferUserGender(emp));
   const empType = emp.employmentType || 'ข้าราชการ';
-  const yearsOfService = Math.max(0, Number(emp.yearsOfService ?? emp.years_of_service ?? 0) || 0);
+  const hireDate = emp.hireDate ?? emp.hire_date ?? '';
+  const yearsOfService = resolveEffectiveYearsOfService(emp);
   const defaults = getQuotaDefaultsForType(empType, gender, yearsOfService);
 
   const next = {
     ...emp,
     name: sanitizeDisplayName(emp.name, emp.prefix),
     gender,
+    hireDate,
     yearsOfService,
     accumulatedVacation: defaults.vacationMaxAccumulated,
     isSickAsActual: defaults.isSickAsActual,
@@ -1250,10 +1253,15 @@ export function LeaveProvider({ children }) {
         (targetUser?.email && e.email?.toLowerCase() === targetUser.email.toLowerCase())
     );
     const empType = targetUser?.employmentType || matchedEmp?.employmentType || 'ข้าราชการ';
-    const yearsOfService = Math.max(
-      0,
-      Number(targetUser?.yearsOfService ?? targetUser?.years_of_service ?? matchedEmp?.yearsOfService ?? matchedEmp?.years_of_service ?? 0) || 0
-    );
+    const yearsOfService = resolveEffectiveYearsOfService({
+      hireDate: targetUser?.hireDate ?? targetUser?.hire_date ?? matchedEmp?.hireDate ?? matchedEmp?.hire_date,
+      yearsOfService:
+        targetUser?.yearsOfService ??
+        targetUser?.years_of_service ??
+        matchedEmp?.yearsOfService ??
+        matchedEmp?.years_of_service ??
+        0,
+    });
     const effectiveGender = targetUser?.gender || matchedEmp?.gender;
     const isMale =
       effectiveGender === 'ชาย' || effectiveGender === 'male'
@@ -2313,7 +2321,7 @@ export function LeaveProvider({ children }) {
   // Add Employee (Admin)
   const addEmployee = async (newEmpData) => {
     const isMale = isMaleEmployee(newEmpData) || newEmpData.gender === 'ชาย';
-    const yearsOfService = Math.max(0, Number(newEmpData.yearsOfService ?? newEmpData.years_of_service ?? 0) || 0);
+    const yearsOfService = resolveEffectiveYearsOfService(newEmpData);
     const defs = getQuotaDefaultsForType(newEmpData.employmentType, isMale ? 'ชาย' : 'หญิง', yearsOfService);
     const vacLim = Number(newEmpData.vacationLimit ?? defs.vacation);
     const perLim = Number(newEmpData.personalLimit ?? defs.personal);

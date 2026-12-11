@@ -37,6 +37,8 @@ export default function ThaiDatePicker({
   disabled = false,
   disableHolidays = true,
   disableWeekends = false,
+  yearRangePast = 2,
+  yearRangeFuture = 10,
   className = '',
   placeholder = 'เลือกวันที่ (พ.ศ.)',
 }) {
@@ -141,8 +143,8 @@ export default function ThaiDatePicker({
   };
 
   const yearOptions = [];
-  const minYear = Math.min(now.getFullYear() - 2, viewYear);
-  const maxYear = Math.max(now.getFullYear() + 10, viewYear);
+  const minYear = Math.min(now.getFullYear() - yearRangePast, viewYear);
+  const maxYear = Math.max(now.getFullYear() + yearRangeFuture, viewYear);
   for (let y = minYear; y <= maxYear; y++) {
     yearOptions.push(y);
   }

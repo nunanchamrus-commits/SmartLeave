@@ -102,7 +102,6 @@ export default function RegisterView({ onSwitchToLogin }) {
     title: '',
     department: '',
     employmentType: '',
-    yearsOfService: '',
     password: '',
     confirmPassword: '',
   });
@@ -219,9 +218,6 @@ export default function RegisterView({ onSwitchToLogin }) {
     if (!formData.employmentType) {
       missingItems.push('ประเภทการจ้างงาน');
     }
-    if (formData.yearsOfService === '' || formData.yearsOfService === null || formData.yearsOfService === undefined) {
-      missingItems.push('อายุงาน (ปี)');
-    }
     if (!formData.title.trim()) {
       missingItems.push('ตำแหน่งงาน');
     }
@@ -318,7 +314,7 @@ export default function RegisterView({ onSwitchToLogin }) {
           title: formData.title.trim(),
           department: formData.department.trim(),
           employmentType: formData.employmentType,
-          yearsOfService: Math.max(0, Number(formData.yearsOfService) || 0),
+          yearsOfService: 0,
           email: formData.email.trim(),
           password: formData.password,
         }, false);
@@ -599,79 +595,37 @@ export default function RegisterView({ onSwitchToLogin }) {
                 </div>
               </div>
 
-              {/* 2. ประเภทการจ้างงาน และ อายุงาน (2 columns) */}
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                <div>
-                  <label className="block text-xs font-semibold text-slate-700 mb-1">
-                    ประเภทการจ้างงาน <span className="text-red-500">*</span>
-                  </label>
-                  <div className="relative">
-                    <div className="absolute inset-y-0 left-0 pl-3.5 flex items-center pointer-events-none text-slate-400">
-                      <UserCheck className="w-4 h-4" />
-                    </div>
-                    <select
-                      aria-label="ประเภทการจ้างงาน"
-                      value={formData.employmentType}
-                      onChange={handleEmploymentTypeChange}
-                      className={`w-full max-w-full truncate pl-10 pr-9 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-xs sm:text-sm focus:bg-white focus:ring-2 focus:ring-emerald-500/20 focus:border-emerald-600 outline-none transition-all appearance-none cursor-pointer ${
-                        formData.employmentType ? 'text-slate-800' : 'text-slate-400'
-                      }`}
-                    >
-                      <option value="" className="text-slate-400">
-                        -- เลือกประเภทการจ้างงาน --
-                      </option>
-                      {EMPLOYMENT_TYPE_OPTIONS.map((empType) => (
-                        <option key={empType} value={empType} className="text-slate-800">
-                          {empType}
-                        </option>
-                      ))}
-                    </select>
-                    <div className="absolute inset-y-0 right-0 pr-3 flex items-center pointer-events-none text-slate-400">
-                      <ChevronDown className="w-4 h-4" />
-                    </div>
+              {/* 2. ประเภทการจ้างงาน */}
+              <div>
+                <label className="block text-xs font-semibold text-slate-700 mb-1">
+                  ประเภทการจ้างงาน <span className="text-red-500">*</span>
+                </label>
+                <div className="relative">
+                  <div className="absolute inset-y-0 left-0 pl-3.5 flex items-center pointer-events-none text-slate-400">
+                    <UserCheck className="w-4 h-4" />
                   </div>
-                </div>
-
-                <div>
-                  <label className="block text-xs font-semibold text-slate-700 mb-1">
-                    อายุงาน (ปี) <span className="text-red-500">*</span>
-                  </label>
-                  <div className="relative">
-                    <div className="absolute inset-y-0 left-0 pl-3.5 flex items-center pointer-events-none text-slate-400">
-                      <Clock className="w-4 h-4" />
-                    </div>
-                    <input
-                      type="number"
-                      min="0"
-                      max="60"
-                      step="1"
-                      required
-                      aria-label="อายุงาน (ปี)"
-                      value={formData.yearsOfService}
-                      onChange={(e) => {
-                        const raw = e.target.value;
-                        setFormData((prev) => ({ ...prev, yearsOfService: raw }));
-                        setError('');
-                      }}
-                      placeholder="เช่น 0, 5, 12"
-                      className="w-full pl-10 pr-10 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-xs sm:text-sm text-slate-800 placeholder-slate-400 focus:bg-white focus:ring-2 focus:ring-emerald-500/20 focus:border-emerald-600 outline-none transition-all"
-                    />
-                    <span className="absolute inset-y-0 right-0 pr-3 flex items-center text-xs text-slate-400 pointer-events-none">
-                      ปี
-                    </span>
+                  <select
+                    aria-label="ประเภทการจ้างงาน"
+                    value={formData.employmentType}
+                    onChange={handleEmploymentTypeChange}
+                    className={`w-full max-w-full truncate pl-10 pr-9 py-2.5 bg-slate-50 border border-slate-200 rounded-xl text-xs sm:text-sm focus:bg-white focus:ring-2 focus:ring-emerald-500/20 focus:border-emerald-600 outline-none transition-all appearance-none cursor-pointer ${
+                      formData.employmentType ? 'text-slate-800' : 'text-slate-400'
+                    }`}
+                  >
+                    <option value="" className="text-slate-400">
+                      -- เลือกประเภทการจ้างงาน --
+                    </option>
+                    {EMPLOYMENT_TYPE_OPTIONS.map((empType) => (
+                      <option key={empType} value={empType} className="text-slate-800">
+                        {empType}
+                      </option>
+                    ))}
+                  </select>
+                  <div className="absolute inset-y-0 right-0 pr-3 flex items-center pointer-events-none text-slate-400">
+                    <ChevronDown className="w-4 h-4" />
                   </div>
                 </div>
               </div>
-
-              {formData.employmentType && (
-                <div className="px-3.5 py-2 rounded-xl bg-emerald-50/80 border border-emerald-200/80 text-[11px] text-emerald-800 flex items-center space-x-2">
-                  <Clock className="w-3.5 h-3.5 text-emerald-600 flex-shrink-0" />
-                  <span>
-                    <strong>สิทธิ์ลาพักผ่อน ({formData.employmentType}):</strong>{' '}
-                    {getVacationEntitlement(formData.employmentType, formData.yearsOfService).ruleLabel}
-                  </span>
-                </div>
-              )}
 
               {/* 2.5 ตำแหน่งงาน และ สังกัดกลุ่ม/ฝ่าย (2 columns) */}
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">

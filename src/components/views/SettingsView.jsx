@@ -26,6 +26,11 @@ import {
 import { useLeave, getVacationEntitlement } from '../../context/LeaveContext';
 import { POSITIONS_BY_EMPLOYMENT_TYPE, JOB_TITLE_OPTIONS, DEPARTMENT_OPTIONS } from '../RegisterView';
 import ValidationAlertModal from '../ValidationAlertModal';
+import {
+  formatThaiDateBE,
+  calculateServiceFromHireDate,
+  resolveEffectiveYearsOfService,
+} from '../../utils/thaiDate';
 
 const AVATAR_PRESETS = [
   {
@@ -470,9 +475,6 @@ export default function SettingsView() {
     if (!cleanFn && !formData.name?.trim()) {
       missingItems.push('ชื่อจริงภาษาไทย');
     }
-    if (formData.yearsOfService === '' || formData.yearsOfService === null || formData.yearsOfService === undefined) {
-      missingItems.push('อายุงาน (ปี)');
-    }
     if (!cleanEmail) {
       missingItems.push('อีเมลติดต่อ');
     }
@@ -724,18 +726,26 @@ export default function SettingsView() {
           </div>
 
           {/* 3.5 อายุงาน */}
-          <div className="p-4 bg-slate-50/80 rounded-2xl border border-slate-200/70 hover:bg-slate-50 transition-colors">
-            <div className="flex items-center space-x-2 text-slate-400 text-xs mb-1.5 font-normal">
-              <Clock className="w-4 h-4 text-emerald-600" />
-              <span>อายุงาน</span>
-            </div>
-            <p className="text-sm sm:text-base font-normal text-slate-700">
-              {Number(displayUser.yearsOfService ?? displayUser.years_of_service ?? 0)} ปี
-            </p>
-            <p className="text-[11px] text-emerald-700 font-normal mt-0.5">
-              สิทธิ์ลาพักผ่อน: {getVacationEntitlement(displayUser.employmentType || 'ข้าราชการ', displayUser.yearsOfService ?? displayUser.years_of_service ?? 0).ruleLabel}
-            </p>
-          </div>
+          {(() => {
+            const uHireDate = displayUser.hireDate ?? displayUser.hire_date ?? '';
+            const calcServ = calculateServiceFromHireDate(uHireDate);
+            const effYears = resolveEffectiveYearsOfService(displayUser);
+            const servText = calcServ ? calcServ.label : `${effYears} ปี`;
+            return (
+              <div className="p-4 bg-slate-50/80 rounded-2xl border border-slate-200/70 hover:bg-slate-50 transition-colors">
+                <div className="flex items-center space-x-2 text-slate-400 text-xs mb-1.5 font-normal">
+                  <Clock className="w-4 h-4 text-emerald-600" />
+                  <span>อายุงาน{uHireDate ? ` (เริ่มงาน ${formatThaiDateBE(uHireDate)})` : ''}</span>
+                </div>
+                <p className="text-sm sm:text-base font-normal text-slate-700">
+                  {servText}
+                </p>
+                <p className="text-[11px] text-emerald-700 font-normal mt-0.5">
+                  สิทธิ์ลาพักผ่อน: {getVacationEntitlement(displayUser.employmentType || 'ข้าราชการ', effYears).ruleLabel}
+                </p>
+              </div>
+            );
+          })()}
 
           {/* 4. ตำแหน่งงาน */}
           <div className="p-4 bg-slate-50/80 rounded-2xl border border-slate-200/70 hover:bg-slate-50 transition-colors">

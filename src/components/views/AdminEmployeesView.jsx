@@ -29,7 +29,14 @@ import {
 import { useLeave, getVacationEntitlement } from '../../context/LeaveContext';
 import { POSITIONS_BY_EMPLOYMENT_TYPE, JOB_TITLE_OPTIONS, DEPARTMENT_OPTIONS } from '../RegisterView';
 import ValidationAlertModal from '../ValidationAlertModal';
-import { getCurrentFiscalYearBE, isDateInFiscalRound } from '../../utils/thaiDate';
+import ThaiDatePicker from '../ThaiDatePicker';
+import {
+  getCurrentFiscalYearBE,
+  isDateInFiscalRound,
+  formatThaiDateBE,
+  calculateServiceFromHireDate,
+  resolveEffectiveYearsOfService,
+} from '../../utils/thaiDate';
 
 const LEAVE_QUOTA_TYPES = [
   { key: 'vacation', label: 'ลาพักผ่อน', dotColor: 'bg-emerald-500', textColor: 'text-emerald-700' },
@@ -152,6 +159,7 @@ export default function AdminEmployeesView() {
     englishName: '',
     gender: 'หญิง',
     employmentType: 'ข้าราชการ',
+    hireDate: '',
     yearsOfService: 0,
     title: '',
     department: '',
@@ -204,6 +212,7 @@ export default function AdminEmployeesView() {
     lastNameEn: '',
     gender: 'หญิง',
     employmentType: 'ข้าราชการ',
+    hireDate: '',
     yearsOfService: 0,
     title: 'นักวิชาการสหกรณ์ปฏิบัติการ',
     department: 'กลุ่มส่งเสริมสหกรณ์ 1',
@@ -227,7 +236,10 @@ export default function AdminEmployeesView() {
   const getEmployeeLeaveStats = (emp) => {
     const isMale = isMaleEmployee(emp);
     const empType = emp.employmentType || 'ข้าราชการ';
-    const yearsOfService = Math.max(0, Number(emp.yearsOfService ?? emp.years_of_service ?? 0) || 0);
+    const hireDate = emp.hireDate ?? emp.hire_date ?? '';
+    const serviceInfo = calculateServiceFromHireDate(hireDate);
+    const yearsOfService = resolveEffectiveYearsOfService(emp);
+    const serviceLabel = serviceInfo ? serviceInfo.label : `${yearsOfService} ปี`;
     const vacEntitlement = getVacationEntitlement(empType, yearsOfService);
     const isSickAsActual = empType === 'พนักงานราชการ' || emp.isSickAsActual || Number(emp.sickLimit) === 999;
     const defaultPersonal = empType === 'พนักงานราชการ' ? 10 : 45;
@@ -360,6 +372,8 @@ export default function AdminEmployeesView() {
       generalLimit,
       isMale,
       isSickAsActual,
+      hireDate,
+      serviceLabel,
       yearsOfService,
       vacEntitlement,
     };
@@ -425,6 +439,7 @@ export default function AdminEmployeesView() {
       englishName: emp.englishName || `${prefixEn} ${firstNameEn} ${lastNameEn}`.trim(),
       gender: emp.gender || (isMale ? 'ชาย' : 'หญิง'),
       employmentType: emp.employmentType || 'ข้าราชการ',
+      hireDate: stats.hireDate || '',
       yearsOfService: stats.yearsOfService,
       title: emp.title || '',
       department: emp.department || '',
@@ -572,6 +587,10 @@ export default function AdminEmployeesView() {
 
     const isMale = editForm.gender === 'ชาย' || isMaleEmployee({ ...editingEmp, ...editForm, name: fullThaiName, englishName: fullEnglishName });
 
+    const effectiveEditYears = editForm.hireDate
+      ? (calculateServiceFromHireDate(editForm.hireDate)?.years ?? 0)
+      : Math.max(0, Number(editForm.yearsOfService) || 0);
+
     const payload = {
       ...editingEmp,
       ...editForm,
@@ -580,7 +599,8 @@ export default function AdminEmployeesView() {
       email: editForm.email ? editForm.email.trim().toLowerCase() : '',
       oldEmail: editingEmp.email,
       gender: isMale ? 'ชาย' : editForm.gender,
-      yearsOfService: Math.max(0, Number(editForm.yearsOfService) || 0),
+      hireDate: editForm.hireDate || '',
+      yearsOfService: effectiveEditYears,
       name: fullThaiName,
       englishName: fullEnglishName,
       vacationLimit: Math.max(0, Number(editForm.vacationLimit || 0)),
@@ -670,11 +690,14 @@ export default function AdminEmployeesView() {
     const isMale = addForm.gender === 'ชาย' || isMaleEmployee({ ...addForm, name: fullThaiName, englishName: fullEnglishName });
 
     const isGovEmp = addForm.employmentType === 'พนักงานราชการ';
-    const addYears = Math.max(0, Number(addForm.yearsOfService) || 0);
+    const addYears = addForm.hireDate
+      ? (calculateServiceFromHireDate(addForm.hireDate)?.years ?? 0)
+      : Math.max(0, Number(addForm.yearsOfService) || 0);
     const addVacDefault = getVacationEntitlement(addForm.employmentType, addYears).maxTotal;
     const payload = {
       ...addForm,
       gender: isMale ? 'ชาย' : addForm.gender,
+      hireDate: addForm.hireDate || '',
       yearsOfService: addYears,
       name: fullThaiName,
       englishName: fullEnglishName,
@@ -918,8 +941,11 @@ export default function AdminEmployeesView() {
                                   {emp.employmentType}
                                 </span>
                               )}
-                              <span className="px-1.5 py-0.5 rounded text-[10px] font-medium bg-slate-100 text-slate-600 border border-slate-200/70">
-                                อายุงาน {s.yearsOfService} ปี
+                              <span
+                                className="px-1.5 py-0.5 rounded text-[10px] font-medium bg-slate-100 text-slate-600 border border-slate-200/70"
+                                title={s.hireDate ? `วันเริ่มงาน: ${formatThaiDateBE(s.hireDate)}` : undefined}
+                              >
+                                อายุงาน {s.serviceLabel}
                               </span>
                             </div>
                             <p className="text-xs text-slate-500">
@@ -1074,8 +1100,11 @@ export default function AdminEmployeesView() {
                               {emp.employmentType}
                             </span>
                           )}
-                          <span className="px-1.5 py-0.5 rounded text-[10px] font-medium bg-slate-100 text-slate-600 border border-slate-200/70">
-                            อายุงาน {s.yearsOfService} ปี
+                          <span
+                            className="px-1.5 py-0.5 rounded text-[10px] font-medium bg-slate-100 text-slate-600 border border-slate-200/70"
+                            title={s.hireDate ? `วันเริ่มงาน: ${formatThaiDateBE(s.hireDate)}` : undefined}
+                          >
+                            อายุงาน {s.serviceLabel}
                           </span>
                         </div>
                         <p className="text-xs text-slate-500 truncate">{emp.title}</p>
@@ -1397,47 +1426,67 @@ export default function AdminEmployeesView() {
                         </select>
                       </div>
                       <div>
-                        <label className="block font-bold text-slate-700 mb-1 flex items-center space-x-1">
-                          <Clock className="w-3.5 h-3.5 text-emerald-600" />
-                          <span>อายุงาน (ปี)</span>
-                        </label>
-                        <input
-                          type="number"
-                          min="0"
-                          max="60"
-                          step="1"
-                          value={editForm.yearsOfService}
-                          onChange={(e) => {
-                            const rawVal = e.target.value;
-                            const nextYears = rawVal === '' ? '' : Math.max(0, Math.min(60, Number(rawVal) || 0));
+                        <div className="flex items-center justify-between mb-1">
+                          <label className="font-bold text-slate-700 flex items-center space-x-1">
+                            <Clock className="w-3.5 h-3.5 text-emerald-600" />
+                            <span>วันที่เริ่มงาน (พ.ศ.)</span>
+                          </label>
+                          {editForm.hireDate && (
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setEditForm((p) => {
+                                  const newVac = getVacationEntitlement(p.employmentType, 0).maxTotal;
+                                  return {
+                                    ...p,
+                                    hireDate: '',
+                                    yearsOfService: 0,
+                                    vacationLimit: newVac,
+                                    vacationRem: Math.max(0, newVac - Number(p.vacationUsed || 0)),
+                                  };
+                                });
+                              }}
+                              className="text-[10px] text-slate-400 hover:text-rose-600 underline cursor-pointer"
+                            >
+                              ล้างวันที่
+                            </button>
+                          )}
+                        </div>
+                        <ThaiDatePicker
+                          value={editForm.hireDate}
+                          disableHolidays={false}
+                          disableWeekends={false}
+                          yearRangePast={60}
+                          yearRangeFuture={1}
+                          max={new Date().toISOString().slice(0, 10)}
+                          placeholder="เลือกวัน/เดือน/ปี เริ่มงาน"
+                          onChange={(isoVal) => {
+                            const calc = calculateServiceFromHireDate(isoVal);
+                            const nextYears = calc ? calc.years : 0;
                             setEditForm((p) => {
-                              const numericYears = nextYears === '' ? 0 : nextYears;
-                              const newVac = getVacationEntitlement(p.employmentType, numericYears).maxTotal;
+                              const newVac = getVacationEntitlement(p.employmentType, nextYears).maxTotal;
                               return {
                                 ...p,
+                                hireDate: isoVal,
                                 yearsOfService: nextYears,
                                 vacationLimit: newVac,
                                 vacationRem: Math.max(0, newVac - Number(p.vacationUsed || 0)),
                               };
                             });
                           }}
-                          onBlur={() => {
-                            setEditForm((p) => (p.yearsOfService === '' ? { ...p, yearsOfService: 0 } : p));
-                          }}
-                          placeholder="0"
-                          className="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl text-slate-700 font-medium focus:ring-2 focus:ring-emerald-500/20 focus:border-emerald-600 outline-none"
                         />
                       </div>
                     </div>
                     {(() => {
-                      const vacPreview = getVacationEntitlement(
-                        editForm.employmentType,
-                        Number(editForm.yearsOfService) || 0
-                      );
+                      const calcService = calculateServiceFromHireDate(editForm.hireDate);
+                      const effYears = calcService ? calcService.years : Number(editForm.yearsOfService) || 0;
+                      const serviceText = calcService ? calcService.label : `${effYears} ปี`;
+                      const vacPreview = getVacationEntitlement(editForm.employmentType, effYears);
                       return (
                         <div className="px-3 py-2 rounded-xl bg-emerald-50/70 border border-emerald-200/70 text-[11px] text-emerald-800 flex flex-wrap items-center justify-between gap-1">
                           <span>
-                            เกณฑ์สิทธิ์ลาพักผ่อน ({editForm.employmentType || 'ข้าราชการ'} • อายุงาน {vacPreview.yearsOfService} ปี):
+                            {editForm.hireDate ? `เริ่มงาน ${formatThaiDateBE(editForm.hireDate)} • ` : ''}
+                            อายุงาน <strong>{serviceText}</strong> ({editForm.employmentType || 'ข้าราชการ'}):
                           </span>
                           <span className="font-bold">
                             {vacPreview.ruleLabel} (สูงสุด {vacPreview.maxTotal} วัน)
@@ -1887,42 +1936,59 @@ export default function AdminEmployeesView() {
                     </select>
                   </div>
                   <div>
-                    <label className="block font-bold text-slate-700 mb-1 flex items-center space-x-1">
-                      <Clock className="w-3.5 h-3.5 text-emerald-600" />
-                      <span>อายุงาน (ปี)</span>
-                    </label>
-                    <input
-                      type="number"
-                      min="0"
-                      max="60"
-                      step="1"
-                      value={addForm.yearsOfService}
-                      onChange={(e) => {
-                        const rawVal = e.target.value;
-                        const nextYears = rawVal === '' ? '' : Math.max(0, Math.min(60, Number(rawVal) || 0));
+                    <div className="flex items-center justify-between mb-1">
+                      <label className="font-bold text-slate-700 flex items-center space-x-1">
+                        <Clock className="w-3.5 h-3.5 text-emerald-600" />
+                        <span>วันที่เริ่มงาน (พ.ศ.)</span>
+                      </label>
+                      {addForm.hireDate && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setAddForm((p) => ({
+                              ...p,
+                              hireDate: '',
+                              yearsOfService: 0,
+                              vacationLimit: getVacationEntitlement(p.employmentType, 0).maxTotal,
+                            }));
+                          }}
+                          className="text-[10px] text-slate-400 hover:text-rose-600 underline cursor-pointer"
+                        >
+                          ล้างวันที่
+                        </button>
+                      )}
+                    </div>
+                    <ThaiDatePicker
+                      value={addForm.hireDate}
+                      disableHolidays={false}
+                      disableWeekends={false}
+                      yearRangePast={60}
+                      yearRangeFuture={1}
+                      max={new Date().toISOString().slice(0, 10)}
+                      placeholder="เลือกวัน/เดือน/ปี เริ่มงาน"
+                      onChange={(isoVal) => {
+                        const calc = calculateServiceFromHireDate(isoVal);
+                        const nextYears = calc ? calc.years : 0;
                         setAddForm((p) => ({
                           ...p,
+                          hireDate: isoVal,
                           yearsOfService: nextYears,
-                          vacationLimit: getVacationEntitlement(p.employmentType, nextYears === '' ? 0 : nextYears).maxTotal,
+                          vacationLimit: getVacationEntitlement(p.employmentType, nextYears).maxTotal,
                         }));
                       }}
-                      onBlur={() => {
-                        setAddForm((p) => (p.yearsOfService === '' ? { ...p, yearsOfService: 0 } : p));
-                      }}
-                      placeholder="0"
-                      className="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl text-slate-700 font-medium focus:ring-2 focus:ring-emerald-500/20 focus:border-emerald-600 outline-none"
                     />
                   </div>
                 </div>
                 {(() => {
-                  const vacPreview = getVacationEntitlement(
-                    addForm.employmentType,
-                    Number(addForm.yearsOfService) || 0
-                  );
+                  const calcService = calculateServiceFromHireDate(addForm.hireDate);
+                  const effYears = calcService ? calcService.years : Number(addForm.yearsOfService) || 0;
+                  const serviceText = calcService ? calcService.label : `${effYears} ปี`;
+                  const vacPreview = getVacationEntitlement(addForm.employmentType, effYears);
                   return (
                     <div className="px-3 py-2 rounded-xl bg-emerald-50/70 border border-emerald-200/70 text-[11px] text-emerald-800 flex flex-wrap items-center justify-between gap-1">
                       <span>
-                        เกณฑ์สิทธิ์ลาพักผ่อน ({addForm.employmentType || 'ข้าราชการ'} • อายุงาน {vacPreview.yearsOfService} ปี):
+                        {addForm.hireDate ? `เริ่มงาน ${formatThaiDateBE(addForm.hireDate)} • ` : ''}
+                        อายุงาน <strong>{serviceText}</strong> ({addForm.employmentType || 'ข้าราชการ'}):
                       </span>
                       <span className="font-bold">
                         {vacPreview.ruleLabel} (สูงสุด {vacPreview.maxTotal} วัน)

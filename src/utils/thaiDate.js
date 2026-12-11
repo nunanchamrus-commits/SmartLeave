@@ -531,3 +531,48 @@ export function calculateLeaveDaysCount({
   return count;
 }
 
+/**
+ * คำนวณอายุงาน (ปี และ เดือน) จากวันที่เริ่มงาน (ISO YYYY-MM-DD)
+ */
+export function calculateServiceFromHireDate(hireDateStr, referenceDate = new Date()) {
+  if (!hireDateStr || typeof hireDateStr !== 'string') return null;
+  const m = hireDateStr.trim().match(/^(\d{4})-(\d{1,2})-(\d{1,2})/);
+  if (!m) return null;
+  const hYear = parseInt(m[1], 10);
+  const hMonth = parseInt(m[2], 10) - 1;
+  const hDay = parseInt(m[3], 10);
+
+  const ref = referenceDate instanceof Date ? referenceDate : new Date(referenceDate);
+  const rYear = ref.getFullYear();
+  const rMonth = ref.getMonth();
+  const rDay = ref.getDate();
+
+  let years = rYear - hYear;
+  let months = rMonth - hMonth;
+  if (rDay < hDay) months -= 1;
+  if (months < 0) {
+    years -= 1;
+    months += 12;
+  }
+  if (years < 0) {
+    return { years: 0, months: 0, label: '0 ปี' };
+  }
+  let label = '';
+  if (years > 0 && months > 0) label = `${years} ปี ${months} เดือน`;
+  else if (years > 0) label = `${years} ปี`;
+  else if (months > 0) label = `${months} เดือน`;
+  else label = 'ไม่ถึง 1 เดือน';
+
+  return { years, months, label };
+}
+
+/**
+ * หาอายุงาน (จำนวนปีเต็ม) โดยคำนวณจากวันที่เริ่มงาน (hireDate) เป็นหลัก และ fallback เป็น yearsOfService เดิม
+ */
+export function resolveEffectiveYearsOfService(userOrEmp, referenceDate = new Date()) {
+  const hireDate = userOrEmp?.hireDate ?? userOrEmp?.hire_date ?? '';
+  const calc = calculateServiceFromHireDate(hireDate, referenceDate);
+  if (calc) return calc.years;
+  return Math.max(0, Number(userOrEmp?.yearsOfService ?? userOrEmp?.years_of_service ?? 0) || 0);
+}
+
