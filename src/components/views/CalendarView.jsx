@@ -319,7 +319,7 @@ export default function CalendarView() {
   const daysInCurrentMonth = new Date(displayYear, displayMonth + 1, 0).getDate();
   const daysInPrevMonth = new Date(displayYear, displayMonth, 0).getDate();
 
-  const { days, weeks, monthDays } = useMemo(() => {
+  const { days, monthDays } = useMemo(() => {
     const allDays = [];
     const prevMonthDate = new Date(displayYear, displayMonth - 1, 1);
     const prevY = prevMonthDate.getFullYear();
@@ -385,103 +385,7 @@ export default function CalendarView() {
       });
     }
 
-    // Group into weeks (rows of 7) and build Google Calendar spanning bars
-    const weekRows = [];
-    const MAX_VISIBLE_LANES = 3;
-
-    for (let w = 0; w < allDays.length; w += 7) {
-      const weekDays = allDays.slice(w, w + 7);
-      const weekStartStr = weekDays[0].dateStr;
-      const weekEndStr = weekDays[6].dateStr;
-
-      // สร้าง segment ต่อเนื่องสำหรับแต่ละใบลาที่ทับซ้อนสัปดาห์นี้
-      const segments = [];
-      filteredApprovedLeaves.forEach((req) => {
-        const s = String(req.startDate).slice(0, 10);
-        const e = String(req.endDate).slice(0, 10);
-        if (e < weekStartStr || s > weekEndStr) return;
-
-        let segStart = null;
-        for (let col = 0; col < 7; col++) {
-          const active = isLeaveActiveOnDate(req, weekDays[col].dateStr);
-          if (active && segStart === null) {
-            segStart = col;
-          } else if (!active && segStart !== null) {
-            const segEnd = col - 1;
-            segments.push({
-              key: `${req.id}-${w}-${segStart}`,
-              req,
-              startCol: segStart,
-              endCol: segEnd,
-              span: segEnd - segStart + 1,
-              continuesBefore:
-                segStart === 0 && isLeaveActiveOnDate(req, addDaysISO(weekDays[0].dateStr, -1)),
-              continuesAfter: false,
-            });
-            segStart = null;
-          }
-        }
-        if (segStart !== null) {
-          const segEnd = 6;
-          segments.push({
-            key: `${req.id}-${w}-${segStart}`,
-            req,
-            startCol: segStart,
-            endCol: segEnd,
-            span: segEnd - segStart + 1,
-            continuesBefore:
-              segStart === 0 && isLeaveActiveOnDate(req, addDaysISO(weekDays[0].dateStr, -1)),
-            continuesAfter: isLeaveActiveOnDate(req, addDaysISO(weekDays[6].dateStr, 1)),
-          });
-        }
-      });
-
-      // จัดเรียงตามคอลัมน์เริ่มต้น -> ระยะเวลายาวกว่าขึ้นก่อน
-      segments.sort((a, b) => {
-        if (a.startCol !== b.startCol) return a.startCol - b.startCol;
-        if (b.span !== a.span) return b.span - a.span;
-        return String(a.req.id || '').localeCompare(String(b.req.id || ''));
-      });
-
-      // จัด lane ไม่ให้แถบทับซ้อนกัน
-      const lanes = [];
-      segments.forEach((seg) => {
-        let placed = false;
-        for (let l = 0; l < lanes.length; l++) {
-          const lastInLane = lanes[l][lanes[l].length - 1];
-          if (seg.startCol > lastInLane.endCol) {
-            lanes[l].push(seg);
-            placed = true;
-            break;
-          }
-        }
-        if (!placed) {
-          lanes.push([seg]);
-        }
-      });
-
-      const visibleLanes = lanes.slice(0, MAX_VISIBLE_LANES);
-      const hiddenLanes = lanes.slice(MAX_VISIBLE_LANES);
-
-      // นับจำนวนรายการที่ซ่อนอยู่ในแต่ละวันของสัปดาห์นี้
-      const hiddenCountByCol = [0, 0, 0, 0, 0, 0, 0];
-      hiddenLanes.forEach((lane) => {
-        lane.forEach((seg) => {
-          for (let c = seg.startCol; c <= seg.endCol; c++) {
-            hiddenCountByCol[c] += 1;
-          }
-        });
-      });
-
-      weekRows.push({
-        weekDays,
-        visibleLanes,
-        hiddenCountByCol,
-        hasOverflow: hiddenCountByCol.some((n) => n > 0),
-      });
-    }
-
-    return { days: allDays, weeks: weekRows, monthDays: currMonthList };
+    return { days: allDays, monthDays: currMonthList };
   }, [
     displayYear,
     displayMonth,
@@ -997,7 +901,7 @@ export default function CalendarView() {
           </span>
         </div>
 
-        {/* ==================== VIEW 1: MONTH VIEW (Google Calendar Spanning Bars) ==================== */}
+        {/* ==================== VIEW 1: MONTH VIEW (รายการแยกในแต่ละช่องวัน) ==================== */}
         {viewMode === 'month' && (
           <div className="border border-slate-200/90 rounded-2xl overflow-hidden bg-white">
             {/* Days of Week Header */}
@@ -1015,156 +919,126 @@ export default function CalendarView() {
               ))}
             </div>
 
-            {/* Week Rows */}
-            <div className="divide-y divide-slate-200/90">
-              {weeks.map((week, wIdx) => {
-                // กำหนดความสูงขั้นต่ำให้รองรับจำนวน lane ได้พอดีโดยไม่ล้น
-                const laneCount = week.visibleLanes.length;
-                const minWeekHeight = Math.max(96, 36 + laneCount * 24 + (week.hasOverflow ? 22 : 8));
+            {/* Day Cells Grid */}
+            <div className="grid grid-cols-7">
+              {days.map((item) => {
+                const visibleEvents = item.isCurrent ? (item.events || []).slice(0, 3) : [];
+                const hiddenCount = item.isCurrent
+                  ? Math.max(0, (item.events?.length || 0) - visibleEvents.length)
+                  : 0;
+
+                const cellBg = !item.isCurrent
+                  ? item.holiday
+                    ? 'bg-purple-50/40'
+                    : item.isWeekend
+                    ? 'bg-slate-100/60'
+                    : 'bg-slate-50/40'
+                  : item.holiday
+                  ? 'bg-purple-100/60 hover:bg-purple-100/80'
+                  : item.isWeekend
+                  ? 'bg-slate-100/80 hover:bg-slate-200/60'
+                  : item.isToday
+                  ? 'bg-emerald-50/50 hover:bg-emerald-50/80'
+                  : item.isPast && !isAdmin
+                  ? 'bg-slate-50/50 hover:bg-slate-100/60'
+                  : 'bg-white hover:bg-emerald-50/25';
+
+                const tooltipText = item.isCurrent
+                  ? isAdmin
+                    ? item.holiday
+                      ? `วันหยุดราชการ: ${item.holiday.name} (คลิกดูรายละเอียดหรือกดขอลา)`
+                      : 'คลิกเพื่อดูรายละเอียดการลาหรือกดขอลาในวันนี้'
+                    : item.holiday
+                    ? `วันหยุดราชการ: ${item.holiday.name} (คลิกดูรายละเอียด)`
+                    : item.isPast
+                    ? item.events?.length > 0
+                      ? 'ผ่านวันที่นี้มาแล้ว (คลิกดูรายละเอียดการลา)'
+                      : 'ผ่านวันที่นี้มาแล้ว (ไม่สามารถกดขอลาได้)'
+                    : 'คลิกเพื่อดูรายละเอียดการลาในวันนี้'
+                  : undefined;
 
                 return (
                   <div
-                    key={wIdx}
-                    className="relative"
-                    style={{ minHeight: `${minWeekHeight}px` }}
+                    key={item.dateStr}
+                    onClick={() => {
+                      if (item.isCurrent && item.dateStr) {
+                        setSelectedDayStr(item.dateStr);
+                      }
+                    }}
+                    title={tooltipText}
+                    className={`min-h-[86px] sm:min-h-[118px] p-1 sm:p-1.5 border-r border-b border-slate-200/75 [&:nth-child(7n)]:border-r-0 transition-colors flex flex-col justify-between ${cellBg} ${
+                      item.isCurrent ? 'cursor-pointer' : 'cursor-default'
+                    } ${item.isToday ? 'ring-2 ring-inset ring-emerald-500/60' : ''}`}
                   >
-                    {/* Layer 1: Background Day Cells (Weekend grey, Holiday soft purple) */}
-                    <div className="grid grid-cols-7 absolute inset-0">
-                      {week.weekDays.map((item) => {
-                        const cellBg = !item.isCurrent
-                          ? item.holiday
-                            ? 'bg-purple-50/40'
-                            : item.isWeekend
-                            ? 'bg-slate-100/60'
-                            : 'bg-slate-50/40'
-                          : item.holiday
-                          ? 'bg-purple-100/60 hover:bg-purple-100/80'
-                          : item.isWeekend
-                          ? 'bg-slate-100/80 hover:bg-slate-200/60'
-                          : item.isToday
-                          ? 'bg-emerald-50/50 hover:bg-emerald-50/80'
-                          : item.isPast && !isAdmin
-                          ? 'bg-slate-50/50 hover:bg-slate-100/60'
-                          : 'bg-white hover:bg-emerald-50/25';
-
-                        const tooltipText = item.isCurrent
-                          ? isAdmin
-                            ? item.holiday
-                              ? `วันหยุดราชการ: ${item.holiday.name} (คลิกดูรายละเอียดหรือกดขอลา)`
-                              : 'คลิกเพื่อดูรายละเอียดการลาหรือกดขอลาในวันนี้'
+                    {/* Top: Day number + count / today badge */}
+                    <div className="flex items-center justify-between gap-1">
+                      <span
+                        className={`text-[11px] sm:text-xs font-bold leading-none ${
+                          item.isToday
+                            ? 'w-6 h-6 rounded-full bg-[#2F855A] text-white flex items-center justify-center shadow-xs'
+                            : !item.isCurrent
+                            ? 'text-slate-300 px-1 py-0.5'
                             : item.holiday
-                            ? `วันหยุดราชการ: ${item.holiday.name} (คลิกดูรายละเอียด)`
-                            : item.isPast
-                            ? item.events?.length > 0
-                              ? 'ผ่านวันที่นี้มาแล้ว (คลิกดูรายละเอียดการลา)'
-                              : 'ผ่านวันที่นี้มาแล้ว (ไม่สามารถกดขอลาได้)'
-                            : 'คลิกเพื่อดูรายละเอียดการลาในวันนี้'
-                          : undefined;
+                            ? 'text-purple-900 px-1 py-0.5'
+                            : item.isWeekend
+                            ? 'text-slate-500 px-1 py-0.5'
+                            : item.isPast && !isAdmin
+                            ? 'text-slate-400 px-1 py-0.5'
+                            : 'text-slate-700 px-1 py-0.5'
+                        }`}
+                      >
+                        {item.day}
+                      </span>
 
-                        return (
-                          <div
-                            key={item.dateStr}
-                            onClick={() => {
-                              if (item.isCurrent && item.dateStr) {
-                                setSelectedDayStr(item.dateStr);
-                              }
-                            }}
-                            title={tooltipText}
-                            className={`border-r last:border-r-0 border-slate-200/75 p-1 sm:p-1.5 transition-colors ${cellBg} ${
-                              item.isCurrent ? 'cursor-pointer' : 'cursor-default'
-                            } ${item.isToday ? 'ring-2 ring-inset ring-emerald-500/60' : ''}`}
-                          >
-                            <div className="flex items-center justify-between gap-1">
-                              <span
-                                className={`text-[11px] sm:text-xs font-bold leading-none ${
-                                  item.isToday
-                                    ? 'w-6 h-6 rounded-full bg-[#2F855A] text-white flex items-center justify-center shadow-xs'
-                                    : !item.isCurrent
-                                    ? 'text-slate-300 px-1 py-0.5'
-                                    : item.holiday
-                                    ? 'text-purple-900 px-1 py-0.5'
-                                    : item.isWeekend
-                                    ? 'text-slate-500 px-1 py-0.5'
-                                    : item.isPast && !isAdmin
-                                    ? 'text-slate-400 px-1 py-0.5'
-                                    : 'text-slate-700 px-1 py-0.5'
-                                }`}
-                              >
-                                {item.day}
-                              </span>
-
-                              {/* Holiday compact badge */}
-                              {item.holiday && (
-                                <span
-                                  className="inline-flex items-center gap-1 max-w-[75%] px-1.5 py-0.5 rounded-md text-[9.5px] font-bold bg-purple-200/80 text-purple-900 truncate"
-                                  title={`วันหยุดราชการ: ${item.holiday.name}`}
-                                >
-                                  <span className="w-1.5 h-1.5 rounded-full bg-purple-500 flex-shrink-0" />
-                                  <span className="truncate hidden sm:inline">{item.holiday.name}</span>
-                                </span>
-                              )}
-                            </div>
-                          </div>
-                        );
-                      })}
+                      <div className="flex items-center gap-1">
+                        {item.isToday && (
+                          <span className="hidden sm:inline text-[9.5px] font-bold text-emerald-700 bg-emerald-100 px-1.5 py-0.5 rounded-md">
+                            วันนี้
+                          </span>
+                        )}
+                        {item.isCurrent && item.events && item.events.length > 0 && (
+                          <span className="text-[9.5px] font-bold text-emerald-800 bg-emerald-100/90 px-1.5 py-0.5 rounded-full">
+                            {item.events.length}
+                          </span>
+                        )}
+                      </div>
                     </div>
 
-                    {/* Layer 2: Google Calendar-Style Continuous Spanning Leave Bars */}
-                    <div className="relative z-10 pt-7 sm:pt-8 pb-1.5 space-y-1 pointer-events-none">
-                      {week.visibleLanes.map((lane, lIdx) => (
-                        <div key={lIdx} className="grid grid-cols-7 px-0.5 gap-y-0.5">
-                          {lane.map((seg) => {
-                            const vis = getLeaveVisual(seg.req.typeKey);
-                            const shortName = getShortFirstName(seg.req.employeeName);
-                            const roundedClass =
-                              seg.continuesBefore && seg.continuesAfter
-                                ? 'rounded-none border-l-0'
-                                : seg.continuesBefore
-                                ? 'rounded-l-none rounded-r-md border-l-0'
-                                : seg.continuesAfter
-                                ? 'rounded-l-md rounded-r-none border-l-[3px]'
-                                : 'rounded-md border-l-[3px]';
-
-                            return (
-                              <button
-                                key={seg.key}
-                                type="button"
-                                onClick={(e) => {
-                                  e.stopPropagation();
-                                  setSelectedLeaveDetail(seg.req);
-                                }}
-                                style={{ gridColumn: `${seg.startCol + 1} / span ${seg.span}` }}
-                                title={`${seg.req.employeeName || 'ผู้ลา'} — ${seg.req.type} (${seg.req.dateRange} • ${seg.req.days} วัน)`}
-                                className={`pointer-events-auto mx-0.5 h-[21px] px-1.5 border text-left text-[10.5px] sm:text-[11px] font-semibold flex items-center gap-1 truncate transition-all shadow-2xs cursor-pointer ${vis.bar} ${roundedClass}`}
-                              >
-                                <span className={`w-1.5 h-1.5 rounded-full flex-shrink-0 ${vis.dot}`} />
-                                <span className="truncate">{shortName}</span>
-                              </button>
-                            );
-                          })}
+                    {/* Body: Holiday + Per-day Leave Items (• ชื่อจริง) */}
+                    <div className="space-y-1 mt-1.5 overflow-hidden">
+                      {item.isCurrent && item.holiday && (
+                        <div
+                          className="w-full px-1.5 py-0.5 rounded-md text-[9.5px] sm:text-[10px] font-bold bg-purple-200/80 text-purple-950 border border-purple-300/70 truncate flex items-center gap-1"
+                          title={`วันหยุดราชการ: ${item.holiday.name}`}
+                        >
+                          <span className="w-1.5 h-1.5 rounded-full bg-purple-500 flex-shrink-0" />
+                          <span className="truncate">{item.holiday.name}</span>
                         </div>
-                      ))}
+                      )}
 
-                      {/* Overflow "+N" row per column */}
-                      {week.hasOverflow && (
-                        <div className="grid grid-cols-7 px-1">
-                          {week.hiddenCountByCol.map((cnt, colIdx) => {
-                            const cellDay = week.weekDays[colIdx];
-                            if (cnt <= 0) return <div key={colIdx} />;
-                            return (
-                              <button
-                                key={colIdx}
-                                type="button"
-                                onClick={(e) => {
-                                  e.stopPropagation();
-                                  if (cellDay?.dateStr) setSelectedDayStr(cellDay.dateStr);
-                                }}
-                                className="pointer-events-auto text-left px-1.5 py-0.5 rounded-md text-[10px] font-bold text-slate-600 hover:text-emerald-800 hover:bg-emerald-100/80 transition-colors truncate cursor-pointer"
-                              >
-                                +{cnt} เพิ่มเติม
-                              </button>
-                            );
-                          })}
+                      {visibleEvents.map((ev, i) => {
+                        const vis = getLeaveVisual(ev.typeKey);
+                        const shortName = getShortFirstName(ev.employeeName);
+                        return (
+                          <button
+                            key={ev.id || i}
+                            type="button"
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              setSelectedLeaveDetail(ev);
+                            }}
+                            title={`${ev.employeeName || 'ผู้ลา'} — ${ev.type} (${ev.dateRange} • ${ev.days} วัน)`}
+                            className={`w-full text-left px-1.5 py-0.5 rounded-md border border-l-[3px] text-[10px] sm:text-[11px] font-semibold flex items-center gap-1 truncate transition-colors cursor-pointer ${vis.bar}`}
+                          >
+                            <span className={`w-1.5 h-1.5 rounded-full flex-shrink-0 ${vis.dot}`} />
+                            <span className="truncate">{shortName}</span>
+                          </button>
+                        );
+                      })}
+
+                      {hiddenCount > 0 && (
+                        <div className="w-full text-left px-1.5 py-0.5 rounded-md text-[10px] font-bold text-slate-600 hover:bg-emerald-100/80 hover:text-emerald-800 transition-colors truncate">
+                          +{hiddenCount} เพิ่มเติม
                         </div>
                       )}
                     </div>
