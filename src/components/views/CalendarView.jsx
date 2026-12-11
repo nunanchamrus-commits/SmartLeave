@@ -437,13 +437,11 @@ export default function CalendarView() {
 
       // แปลงใบลาเป็นแถบต่อเนื่องตามวันที่ 1..daysInCurrentMonth
       const segments = [];
-      let activeDaysInMonth = 0;
       empLeavesInMonth.forEach((req) => {
         let segStart = null;
         for (let d = 1; d <= daysInCurrentMonth; d++) {
           const iso = toISODate(displayYear, displayMonth, d);
           const active = isLeaveActiveOnDate(req, iso);
-          if (active) activeDaysInMonth += 1;
           if (active && segStart === null) {
             segStart = d;
           } else if (!active && segStart !== null) {
@@ -495,7 +493,6 @@ export default function CalendarView() {
         emp,
         lanes,
         segmentCount: segments.length,
-        activeDaysInMonth,
       };
     });
 
@@ -1089,7 +1086,7 @@ export default function CalendarView() {
 
                   {/* Timeline Employee Rows */}
                   <div className="divide-y divide-slate-200/80">
-                    {timelineRows.map(({ emp, lanes, activeDaysInMonth }) => {
+                    {timelineRows.map(({ emp, lanes }) => {
                       const empKey = emp.raw_id || emp.id || emp.employeeId || emp.email || emp.name;
                       const rowLaneCount = Math.max(1, lanes.length);
                       const rowMinHeight = Math.max(46, rowLaneCount * 26 + 14);
@@ -1101,8 +1098,8 @@ export default function CalendarView() {
                           style={{ minHeight: `${rowMinHeight}px` }}
                         >
                           {/* Sticky Left: Employee Name & Department */}
-                          <div className="sticky left-0 z-10 w-[200px] sm:w-[235px] flex-shrink-0 px-3.5 py-2 bg-white border-r border-slate-200 flex items-center justify-between gap-2">
-                            <div className="min-w-0">
+                          <div className="sticky left-0 z-10 w-[200px] sm:w-[235px] flex-shrink-0 px-3.5 py-2 bg-white border-r border-slate-200 flex items-center">
+                            <div className="min-w-0 w-full">
                               <div className="text-xs font-bold text-slate-800 truncate" title={emp.name}>
                                 {emp.name || 'เจ้าหน้าที่'}
                               </div>
@@ -1113,11 +1110,6 @@ export default function CalendarView() {
                                 {emp.department || '-'}
                               </div>
                             </div>
-                            {activeDaysInMonth > 0 && (
-                              <span className="px-1.5 py-0.5 rounded-md text-[10px] font-bold bg-emerald-50 text-emerald-700 border border-emerald-200/80 flex-shrink-0">
-                                {activeDaysInMonth} วัน
-                              </span>
-                            )}
                           </div>
 
                           {/* Right: Days 1..31 Grid + Continuous Leave Bars */}
