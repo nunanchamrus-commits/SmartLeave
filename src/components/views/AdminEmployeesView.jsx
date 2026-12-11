@@ -1156,8 +1156,8 @@ export default function AdminEmployeesView() {
       {/* Edit Employee & Quota Modal */}
       {editingEmp && editingStats && (
         <div className="fixed inset-0 z-50 flex items-center justify-center p-2.5 sm:p-4 bg-slate-900/60 backdrop-blur-sm animate-in fade-in duration-200">
-          <div className="bg-white rounded-2xl sm:rounded-3xl max-w-2xl w-full shadow-2xl border border-slate-100 overflow-hidden flex flex-col max-h-[92dvh] sm:max-h-[90vh]">
-            <div className="flex items-center justify-between px-4 sm:px-6 py-3.5 sm:py-4 bg-[#2E6F4E] text-white">
+          <div className="bg-white rounded-2xl sm:rounded-3xl max-w-4xl w-full shadow-2xl border border-slate-100 overflow-hidden flex flex-col max-h-[92dvh] sm:max-h-[90vh]">
+            <div className="flex items-center justify-between px-4 sm:px-6 py-3.5 sm:py-4 bg-[#2E6F4E] text-white flex-shrink-0">
               <div className="flex items-center space-x-2.5">
                 <Shield className="w-5 h-5 text-amber-400" />
                 <h3 className="font-bold text-base font-prompt">
@@ -1167,41 +1167,43 @@ export default function AdminEmployeesView() {
               <button
                 type="button"
                 onClick={() => setEditingEmp(null)}
-                className="p-1 rounded-full hover:bg-white/15 text-emerald-100"
+                className="p-1 rounded-full hover:bg-white/15 text-emerald-100 cursor-pointer"
               >
                 <X className="w-5 h-5" />
               </button>
             </div>
 
-            {/* Tab Navigation */}
-            <div className="flex border-b border-slate-200 px-6 pt-3 bg-slate-50 gap-4">
-              <button
-                type="button"
-                onClick={() => setActiveEditTab('profile')}
-                className={`pb-3 font-semibold text-xs sm:text-sm border-b-2 transition-colors flex items-center space-x-1.5 ${
-                  activeEditTab === 'profile'
-                    ? 'border-emerald-600 text-emerald-800'
-                    : 'border-transparent text-slate-500 hover:text-slate-700'
-                }`}
-              >
-                <User className="w-4 h-4" />
-                <span>ข้อมูลส่วนตัวและสิทธิ์</span>
-              </button>
-              <button
-                type="button"
-                onClick={() => setActiveEditTab('quotas')}
-                className={`pb-3 font-semibold text-xs sm:text-sm border-b-2 transition-colors flex items-center space-x-1.5 ${
-                  activeEditTab === 'quotas'
-                    ? 'border-emerald-600 text-emerald-800'
-                    : 'border-transparent text-slate-500 hover:text-slate-700'
-                }`}
-              >
-                <CalendarCheck className="w-4 h-4" />
-                <span>สิทธิ์และโควตาวันลา</span>
-              </button>
-            </div>
+            {/* Body: Left Tab Navigation + Right Form Content */}
+            <div className="flex flex-col sm:flex-row flex-1 min-h-0 overflow-hidden">
+              {/* Left Sidebar Tabs */}
+              <aside className="sm:w-56 flex-shrink-0 bg-slate-50/90 border-b sm:border-b-0 sm:border-r border-slate-200 p-3 flex sm:flex-col gap-1.5">
+                <button
+                  type="button"
+                  onClick={() => setActiveEditTab('profile')}
+                  className={`flex-1 sm:flex-none w-full px-3.5 py-2.5 rounded-xl font-semibold text-xs sm:text-sm transition-all flex items-center space-x-2.5 text-left cursor-pointer ${
+                    activeEditTab === 'profile'
+                      ? 'bg-[#2F855A] text-white shadow-xs'
+                      : 'text-slate-600 hover:bg-white hover:text-emerald-800 border border-transparent hover:border-slate-200/80'
+                  }`}
+                >
+                  <User className="w-4 h-4 flex-shrink-0" />
+                  <span>ข้อมูลส่วนตัวและสิทธิ์</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setActiveEditTab('quotas')}
+                  className={`flex-1 sm:flex-none w-full px-3.5 py-2.5 rounded-xl font-semibold text-xs sm:text-sm transition-all flex items-center space-x-2.5 text-left cursor-pointer ${
+                    activeEditTab === 'quotas'
+                      ? 'bg-[#2F855A] text-white shadow-xs'
+                      : 'text-slate-600 hover:bg-white hover:text-emerald-800 border border-transparent hover:border-slate-200/80'
+                  }`}
+                >
+                  <CalendarCheck className="w-4 h-4 flex-shrink-0" />
+                  <span>สิทธิ์และโควตาวันลา</span>
+                </button>
+              </aside>
 
-            <form noValidate onSubmit={handleSaveEdit} className="p-6 overflow-y-auto space-y-4 text-xs sm:text-sm">
+              <form noValidate onSubmit={handleSaveEdit} className="flex-1 min-w-0 p-5 sm:p-6 overflow-y-auto space-y-4 text-xs sm:text-sm">
               {/* Employee & Leave Summary Header */}
               <div className="p-3.5 bg-slate-50 rounded-2xl border border-slate-100 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
                 <input
@@ -1736,7 +1738,8 @@ export default function AdminEmployeesView() {
                   <span>บันทึกการแก้ไข</span>
                 </button>
               </div>
-            </form>
+              </form>
+            </div>
           </div>
         </div>
       )}
