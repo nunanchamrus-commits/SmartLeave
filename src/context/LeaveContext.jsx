@@ -463,8 +463,13 @@ function normalizeEmployeeQuotas(emp) {
     const rawLimit = emp[`${key}Limit`];
     const rawUsed = emp[`${key}Used`];
 
-    // ตรวจสอบและอัปเกรดค่าเก่าในระบบ (เช่น personal 15 หรือ sick 30) ให้เป็นไปตามระเบียบใหม่
+    // ตรวจสอบและอัปเกรดค่าเก่าในระบบ (เช่น personal 15, sick 30 หรือ vacation 20 สำหรับอายุงาน >= 10 ปี) ให้เป็นไปตามระเบียบใหม่
     let limit = rawLimit !== undefined && rawLimit !== null ? Number(rawLimit) : defLimit;
+    const upgradedVacTenPlus =
+      key === 'vacation' && empType !== 'พนักงานราชการ' && yearsOfService >= 10 && limit === 20;
+    if (upgradedVacTenPlus) {
+      limit = 30;
+    }
     if (key === 'personal' && (limit === 15 || rawLimit === undefined || rawLimit === null)) {
       limit = defLimit;
     }
@@ -477,6 +482,13 @@ function normalizeEmployeeQuotas(emp) {
     limit = Math.max(0, limit);
 
     let rem = rawRem !== undefined && rawRem !== null ? Number(rawRem) : limit;
+    if (upgradedVacTenPlus) {
+      const prevUsed =
+        rawUsed !== undefined && rawUsed !== null
+          ? Math.max(0, Number(rawUsed))
+          : Math.max(0, 20 - Number(rawRem ?? 20));
+      rem = Math.max(0, 30 - prevUsed);
+    }
     if (key === 'personal' && rawRem === 15 && limit === 45) {
       rem = 45;
     }
@@ -1252,7 +1264,8 @@ export function LeaveProvider({ children }) {
     const typeDefaults = getQuotaDefaultsForType(empType, isMale ? 'ชาย' : 'หญิง', yearsOfService);
     const vacEnt = getVacationEntitlement(empType, yearsOfService);
 
-    const vacLimit = matchedEmp?.vacationLimit !== undefined && matchedEmp?.vacationLimit !== null ? Number(matchedEmp.vacationLimit) : typeDefaults.vacation;
+    let vacLimit = matchedEmp?.vacationLimit !== undefined && matchedEmp?.vacationLimit !== null ? Number(matchedEmp.vacationLimit) : typeDefaults.vacation;
+    if (empType !== 'พนักงานราชการ' && yearsOfService >= 10 && vacLimit === 20) vacLimit = 30;
     let perLimit = matchedEmp?.personalLimit !== undefined && matchedEmp?.personalLimit !== null ? Number(matchedEmp.personalLimit) : typeDefaults.personal;
     if (perLimit === 15) perLimit = typeDefaults.personal;
 

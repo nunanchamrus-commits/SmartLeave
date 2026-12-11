@@ -250,9 +250,15 @@ export default function AdminEmployeesView() {
       rehab: approvedLeaves.filter((r) => r.typeKey === 'rehab').length,
     };
 
-    const vacationLimit = Number(emp.vacationLimit ?? vacEntitlement.maxTotal);
-    const vacationRem = Number(emp.vacationRem ?? vacationLimit);
-    const vacationUsed = Number(emp.vacationUsed ?? Math.max(0, vacationLimit - vacationRem));
+    let vacationLimit = Number(emp.vacationLimit ?? vacEntitlement.maxTotal);
+    const vacUpgradedTenPlus = empType !== 'พนักงานราชการ' && yearsOfService >= 10 && vacationLimit === 20;
+    if (vacUpgradedTenPlus) vacationLimit = 30;
+    const vacationUsed = Number(
+      emp.vacationUsed ?? Math.max(0, (vacUpgradedTenPlus ? 20 : vacationLimit) - Number(emp.vacationRem ?? vacationLimit))
+    );
+    const vacationRem = vacUpgradedTenPlus
+      ? Math.max(0, 30 - vacationUsed)
+      : Number(emp.vacationRem ?? vacationLimit);
 
     let personalLimit = Number(emp.personalLimit ?? defaultPersonal);
     if (personalLimit === 15) personalLimit = defaultPersonal;

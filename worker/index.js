@@ -1692,6 +1692,17 @@ async function autoMigrateDatabase(db) {
       SET total_quota = 999.0, remaining_days = 999.0
       WHERE leave_type_id = 2 AND user_id IN (SELECT user_id FROM users WHERE employment_type = 'พนักงานราชการ')
     `).run().catch(() => { });
+
+    await db.prepare(`
+      UPDATE employee_leave_quotas
+      SET total_quota = 30.0, remaining_days = MAX(0.0, 30.0 - used_days)
+      WHERE leave_type_id = 1 AND total_quota = 20.0
+        AND user_id IN (
+          SELECT user_id FROM users
+          WHERE (employment_type IN ('ข้าราชการ', 'ลูกจ้างประจำ') OR employment_type IS NULL)
+            AND COALESCE(years_of_service, 0) >= 10
+        )
+    `).run().catch(() => { });
   } catch (quotaMigErr) { }
 }
 
@@ -2900,9 +2911,17 @@ export async function onRequest(context) {
           COALESCE(d.name_th, 'สำนักงานสหกรณ์จังหวัดขอนแก่น') as department,
           COALESCE(u.avatar_url, 'https://i.pinimg.com/736x/f5/47/d8/f547d800625af9056d62efe8969aeea0.jpg') as avatar,
           CASE WHEN u.role_id = 1 THEN 'admin' WHEN u.role_id = 3 THEN 'approver' ELSE 'employee' END as role,
-          COALESCE(q_vacation.total_quota, CASE WHEN u.employment_type = 'พนักงานราชการ' THEN CASE WHEN COALESCE(u.years_of_service, 0) >= 1 THEN 15.0 ELSE 10.0 END ELSE CASE WHEN COALESCE(u.years_of_service, 0) >= 10 THEN 30.0 WHEN COALESCE(u.years_of_service, 0) >= 1 THEN 20.0 ELSE 10.0 END END) as vacationLimit,
+          CASE
+            WHEN u.employment_type = 'พนักงานราชการ' THEN COALESCE(q_vacation.total_quota, CASE WHEN COALESCE(u.years_of_service, 0) >= 1 THEN 15.0 ELSE 10.0 END)
+            WHEN COALESCE(u.years_of_service, 0) >= 10 AND q_vacation.total_quota = 20.0 THEN 30.0
+            ELSE COALESCE(q_vacation.total_quota, CASE WHEN COALESCE(u.years_of_service, 0) >= 10 THEN 30.0 WHEN COALESCE(u.years_of_service, 0) >= 1 THEN 20.0 ELSE 10.0 END)
+          END as vacationLimit,
           COALESCE(q_vacation.used_days, 0.0) as vacationUsed,
-          COALESCE(q_vacation.remaining_days, CASE WHEN u.employment_type = 'พนักงานราชการ' THEN CASE WHEN COALESCE(u.years_of_service, 0) >= 1 THEN 15.0 ELSE 10.0 END ELSE CASE WHEN COALESCE(u.years_of_service, 0) >= 10 THEN 30.0 WHEN COALESCE(u.years_of_service, 0) >= 1 THEN 20.0 ELSE 10.0 END END) as vacationRem,
+          CASE
+            WHEN u.employment_type = 'พนักงานราชการ' THEN COALESCE(q_vacation.remaining_days, CASE WHEN COALESCE(u.years_of_service, 0) >= 1 THEN 15.0 ELSE 10.0 END)
+            WHEN COALESCE(u.years_of_service, 0) >= 10 AND q_vacation.total_quota = 20.0 THEN MAX(0.0, 30.0 - COALESCE(q_vacation.used_days, 0.0))
+            ELSE COALESCE(q_vacation.remaining_days, CASE WHEN COALESCE(u.years_of_service, 0) >= 10 THEN 30.0 WHEN COALESCE(u.years_of_service, 0) >= 1 THEN 20.0 ELSE 10.0 END)
+          END as vacationRem,
           CASE
             WHEN u.employment_type = 'พนักงานราชการ' THEN COALESCE(NULLIF(q_personal.total_quota, 15.0), 10.0)
             ELSE CASE WHEN q_personal.total_quota = 15.0 THEN 45.0 ELSE COALESCE(q_personal.total_quota, 45.0) END
