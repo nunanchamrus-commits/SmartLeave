@@ -7,18 +7,148 @@ import {
   User,
   RotateCcw,
   X,
-  FileText,
   CalendarPlus,
   CalendarX2,
+  Search,
+  Filter,
+  Building2,
+  GanttChart,
+  LayoutGrid,
 } from 'lucide-react';
 import { useLeave } from '../../context/LeaveContext';
 import { getHolidaysMap } from '../../data/holidays';
 import { isLeaveCancellable } from '../../utils/thaiDate';
+import { DEPARTMENT_OPTIONS } from '../RegisterView';
 import EmptyState from '../EmptyState';
+
+const MONTHS_THAI = [
+  'มกราคม', 'กุมภาพันธ์', 'มีนาคม', 'เมษายน', 'พฤษภาคม', 'มิถุนายน',
+  'กรกฎาคม', 'สิงหาคม', 'กันยายน', 'ตุลาคม', 'พฤศจิกายน', 'ธันวาคม',
+];
+const THAI_DAY_NAMES = ['วันอาทิตย์', 'วันจันทร์', 'วันอังคาร', 'วันพุธ', 'วันพฤหัสบดี', 'วันศุกร์', 'วันเสาร์'];
+const DAYS_OF_WEEK = ['อาทิตย์', 'จันทร์', 'อังคาร', 'พุธ', 'พฤหัสบดี', 'ศุกร์', 'เสาร์'];
+const DAYS_OF_WEEK_SHORT = ['อา', 'จ', 'อ', 'พ', 'พฤ', 'ศ', 'ส'];
+
+const LEAVE_TYPE_FILTER_OPTIONS = [
+  { key: 'all', label: 'ทุกประเภทการลา' },
+  { key: 'vacation', label: 'ลาพักผ่อน' },
+  { key: 'sick', label: 'ลาป่วย' },
+  { key: 'personal', label: 'ลากิจ' },
+  { key: 'maternity', label: 'ลาคลอดบุตร' },
+  { key: 'paternity', label: 'ลาไปช่วยเหลือภริยาที่คลอดบุตร' },
+  { key: 'ordination', label: 'ลาอุปสมบท / พิธีฮัจย์' },
+  { key: 'military', label: 'ลาตรวจเลือก / เตรียมพล' },
+  { key: 'study', label: 'ลาไปศึกษา / ฝึกอบรม / ดูงาน' },
+  { key: 'international', label: 'ลาปฏิบัติงานองค์กรระหว่างประเทศ' },
+  { key: 'spouse', label: 'ลาติดตามคู่สมรส' },
+  { key: 'rehab', label: 'ลาฟื้นฟูสมรรถภาพด้านอาชีพ' },
+];
+
+const THAI_PREFIXES = [
+  'ว่าที่ร้อยตรี', 'ว่าที่ ร.ต.', 'นางสาว', 'น.ส.', 'นาง', 'นาย',
+  'ผศ.ดร.', 'รศ.ดร.', 'ศ.ดร.', 'ผศ.', 'รศ.', 'ศ.', 'ดร.',
+  'ร้อยเอก', 'ร้อยโท', 'ร้อยตรี', 'พันเอก', 'พันโท', 'พันตรี',
+];
+
+function getShortFirstName(fullName) {
+  if (!fullName) return 'ผู้ลา';
+  let clean = String(fullName).trim();
+  for (const p of THAI_PREFIXES) {
+    if (clean.startsWith(p)) {
+      clean = clean.slice(p.length).trim();
+      break;
+    }
+  }
+  const firstWord = clean.split(/\s+/)[0];
+  return firstWord || clean || 'ผู้ลา';
+}
+
+function getLeaveVisual(typeKey) {
+  switch (typeKey) {
+    case 'sick':
+      return {
+        dot: 'bg-rose-500',
+        bar: 'bg-rose-50 text-rose-900 border-rose-200 border-l-rose-500 hover:bg-rose-100/90',
+        badge: 'bg-rose-50 text-rose-800 border-rose-200',
+      };
+    case 'personal':
+      return {
+        dot: 'bg-amber-400',
+        bar: 'bg-amber-50 text-amber-900 border-amber-200 border-l-amber-400 hover:bg-amber-100/90',
+        badge: 'bg-amber-50 text-amber-800 border-amber-200',
+      };
+    case 'maternity':
+      return {
+        dot: 'bg-pink-500',
+        bar: 'bg-pink-50 text-pink-900 border-pink-200 border-l-pink-500 hover:bg-pink-100/90',
+        badge: 'bg-pink-50 text-pink-800 border-pink-200',
+      };
+    case 'paternity':
+      return {
+        dot: 'bg-sky-500',
+        bar: 'bg-sky-50 text-sky-900 border-sky-200 border-l-sky-500 hover:bg-sky-100/90',
+        badge: 'bg-sky-50 text-sky-800 border-sky-200',
+      };
+    case 'ordination':
+      return {
+        dot: 'bg-orange-500',
+        bar: 'bg-orange-50 text-orange-900 border-orange-200 border-l-orange-500 hover:bg-orange-100/90',
+        badge: 'bg-orange-50 text-orange-800 border-orange-200',
+      };
+    case 'military':
+      return {
+        dot: 'bg-indigo-500',
+        bar: 'bg-indigo-50 text-indigo-900 border-indigo-200 border-l-indigo-500 hover:bg-indigo-100/90',
+        badge: 'bg-indigo-50 text-indigo-800 border-indigo-200',
+      };
+    case 'study':
+      return {
+        dot: 'bg-violet-500',
+        bar: 'bg-violet-50 text-violet-900 border-violet-200 border-l-violet-500 hover:bg-violet-100/90',
+        badge: 'bg-violet-50 text-violet-800 border-violet-200',
+      };
+    case 'international':
+      return {
+        dot: 'bg-blue-500',
+        bar: 'bg-blue-50 text-blue-900 border-blue-200 border-l-blue-500 hover:bg-blue-100/90',
+        badge: 'bg-blue-50 text-blue-800 border-blue-200',
+      };
+    case 'spouse':
+      return {
+        dot: 'bg-fuchsia-500',
+        bar: 'bg-fuchsia-50 text-fuchsia-900 border-fuchsia-200 border-l-fuchsia-500 hover:bg-fuchsia-100/90',
+        badge: 'bg-fuchsia-50 text-fuchsia-800 border-fuchsia-200',
+      };
+    case 'rehab':
+      return {
+        dot: 'bg-teal-500',
+        bar: 'bg-teal-50 text-teal-900 border-teal-200 border-l-teal-500 hover:bg-teal-100/90',
+        badge: 'bg-teal-50 text-teal-800 border-teal-200',
+      };
+    case 'vacation':
+    default:
+      return {
+        dot: 'bg-emerald-500',
+        bar: 'bg-emerald-50 text-emerald-900 border-emerald-200 border-l-emerald-500 hover:bg-emerald-100/90',
+        badge: 'bg-emerald-50 text-emerald-800 border-emerald-200',
+      };
+  }
+}
+
+function toISODate(year, monthIndex, day) {
+  return `${year}-${String(monthIndex + 1).padStart(2, '0')}-${String(day).padStart(2, '0')}`;
+}
+
+function addDaysISO(iso, delta) {
+  const [y, m, d] = iso.split('-').map(Number);
+  const dt = new Date(y, m - 1, d + delta);
+  return toISODate(dt.getFullYear(), dt.getMonth(), dt.getDate());
+}
 
 export default function CalendarView() {
   const {
     leaveRequests,
+    employees,
     doesLeaveBelongToUser,
     setSelectedLeaveDetail,
     setIsRequestModalOpen,
@@ -31,8 +161,15 @@ export default function CalendarView() {
 
   // ปฏิทินของ User แสดงเฉพาะของตัวเองเท่านั้น ส่วน Admin แสดงของทุกคนเป็นค่าเริ่มต้น
   const [filterMode, setFilterMode] = useState(isAdmin ? 'all' : 'my'); // 'my' | 'all'
+  const [viewMode, setViewMode] = useState('month'); // 'month' | 'timeline'
   const [monthOffset, setMonthOffset] = useState(0);
-  const [selectedDayStr, setSelectedDayStr] = useState(null); // วันที่ที่คลิกเพื่อเปิดดูรายการลาในวันนั้น
+  const [selectedDayStr, setSelectedDayStr] = useState(null);
+
+  // ตัวกรองด้านบนปฏิทิน: ฝ่าย/แผนก, ประเภทการลา, ค้นหาชื่อพนักงาน
+  const [departmentFilter, setDepartmentFilter] = useState('all');
+  const [typeFilter, setTypeFilter] = useState('all');
+  const [searchQuery, setSearchQuery] = useState('');
+  const [timelineOnlyWithLeaves, setTimelineOnlyWithLeaves] = useState(false);
 
   useEffect(() => {
     if (!isAdmin) {
@@ -40,31 +177,18 @@ export default function CalendarView() {
     }
   }, [isAdmin]);
 
-  // Live real-time clock
+  // Live real-time clock (อัปเดตทุกนาทีเพื่อไม่ต้อง re-render ถี่เกินไป)
   const [currentTime, setCurrentTime] = useState(new Date());
-
   useEffect(() => {
-    const timer = setInterval(() => {
-      setCurrentTime(new Date());
-    }, 1000);
+    const timer = setInterval(() => setCurrentTime(new Date()), 60000);
     return () => clearInterval(timer);
   }, []);
 
-  const monthsThai = [
-    'มกราคม', 'กุมภาพันธ์', 'มีนาคม', 'เมษายน', 'พฤษภาคม', 'มิถุนายน',
-    'กรกฎาคม', 'สิงหาคม', 'กันยายน', 'ตุลาคม', 'พฤศจิกายน', 'ธันวาคม'
-  ];
-  const thaiDayNames = ['วันอาทิตย์', 'วันจันทร์', 'วันอังคาร', 'วันพุธ', 'วันพฤหัสบดี', 'วันศุกร์', 'วันเสาร์'];
-  const daysOfWeek = ['อาทิตย์', 'จันทร์', 'อังคาร', 'พุธ', 'พฤหัสบดี', 'ศุกร์', 'เสาร์'];
+  const realYear = currentTime.getFullYear();
+  const realMonth = currentTime.getMonth();
+  const realDate = currentTime.getDate();
+  const todayStr = toISODate(realYear, realMonth, realDate);
 
-  // Current real date info
-  const realToday = currentTime;
-  const realYear = realToday.getFullYear();
-  const realMonth = realToday.getMonth();
-  const realDate = realToday.getDate();
-  const todayStr = `${realYear}-${String(realMonth + 1).padStart(2, '0')}-${String(realDate).padStart(2, '0')}`;
-
-  // Target display month & year based on monthOffset
   const displayDate = new Date(realYear, realMonth + monthOffset, 1);
   const displayYear = displayDate.getFullYear();
   const displayMonth = displayDate.getMonth();
@@ -75,67 +199,38 @@ export default function CalendarView() {
     const minY = Math.min(realYear - 2, displayYear);
     const maxY = Math.max(realYear + 10, displayYear);
     const arr = [];
-    for (let y = minY; y <= maxY; y++) {
-      arr.push(y);
-    }
+    for (let y = minY; y <= maxY; y++) arr.push(y);
     return arr;
   }, [realYear, displayYear]);
 
   const handleSelectMonthYear = (targetYear, targetMonth) => {
-    const nextOffset = (targetYear - realYear) * 12 + (targetMonth - realMonth);
-    setMonthOffset(nextOffset);
+    setMonthOffset((targetYear - realYear) * 12 + (targetMonth - realMonth));
   };
 
-  // โหลดวันหยุดราชการและวันหยุดนักขัตฤกษ์สำหรับปีที่กำลังแสดง
-  const holidaysMap = useMemo(
-    () => getHolidaysMap(displayYear, customHolidays || []),
-    [displayYear, customHolidays]
-  );
+  // โหลดวันหยุดราชการสำหรับปีที่แสดง (รวมปีใกล้เคียงกรณีสัปดาห์คาบเกี่ยว ธ.ค.-ม.ค.)
+  const holidaysMap = useMemo(() => {
+    const mapPrev = getHolidaysMap(displayYear - 1, customHolidays || []);
+    const mapCurr = getHolidaysMap(displayYear, customHolidays || []);
+    const mapNext = getHolidaysMap(displayYear + 1, customHolidays || []);
+    return { ...mapPrev, ...mapCurr, ...mapNext };
+  }, [displayYear, customHolidays]);
 
-  // Calculate days for the month grid
-  const firstDayIndex = new Date(displayYear, displayMonth, 1).getDay();
-  const daysInCurrentMonth = new Date(displayYear, displayMonth + 1, 0).getDate();
-  const daysInPrevMonth = new Date(displayYear, displayMonth, 0).getDate();
-
-  // Helper to get color style based on leave type
-  const getEventStyle = (typeKey) => {
-    switch (typeKey) {
-      case 'sick':
-        return 'bg-rose-50 text-rose-800 border-rose-200';
-      case 'personal':
-        return 'bg-amber-50 text-amber-800 border-amber-200';
-      case 'maternity':
-        return 'bg-purple-50 text-purple-800 border-purple-200';
-      case 'paternity':
-        return 'bg-sky-50 text-sky-800 border-sky-200';
-      case 'ordination':
-        return 'bg-amber-50 text-amber-800 border-amber-200';
-      case 'military':
-        return 'bg-indigo-50 text-indigo-800 border-indigo-200';
-      case 'study':
-        return 'bg-violet-50 text-violet-800 border-violet-200';
-      case 'international':
-        return 'bg-blue-50 text-blue-800 border-blue-200';
-      case 'spouse':
-        return 'bg-rose-50 text-rose-800 border-rose-200';
-      case 'rehab':
-        return 'bg-teal-50 text-teal-800 border-teal-200';
-      case 'vacation':
-      default:
-        return 'bg-emerald-50 text-emerald-800 border-emerald-200';
-    }
-  };
+  // รายการฝ่าย/แผนกทั้งหมดสำหรับ dropdown ตัวกรอง
+  const departmentOptions = useMemo(() => {
+    const set = new Set(DEPARTMENT_OPTIONS || []);
+    (employees || []).forEach((e) => {
+      if (e.department) set.add(e.department.trim());
+    });
+    (leaveRequests || []).forEach((r) => {
+      if (r.department) set.add(r.department.trim());
+    });
+    return Array.from(set).filter(Boolean);
+  }, [employees, leaveRequests]);
 
   // Helper: ตรวจสอบว่าคำขอถูกไม่อนุมัติ หรือถูกยกเลิก (หรือยกเลิกเฉพาะวันที่) หรือไม่
   const isLeaveInactiveOnDate = (req, dayStr) => {
     const status = req.status;
-
-    // 1. ไม่อนุมัติ
-    if (status === 'ไม่อนุมัติ' || status === 'rejected') {
-      return true;
-    }
-
-    // 2. ยกเลิกลา / ยกเลิกวันลา
+    if (status === 'ไม่อนุมัติ' || status === 'rejected') return true;
     if (
       status === 'ยกเลิกวันลา' ||
       status === 'ยกเลิกการลา' ||
@@ -144,10 +239,8 @@ export default function CalendarView() {
     ) {
       return true;
     }
-
-    // 3. คำขอยกเลิกที่ได้รับการอนุมัติแล้ว (approved cancellation)
     if (req.cancelStatus === 'approved') {
-      if (req.cancelDays && req.daysCount && Number(req.cancelDays) >= Number(req.daysCount)) {
+      if (req.cancelDays && req.days && Number(req.cancelDays) >= Number(req.days)) {
         return true;
       }
       if (dayStr) {
@@ -160,100 +253,418 @@ export default function CalendarView() {
             if (Array.isArray(parsed) && parsed.includes(dayStr)) return true;
           } catch (e) {}
         }
-        if (req.cancelStartDate && dayStr >= req.cancelStartDate && (!req.cancelEndDate || dayStr <= req.cancelEndDate)) {
+        if (
+          req.cancelStartDate &&
+          dayStr >= req.cancelStartDate &&
+          (!req.cancelEndDate || dayStr <= req.cancelEndDate)
+        ) {
           return true;
         }
       }
     }
-
     return false;
   };
 
-  // Find all requests matching a specific day
-  const getEventsForDay = (day) => {
-    const dayStr = `${displayYear}-${String(displayMonth + 1).padStart(2, '0')}-${String(day).padStart(2, '0')}`;
-    return (leaveRequests || []).filter((req) => {
-      if (!req.startDate || !req.endDate) return false;
-      const startStr = String(req.startDate).slice(0, 10);
-      const endStr = String(req.endDate).slice(0, 10);
-      const inRange = dayStr >= startStr && dayStr <= endStr;
-      if (!inRange) return false;
-
-      // แสดงเฉพาะรายการที่แอดมินอนุมัติแล้วเท่านั้น (ถ้ายังไม่อนุมัติ / ไม่อนุมัติ / ยกเลิก ไม่ต้องขึ้นโชว์ในปฏิทิน)
-      const statusStr = String(req.status || '').trim().toLowerCase();
-      const isApproved = statusStr === 'อนุมัติ' || statusStr === 'approved';
-      if (!isApproved) return false;
-      if (isLeaveInactiveOnDate(req, dayStr)) return false;
-
-      // ในส่วนของ user (หรือเมื่อเลือกเฉพาะของฉัน) แสดงเฉพาะของตัวเอง
-      if (!isAdmin || filterMode === 'my') {
-        return doesLeaveBelongToUser
-          ? doesLeaveBelongToUser(req, currentUser)
-          : (
-            (currentUser?.id && req.employeeId === currentUser.id) ||
-            (currentUser?.employeeId && req.employeeId === currentUser.employeeId) ||
-            (currentUser?.email && req.employeeEmail && req.employeeEmail.toLowerCase() === currentUser.email.toLowerCase()) ||
-            (req.employeeName && currentUser?.name && req.employeeName.trim() === currentUser.name.trim())
-          );
-      }
-      return true;
-    });
-  };
-
-  const days = [];
-
-  // Previous month trailing days
-  for (let i = firstDayIndex - 1; i >= 0; i--) {
-    days.push({ day: daysInPrevMonth - i, isCurrent: false, isToday: false, isPast: false, events: [] });
-  }
-
-  // Current month days
-  for (let d = 1; d <= daysInCurrentMonth; d++) {
-    const isToday =
-      d === realDate &&
-      displayMonth === realMonth &&
-      displayYear === realYear;
-
-    const dayStr = `${displayYear}-${String(displayMonth + 1).padStart(2, '0')}-${String(d).padStart(2, '0')}`;
-    const isPast = dayStr < todayStr;
-    const dayEvents = getEventsForDay(d);
-    const holiday = holidaysMap[dayStr] || null;
-    days.push({
-      day: d,
-      dateStr: dayStr,
-      dayOfWeek: new Date(displayYear, displayMonth, d).getDay(),
-      isCurrent: true,
-      isToday,
-      isPast,
-      holiday,
-      events: dayEvents,
-    });
-  }
-
-  // Next month leading days (to complete grid to 35 or 42 cells)
-  const targetTotal = days.length <= 35 ? 35 : 42;
-  const remaining = targetTotal - days.length;
-  for (let d = 1; d <= remaining; d++) {
-    days.push({ day: d, isCurrent: false, isToday: false, isPast: false, events: [] });
-  }
-
-  // ข้อมูลวันแบบสดที่ถูกคลิกเลือกเปิดดู
-  const selectedDayItem = selectedDayStr
-    ? days.find((item) => item.isCurrent && item.dateStr === selectedDayStr) || null
-    : null;
-
-  // ตรวจสอบว่าผู้ใช้ปัจจุบันมีการลา (ที่ได้รับอนุมัติแล้ว) ในวันที่เลือกหรือไม่
   const isOwnLeave = (req) => {
     if (!req || !currentUser) return false;
     return doesLeaveBelongToUser
       ? doesLeaveBelongToUser(req, currentUser)
-      : (
-        (currentUser?.id && req.employeeId === currentUser.id) ||
-        (currentUser?.employeeId && req.employeeId === currentUser.employeeId) ||
-        (currentUser?.email && req.employeeEmail && req.employeeEmail.toLowerCase() === currentUser.email.toLowerCase()) ||
-        (req.employeeName && currentUser?.name && req.employeeName.trim() === currentUser.name.trim())
-      );
+      : (currentUser?.id && req.employeeId === currentUser.id) ||
+          (currentUser?.employeeId && req.employeeId === currentUser.employeeId) ||
+          (currentUser?.email &&
+            req.employeeEmail &&
+            req.employeeEmail.toLowerCase() === currentUser.email.toLowerCase()) ||
+          (req.employeeName && currentUser?.name && req.employeeName.trim() === currentUser.name.trim());
   };
+
+  const isLeaveActiveOnDate = (req, dayStr) => {
+    if (!req.startDate || !req.endDate) return false;
+    const startStr = String(req.startDate).slice(0, 10);
+    const endStr = String(req.endDate).slice(0, 10);
+    if (dayStr < startStr || dayStr > endStr) return false;
+    return !isLeaveInactiveOnDate(req, dayStr);
+  };
+
+  // รายการคำขอลาที่ผ่านเกณฑ์อนุมัติ + ตัวกรอง (โหมดตนเอง/ทุกคน, ฝ่าย, ประเภทการลา, ค้นหาชื่อ)
+  const filteredApprovedLeaves = useMemo(() => {
+    const q = searchQuery.trim().toLowerCase();
+    return (leaveRequests || []).filter((req) => {
+      if (!req.startDate || !req.endDate) return false;
+      const statusStr = String(req.status || '').trim().toLowerCase();
+      if (statusStr !== 'อนุมัติ' && statusStr !== 'approved') return false;
+      if (isLeaveInactiveOnDate(req, null)) return false;
+
+      if (!isAdmin || filterMode === 'my') {
+        if (!isOwnLeave(req)) return false;
+      } else {
+        if (departmentFilter !== 'all') {
+          if (String(req.department || '').trim() !== departmentFilter) return false;
+        }
+        if (q) {
+          const hay = `${req.employeeName || ''} ${req.department || ''} ${req.employeeId || ''}`.toLowerCase();
+          if (!hay.includes(q)) return false;
+        }
+      }
+
+      if (typeFilter !== 'all') {
+        if (String(req.typeKey || '') !== typeFilter) return false;
+      }
+
+      return true;
+    });
+  }, [leaveRequests, isAdmin, filterMode, departmentFilter, typeFilter, searchQuery, currentUser]);
+
+  // สร้างกริดวันของเดือน (35 หรือ 42 ช่อง ครบอาทิตย์-เสาร์)
+  const firstDayIndex = new Date(displayYear, displayMonth, 1).getDay();
+  const daysInCurrentMonth = new Date(displayYear, displayMonth + 1, 0).getDate();
+  const daysInPrevMonth = new Date(displayYear, displayMonth, 0).getDate();
+
+  const { days, weeks, monthDays } = useMemo(() => {
+    const allDays = [];
+    const prevMonthDate = new Date(displayYear, displayMonth - 1, 1);
+    const prevY = prevMonthDate.getFullYear();
+    const prevM = prevMonthDate.getMonth();
+
+    // Previous month trailing days
+    for (let i = firstDayIndex - 1; i >= 0; i--) {
+      const d = daysInPrevMonth - i;
+      const dateStr = toISODate(prevY, prevM, d);
+      const dow = new Date(prevY, prevM, d).getDay();
+      allDays.push({
+        day: d,
+        dateStr,
+        dayOfWeek: dow,
+        isWeekend: dow === 0 || dow === 6,
+        isCurrent: false,
+        isToday: dateStr === todayStr,
+        isPast: dateStr < todayStr,
+        holiday: holidaysMap[dateStr] || null,
+        events: filteredApprovedLeaves.filter((req) => isLeaveActiveOnDate(req, dateStr)),
+      });
+    }
+
+    // Current month days
+    const currMonthList = [];
+    for (let d = 1; d <= daysInCurrentMonth; d++) {
+      const dateStr = toISODate(displayYear, displayMonth, d);
+      const dow = new Date(displayYear, displayMonth, d).getDay();
+      const item = {
+        day: d,
+        dateStr,
+        dayOfWeek: dow,
+        isWeekend: dow === 0 || dow === 6,
+        isCurrent: true,
+        isToday: dateStr === todayStr,
+        isPast: dateStr < todayStr,
+        holiday: holidaysMap[dateStr] || null,
+        events: filteredApprovedLeaves.filter((req) => isLeaveActiveOnDate(req, dateStr)),
+      };
+      allDays.push(item);
+      currMonthList.push(item);
+    }
+
+    // Next month leading days
+    const targetTotal = allDays.length <= 35 ? 35 : 42;
+    const remaining = targetTotal - allDays.length;
+    const nextMonthDate = new Date(displayYear, displayMonth + 1, 1);
+    const nextY = nextMonthDate.getFullYear();
+    const nextM = nextMonthDate.getMonth();
+    for (let d = 1; d <= remaining; d++) {
+      const dateStr = toISODate(nextY, nextM, d);
+      const dow = new Date(nextY, nextM, d).getDay();
+      allDays.push({
+        day: d,
+        dateStr,
+        dayOfWeek: dow,
+        isWeekend: dow === 0 || dow === 6,
+        isCurrent: false,
+        isToday: dateStr === todayStr,
+        isPast: dateStr < todayStr,
+        holiday: holidaysMap[dateStr] || null,
+        events: filteredApprovedLeaves.filter((req) => isLeaveActiveOnDate(req, dateStr)),
+      });
+    }
+
+    // Group into weeks (rows of 7) and build Google Calendar spanning bars
+    const weekRows = [];
+    const MAX_VISIBLE_LANES = 3;
+
+    for (let w = 0; w < allDays.length; w += 7) {
+      const weekDays = allDays.slice(w, w + 7);
+      const weekStartStr = weekDays[0].dateStr;
+      const weekEndStr = weekDays[6].dateStr;
+
+      // สร้าง segment ต่อเนื่องสำหรับแต่ละใบลาที่ทับซ้อนสัปดาห์นี้
+      const segments = [];
+      filteredApprovedLeaves.forEach((req) => {
+        const s = String(req.startDate).slice(0, 10);
+        const e = String(req.endDate).slice(0, 10);
+        if (e < weekStartStr || s > weekEndStr) return;
+
+        let segStart = null;
+        for (let col = 0; col < 7; col++) {
+          const active = isLeaveActiveOnDate(req, weekDays[col].dateStr);
+          if (active && segStart === null) {
+            segStart = col;
+          } else if (!active && segStart !== null) {
+            const segEnd = col - 1;
+            segments.push({
+              key: `${req.id}-${w}-${segStart}`,
+              req,
+              startCol: segStart,
+              endCol: segEnd,
+              span: segEnd - segStart + 1,
+              continuesBefore:
+                segStart === 0 && isLeaveActiveOnDate(req, addDaysISO(weekDays[0].dateStr, -1)),
+              continuesAfter: false,
+            });
+            segStart = null;
+          }
+        }
+        if (segStart !== null) {
+          const segEnd = 6;
+          segments.push({
+            key: `${req.id}-${w}-${segStart}`,
+            req,
+            startCol: segStart,
+            endCol: segEnd,
+            span: segEnd - segStart + 1,
+            continuesBefore:
+              segStart === 0 && isLeaveActiveOnDate(req, addDaysISO(weekDays[0].dateStr, -1)),
+            continuesAfter: isLeaveActiveOnDate(req, addDaysISO(weekDays[6].dateStr, 1)),
+          });
+        }
+      });
+
+      // จัดเรียงตามคอลัมน์เริ่มต้น -> ระยะเวลายาวกว่าขึ้นก่อน
+      segments.sort((a, b) => {
+        if (a.startCol !== b.startCol) return a.startCol - b.startCol;
+        if (b.span !== a.span) return b.span - a.span;
+        return String(a.req.id || '').localeCompare(String(b.req.id || ''));
+      });
+
+      // จัด lane ไม่ให้แถบทับซ้อนกัน
+      const lanes = [];
+      segments.forEach((seg) => {
+        let placed = false;
+        for (let l = 0; l < lanes.length; l++) {
+          const lastInLane = lanes[l][lanes[l].length - 1];
+          if (seg.startCol > lastInLane.endCol) {
+            lanes[l].push(seg);
+            placed = true;
+            break;
+          }
+        }
+        if (!placed) {
+          lanes.push([seg]);
+        }
+      });
+
+      const visibleLanes = lanes.slice(0, MAX_VISIBLE_LANES);
+      const hiddenLanes = lanes.slice(MAX_VISIBLE_LANES);
+
+      // นับจำนวนรายการที่ซ่อนอยู่ในแต่ละวันของสัปดาห์นี้
+      const hiddenCountByCol = [0, 0, 0, 0, 0, 0, 0];
+      hiddenLanes.forEach((lane) => {
+        lane.forEach((seg) => {
+          for (let c = seg.startCol; c <= seg.endCol; c++) {
+            hiddenCountByCol[c] += 1;
+          }
+        });
+      });
+
+      weekRows.push({
+        weekDays,
+        visibleLanes,
+        hiddenCountByCol,
+        hasOverflow: hiddenCountByCol.some((n) => n > 0),
+      });
+    }
+
+    return { days: allDays, weeks: weekRows, monthDays: currMonthList };
+  }, [
+    displayYear,
+    displayMonth,
+    firstDayIndex,
+    daysInCurrentMonth,
+    daysInPrevMonth,
+    todayStr,
+    holidaysMap,
+    filteredApprovedLeaves,
+  ]);
+
+  // สร้างข้อมูลสำหรับมุมมองไทม์ไลน์ (แนวตั้ง = พนักงาน/แผนก, แนวนอน = วันที่ 1–31)
+  const timelineRows = useMemo(() => {
+    const monthStartStr = toISODate(displayYear, displayMonth, 1);
+    const monthEndStr = toISODate(displayYear, displayMonth, daysInCurrentMonth);
+    const q = searchQuery.trim().toLowerCase();
+
+    // รวมรายการพนักงานที่จะแสดงในแนวตั้ง
+    let baseList = [];
+    if (!isAdmin || filterMode === 'my') {
+      if (currentUser) baseList = [currentUser];
+    } else {
+      const seenKeys = new Set();
+      (employees || []).forEach((emp) => {
+        const key = String(emp.raw_id || emp.id || emp.employeeId || emp.email || emp.name);
+        if (!seenKeys.has(key)) {
+          seenKeys.add(key);
+          baseList.push(emp);
+        }
+      });
+      // เผื่อมีคำขอลาของพนักงานที่ยังไม่ได้อยู่ในรายชื่อ employees
+      filteredApprovedLeaves.forEach((req) => {
+        const matched = baseList.some((emp) => doesLeaveBelongToUser?.(req, emp));
+        if (!matched) {
+          const synthetic = {
+            id: req.userId || req.employeeId || req.employeeName,
+            employeeId: req.employeeId,
+            email: req.employeeEmail,
+            name: req.employeeName || 'เจ้าหน้าที่',
+            department: req.department || '-',
+          };
+          baseList.push(synthetic);
+        }
+      });
+
+      baseList = baseList.filter((emp) => {
+        if (departmentFilter !== 'all') {
+          if (String(emp.department || '').trim() !== departmentFilter) return false;
+        }
+        if (q) {
+          const hay = `${emp.name || ''} ${emp.department || ''} ${emp.title || emp.position || ''} ${emp.employeeId || ''}`.toLowerCase();
+          if (!hay.includes(q)) return false;
+        }
+        return true;
+      });
+    }
+
+    const rows = baseList.map((emp) => {
+      const empLeavesInMonth = filteredApprovedLeaves.filter((req) => {
+        const s = String(req.startDate).slice(0, 10);
+        const e = String(req.endDate).slice(0, 10);
+        if (e < monthStartStr || s > monthEndStr) return false;
+        if (doesLeaveBelongToUser) return doesLeaveBelongToUser(req, emp);
+        return (
+          (emp.employeeId && req.employeeId === emp.employeeId) ||
+          (emp.name && req.employeeName && emp.name.trim() === req.employeeName.trim())
+        );
+      });
+
+      // แปลงใบลาเป็นแถบต่อเนื่องตามวันที่ 1..daysInCurrentMonth
+      const segments = [];
+      let activeDaysInMonth = 0;
+      empLeavesInMonth.forEach((req) => {
+        let segStart = null;
+        for (let d = 1; d <= daysInCurrentMonth; d++) {
+          const iso = toISODate(displayYear, displayMonth, d);
+          const active = isLeaveActiveOnDate(req, iso);
+          if (active) activeDaysInMonth += 1;
+          if (active && segStart === null) {
+            segStart = d;
+          } else if (!active && segStart !== null) {
+            const segEnd = d - 1;
+            segments.push({
+              key: `${req.id}-${segStart}`,
+              req,
+              startDay: segStart,
+              endDay: segEnd,
+              span: segEnd - segStart + 1,
+              continuesBefore:
+                segStart === 1 && isLeaveActiveOnDate(req, addDaysISO(monthStartStr, -1)),
+              continuesAfter: false,
+            });
+            segStart = null;
+          }
+        }
+        if (segStart !== null) {
+          const segEnd = daysInCurrentMonth;
+          segments.push({
+            key: `${req.id}-${segStart}`,
+            req,
+            startDay: segStart,
+            endDay: segEnd,
+            span: segEnd - segStart + 1,
+            continuesBefore:
+              segStart === 1 && isLeaveActiveOnDate(req, addDaysISO(monthStartStr, -1)),
+            continuesAfter: isLeaveActiveOnDate(req, addDaysISO(monthEndStr, 1)),
+          });
+        }
+      });
+
+      // จัด lane เผื่อพนักงานมีหลายใบลาซ้อนวันเดียวกัน
+      segments.sort((a, b) => a.startDay - b.startDay || b.span - a.span);
+      const lanes = [];
+      segments.forEach((seg) => {
+        let placed = false;
+        for (let l = 0; l < lanes.length; l++) {
+          if (seg.startDay > lanes[l][lanes[l].length - 1].endDay) {
+            lanes[l].push(seg);
+            placed = true;
+            break;
+          }
+        }
+        if (!placed) lanes.push([seg]);
+      });
+
+      return {
+        emp,
+        lanes,
+        segmentCount: segments.length,
+        activeDaysInMonth,
+      };
+    });
+
+    // ถ้ากรองประเภทลา หรือติ๊ก "เฉพาะผู้มีวันลาในเดือนนี้" ให้กรองเฉพาะแถวที่มีรายการลา
+    const filteredRows =
+      timelineOnlyWithLeaves || typeFilter !== 'all'
+        ? rows.filter((r) => r.segmentCount > 0)
+        : rows;
+
+    // จัดเรียง: คนที่มีวันลาในเดือนนี้ขึ้นก่อน จากนั้นเรียงตามฝ่ายและชื่อ
+    filteredRows.sort((a, b) => {
+      if ((b.segmentCount > 0) !== (a.segmentCount > 0)) {
+        return b.segmentCount > 0 ? 1 : -1;
+      }
+      const deptCmp = String(a.emp.department || '').localeCompare(String(b.emp.department || ''), 'th');
+      if (deptCmp !== 0) return deptCmp;
+      return String(a.emp.name || '').localeCompare(String(b.emp.name || ''), 'th');
+    });
+
+    return filteredRows;
+  }, [
+    displayYear,
+    displayMonth,
+    daysInCurrentMonth,
+    employees,
+    currentUser,
+    isAdmin,
+    filterMode,
+    departmentFilter,
+    typeFilter,
+    searchQuery,
+    timelineOnlyWithLeaves,
+    filteredApprovedLeaves,
+    doesLeaveBelongToUser,
+  ]);
+
+  const hasActiveFilters =
+    departmentFilter !== 'all' ||
+    typeFilter !== 'all' ||
+    searchQuery.trim() !== '' ||
+    timelineOnlyWithLeaves;
+
+  const resetAllFilters = () => {
+    setDepartmentFilter('all');
+    setTypeFilter('all');
+    setSearchQuery('');
+    setTimelineOnlyWithLeaves(false);
+  };
+
+  // ข้อมูลวันแบบสดที่ถูกคลิกเลือกเปิดดู
+  const selectedDayItem = selectedDayStr
+    ? days.find((item) => item.dateStr === selectedDayStr) || null
+    : null;
 
   const myLeaveOnSelectedDay = selectedDayItem
     ? (selectedDayItem.events || []).find((ev) => isOwnLeave(ev)) || null
@@ -275,8 +686,19 @@ export default function CalendarView() {
     }
   };
 
+  // นับจำนวนใบลาที่แสดงอยู่ในเดือนปัจจุบัน
+  const leavesInDisplayedMonthCount = useMemo(() => {
+    const mStart = toISODate(displayYear, displayMonth, 1);
+    const mEnd = toISODate(displayYear, displayMonth, daysInCurrentMonth);
+    return filteredApprovedLeaves.filter((req) => {
+      const s = String(req.startDate).slice(0, 10);
+      const e = String(req.endDate).slice(0, 10);
+      return !(e < mStart || s > mEnd);
+    }).length;
+  }, [filteredApprovedLeaves, displayYear, displayMonth, daysInCurrentMonth]);
+
   return (
-    <div className="space-y-6">
+    <div className="space-y-5">
       {/* Page Header */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
         <div>
@@ -285,18 +707,18 @@ export default function CalendarView() {
             <span className="w-2 h-2 rounded-full bg-emerald-500 animate-pulse hidden sm:inline-block" />
           </div>
           <p className="text-xs sm:text-sm text-slate-500 mt-1">
-            ดูตารางการลาของตนเองและบุคลากรแบบภาพรวม ซิงก์ตรงกับวันเวลาปัจจุบัน
+            ดูตารางการลาแบบปฏิทินเดือนและไทม์ไลน์รายบุคคล ซิงก์ตรงกับวันเวลาปัจจุบัน
           </p>
         </div>
 
-        <div className="flex items-center space-x-3">
+        <div className="flex flex-wrap items-center gap-2.5">
           {/* Filter toggle: Admin ดูของทุกคน/ของตนเองได้ ส่วน User ถูกล็อกเป็นของตนเอง */}
           {isAdmin ? (
             <div className="bg-white p-1 rounded-xl border border-slate-200 flex space-x-1 shadow-xs">
               <button
                 type="button"
                 onClick={() => setFilterMode('all')}
-                className={`flex items-center space-x-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold transition-colors ${
+                className={`flex items-center space-x-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold transition-colors cursor-pointer ${
                   filterMode === 'all'
                     ? 'bg-[#2F855A] text-white shadow-xs'
                     : 'text-slate-600 hover:bg-slate-100'
@@ -308,7 +730,7 @@ export default function CalendarView() {
               <button
                 type="button"
                 onClick={() => setFilterMode('my')}
-                className={`flex items-center space-x-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold transition-colors ${
+                className={`flex items-center space-x-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold transition-colors cursor-pointer ${
                   filterMode === 'my'
                     ? 'bg-[#2F855A] text-white shadow-xs'
                     : 'text-slate-600 hover:bg-slate-100'
@@ -326,22 +748,23 @@ export default function CalendarView() {
           )}
 
           <button
-            onClick={() => openLeaveRequestForDate ? openLeaveRequestForDate(null) : setIsRequestModalOpen(true)}
-            className="px-4 py-2 bg-[#2F855A] hover:bg-[#256F4A] text-white rounded-xl text-xs sm:text-sm font-semibold transition-all shadow-sm"
+            type="button"
+            onClick={() => (openLeaveRequestForDate ? openLeaveRequestForDate(null) : setIsRequestModalOpen(true))}
+            className="px-4 py-2 bg-[#2F855A] hover:bg-[#256F4A] text-white rounded-xl text-xs sm:text-sm font-semibold transition-all shadow-sm cursor-pointer"
           >
             {isAdmin ? '+ ขอลา / ลาให้พนักงาน' : '+ ขอลา'}
           </button>
         </div>
       </div>
 
-      {/* Calendar Card */}
-      <div className="bg-white rounded-2xl sm:rounded-3xl shadow-sm border border-slate-100 p-3 sm:p-6 space-y-4">
-        {/* Month Navigation Bar */}
-        <div className="flex flex-wrap items-center justify-between gap-2 pb-3 border-b border-slate-100">
+      {/* Main Calendar Card */}
+      <div className="bg-white rounded-2xl sm:rounded-3xl shadow-sm border border-slate-100 p-3 sm:p-5 space-y-3.5">
+        {/* Top Bar: Month Navigation + View Mode Switcher */}
+        <div className="flex flex-wrap items-center justify-between gap-3 pb-3 border-b border-slate-100">
           <div className="flex items-center flex-wrap gap-2">
             <CalendarIcon className="w-5 h-5 text-emerald-600" />
             <h3 className="text-lg sm:text-xl font-bold text-slate-800 font-prompt">
-              {monthsThai[displayMonth]} {displayYearBE}
+              {MONTHS_THAI[displayMonth]} {displayYearBE}
             </h3>
             <div className="flex items-center space-x-1.5 ml-1">
               <select
@@ -350,7 +773,7 @@ export default function CalendarView() {
                 onChange={(e) => handleSelectMonthYear(displayYear, Number(e.target.value))}
                 className="text-xs font-bold text-slate-700 bg-slate-50 border border-slate-200 rounded-lg px-2 py-1 outline-none focus:ring-2 focus:ring-emerald-500/20 focus:border-emerald-600 cursor-pointer"
               >
-                {monthsThai.map((mName, idx) => (
+                {MONTHS_THAI.map((mName, idx) => (
                   <option key={mName} value={idx}>
                     {mName}
                   </option>
@@ -370,184 +793,570 @@ export default function CalendarView() {
               </select>
             </div>
           </div>
-          <div className="flex items-center space-x-1.5">
-            <button
-              onClick={() => setMonthOffset((p) => p - 1)}
-              className="p-2 rounded-xl border border-slate-200 hover:bg-slate-50 text-slate-600 transition-colors"
-              title="เดือนก่อนหน้า"
-            >
-              <ChevronLeft className="w-4 h-4" />
-            </button>
-            <button
-              onClick={() => setMonthOffset(0)}
-              className={`px-3 py-1.5 text-xs font-semibold rounded-xl border transition-colors flex items-center space-x-1 ${
-                monthOffset === 0
-                  ? 'bg-emerald-50 text-emerald-800 border-emerald-200'
-                  : 'border-slate-200 hover:bg-slate-50 text-slate-700'
-              }`}
-              title="กลับมาเดือนปัจจุบัน"
-            >
-              <RotateCcw className="w-3 h-3" />
-              <span>วันนี้</span>
-            </button>
-            <button
-              onClick={() => setMonthOffset((p) => p + 1)}
-              className="p-2 rounded-xl border border-slate-200 hover:bg-slate-50 text-slate-600 transition-colors"
-              title="เดือนถัดไป"
-            >
-              <ChevronRight className="w-4 h-4" />
-            </button>
+
+          <div className="flex flex-wrap items-center gap-2">
+            {/* สลับมุมมอง: ปฏิทินเดือน <-> ไทม์ไลน์ */}
+            <div className="bg-slate-100/90 p-1 rounded-xl border border-slate-200/80 flex items-center space-x-1">
+              <button
+                type="button"
+                onClick={() => setViewMode('month')}
+                className={`flex items-center space-x-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold transition-all cursor-pointer ${
+                  viewMode === 'month'
+                    ? 'bg-white text-emerald-800 shadow-xs'
+                    : 'text-slate-600 hover:text-slate-800'
+                }`}
+              >
+                <LayoutGrid className="w-3.5 h-3.5" />
+                <span>ปฏิทินเดือน</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => setViewMode('timeline')}
+                className={`flex items-center space-x-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold transition-all cursor-pointer ${
+                  viewMode === 'timeline'
+                    ? 'bg-white text-emerald-800 shadow-xs'
+                    : 'text-slate-600 hover:text-slate-800'
+                }`}
+              >
+                <GanttChart className="w-3.5 h-3.5" />
+                <span>ไทม์ไลน์</span>
+              </button>
+            </div>
+
+            {/* ปุ่มเลื่อนเดือน */}
+            <div className="flex items-center space-x-1.5">
+              <button
+                type="button"
+                onClick={() => setMonthOffset((p) => p - 1)}
+                className="p-2 rounded-xl border border-slate-200 hover:bg-slate-50 text-slate-600 transition-colors cursor-pointer"
+                title="เดือนก่อนหน้า"
+              >
+                <ChevronLeft className="w-4 h-4" />
+              </button>
+              <button
+                type="button"
+                onClick={() => setMonthOffset(0)}
+                className={`px-3 py-1.5 text-xs font-semibold rounded-xl border transition-colors flex items-center space-x-1 cursor-pointer ${
+                  monthOffset === 0
+                    ? 'bg-emerald-50 text-emerald-800 border-emerald-200'
+                    : 'border-slate-200 hover:bg-slate-50 text-slate-700'
+                }`}
+                title="กลับมาเดือนปัจจุบัน"
+              >
+                <RotateCcw className="w-3 h-3" />
+                <span>วันนี้</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => setMonthOffset((p) => p + 1)}
+                className="p-2 rounded-xl border border-slate-200 hover:bg-slate-50 text-slate-600 transition-colors cursor-pointer"
+                title="เดือนถัดไป"
+              >
+                <ChevronRight className="w-4 h-4" />
+              </button>
+            </div>
           </div>
         </div>
 
-        {/* Days of Week Header */}
-        <div className="grid grid-cols-7 gap-1 sm:gap-2 text-center text-xs font-bold text-slate-500 py-2">
-          {daysOfWeek.map((d, i) => (
-            <div key={i} className={i === 0 || i === 6 ? 'text-red-400' : ''}>
-              <span className="sm:hidden">{['อา', 'จ', 'อ', 'พ', 'พฤ', 'ศ', 'ส'][i]}</span>
-              <span className="hidden sm:inline">{d}</span>
+        {/* Filter Bar: ฝ่าย/แผนก, ประเภทการลา, ค้นหาชื่อพนักงาน */}
+        <div className="flex flex-wrap items-center gap-2.5 bg-slate-50/80 border border-slate-200/70 rounded-2xl p-2.5">
+          {/* ช่องค้นหาชื่อพนักงาน */}
+          {isAdmin && filterMode === 'all' && (
+            <div className="relative flex-1 min-w-[180px] sm:max-w-[260px]">
+              <Search className="w-3.5 h-3.5 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+              <input
+                type="text"
+                value={searchQuery}
+                onChange={(e) => setSearchQuery(e.target.value)}
+                placeholder="ค้นหาชื่อพนักงาน..."
+                className="w-full pl-8 pr-7 py-1.5 bg-white border border-slate-200 rounded-xl text-xs text-slate-800 placeholder-slate-400 outline-none focus:ring-2 focus:ring-emerald-500/20 focus:border-emerald-600"
+              />
+              {searchQuery && (
+                <button
+                  type="button"
+                  onClick={() => setSearchQuery('')}
+                  aria-label="ล้างคำค้นหา"
+                  className="absolute right-2 top-1/2 -translate-y-1/2 p-0.5 rounded-full text-slate-400 hover:text-slate-600 hover:bg-slate-100 cursor-pointer"
+                >
+                  <X className="w-3 h-3" />
+                </button>
+              )}
             </div>
-          ))}
-        </div>
+          )}
 
-        {/* Grid Days (คลิกที่แต่ละวันเพื่อเปิดดูรายการลาในวันนั้นได้ทันที ไม่ต้องเลื่อนดูในช่องเล็ก) */}
-        <div className="grid grid-cols-7 gap-1 sm:gap-2">
-          {days.map((item, idx) => {
-            const visibleEvents = (item.events || []).slice(0, 2);
-            const hiddenCount = Math.max(0, (item.events?.length || 0) - visibleEvents.length);
-
-            return (
-              <div
-                key={idx}
-                onClick={() => {
-                  if (item.isCurrent && item.dateStr) {
-                    setSelectedDayStr(item.dateStr);
-                  }
-                }}
-                className={`min-h-[72px] sm:min-h-[116px] p-1 sm:p-2 rounded-xl sm:rounded-2xl border transition-all flex flex-col justify-between ${
-                  item.isCurrent
-                    ? item.isToday
-                      ? 'bg-emerald-50/40 border-emerald-400 ring-2 ring-emerald-500/20 shadow-xs cursor-pointer hover:bg-emerald-50/70'
-                      : item.holiday
-                      ? 'bg-purple-50/30 border-purple-200/90 hover:border-purple-300 hover:bg-purple-50/60 hover:shadow-sm cursor-pointer'
-                      : item.isPast && !isAdmin
-                      ? 'bg-slate-50/70 border-slate-100 hover:border-slate-200 hover:bg-slate-100/60 cursor-pointer'
-                      : 'bg-white border-slate-100 hover:border-emerald-300 hover:bg-emerald-50/20 hover:shadow-sm cursor-pointer'
-                    : 'bg-slate-50/50 border-slate-50 text-slate-300'
-                }`}
-                title={
-                  item.isCurrent
-                    ? isAdmin
-                      ? item.holiday
-                        ? `วันหยุด: ${item.holiday.name} (คลิกดูรายละเอียดหรือกดขอลา)`
-                        : 'คลิกเพื่อดูรายละเอียดการลาหรือกดขอลาในวันนี้'
-                      : item.holiday
-                      ? `วันหยุดราชการ: ${item.holiday.name} (คลิกดูรายละเอียด)`
-                      : item.isPast
-                      ? item.events?.length > 0
-                        ? 'ผ่านวันที่นี้มาแล้ว (คลิกดูรายละเอียดการลา)'
-                        : 'ผ่านวันที่นี้มาแล้ว (ไม่สามารถกดขอลาได้)'
-                      : 'คลิกเพื่อดูรายละเอียดการลาในวันนี้'
-                    : undefined
-                }
+          {/* กรองตามฝ่าย/แผนก */}
+          {isAdmin && filterMode === 'all' && (
+            <div className="relative min-w-[170px] flex-1 sm:flex-none sm:w-56">
+              <Building2 className="w-3.5 h-3.5 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+              <select
+                aria-label="กรองตามฝ่าย/แผนก"
+                value={departmentFilter}
+                onChange={(e) => setDepartmentFilter(e.target.value)}
+                className="w-full pl-8 pr-7 py-1.5 bg-white border border-slate-200 rounded-xl text-xs font-medium text-slate-700 outline-none focus:ring-2 focus:ring-emerald-500/20 focus:border-emerald-600 cursor-pointer truncate"
               >
-                <div className="flex items-center justify-between gap-1">
-                  <span
-                    className={`text-xs font-bold ${
-                      item.isToday
-                        ? 'w-6 h-6 rounded-full bg-[#2F855A] text-white flex items-center justify-center shadow-xs'
-                        : item.isCurrent
-                        ? item.holiday
-                          ? 'text-purple-900 font-extrabold'
-                          : item.isPast && !isAdmin
-                          ? 'text-slate-400'
-                          : 'text-slate-700'
-                        : 'text-slate-300'
-                    }`}
-                  >
-                    {item.day}
-                  </span>
-                  <div className="flex items-center space-x-1 flex-wrap justify-end">
-                    {item.isToday && (
-                      <span className="text-[10px] font-bold text-emerald-700 bg-emerald-100 px-1.5 py-0.2 rounded-md">
-                        วันนี้
-                      </span>
-                    )}
-                    {item.holiday && (
-                      <span
-                        className="text-[10px] font-bold text-purple-700 bg-purple-100/90 border border-purple-200 px-1.5 py-0.2 rounded-md flex items-center gap-0.5"
-                        title={item.holiday.name}
-                      >
-                        <span>🚩</span>
-                        <span className="hidden sm:inline">วันหยุด</span>
-                      </span>
-                    )}
-                    {item.isCurrent && item.events && item.events.length > 0 && (
-                      <span className="text-[10px] font-bold text-emerald-800 bg-emerald-100/90 px-1.5 py-0.2 rounded-full">
-                        {item.events.length}
-                      </span>
-                    )}
-                  </div>
-                </div>
+                <option value="all">ทุกฝ่าย / ทุกแผนก</option>
+                {departmentOptions.map((dept) => (
+                  <option key={dept} value={dept}>
+                    {dept}
+                  </option>
+                ))}
+              </select>
+            </div>
+          )}
 
-                {/* Event Chips & Holiday Chip */}
-                <div className="space-y-1 mt-1.5 overflow-hidden">
-                  {item.holiday && (
-                    <div
-                      className="w-full text-left px-1.5 py-0.5 rounded-lg text-[10px] font-bold bg-purple-100 text-purple-900 border border-purple-200 truncate flex items-center gap-1 shadow-xs"
-                      title={`วันหยุดราชการ: ${item.holiday.name}`}
-                    >
-                      <span className="shrink-0">🚩</span>
-                      <span className="truncate">{item.holiday.name}</span>
-                    </div>
-                  )}
-                  {visibleEvents.map((ev, i) => (
-                    <div
-                      key={ev.id || i}
-                      className={`w-full text-left px-1.5 py-0.5 rounded-lg text-[10px] font-medium border truncate ${getEventStyle(
-                        ev.typeKey
-                      )}`}
-                      title={`${ev.employeeName} - ${ev.type} (${ev.status})`}
-                    >
-                      {ev.employeeName ? ev.employeeName.split(' ')[0] : 'คำขอ'}: {ev.type}
-                    </div>
-                  ))}
-                  {hiddenCount > 0 && (
-                    <div className="w-full text-center px-1.5 py-0.5 rounded-lg text-[10px] font-bold bg-slate-100 text-slate-600 hover:bg-emerald-100 hover:text-emerald-800 transition-colors">
-                      +{hiddenCount} รายการ (คลิกดู)
-                    </div>
-                  )}
-                </div>
-              </div>
-            );
-          })}
+          {/* กรองตามประเภทการลา */}
+          <div className="relative min-w-[160px] flex-1 sm:flex-none sm:w-52">
+            <Filter className="w-3.5 h-3.5 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+            <select
+              aria-label="กรองตามประเภทการลา"
+              value={typeFilter}
+              onChange={(e) => setTypeFilter(e.target.value)}
+              className="w-full pl-8 pr-7 py-1.5 bg-white border border-slate-200 rounded-xl text-xs font-medium text-slate-700 outline-none focus:ring-2 focus:ring-emerald-500/20 focus:border-emerald-600 cursor-pointer"
+            >
+              {LEAVE_TYPE_FILTER_OPTIONS.map((opt) => (
+                <option key={opt.key} value={opt.key}>
+                  {opt.label}
+                </option>
+              ))}
+            </select>
+          </div>
+
+          {/* ตัวเลือกเพิ่มเติมสำหรับมุมมองไทม์ไลน์ */}
+          {viewMode === 'timeline' && isAdmin && filterMode === 'all' && (
+            <label className="inline-flex items-center space-x-1.5 px-2.5 py-1.5 bg-white border border-slate-200 rounded-xl text-xs text-slate-700 cursor-pointer select-none hover:bg-emerald-50/40">
+              <input
+                type="checkbox"
+                checked={timelineOnlyWithLeaves}
+                onChange={(e) => setTimelineOnlyWithLeaves(e.target.checked)}
+                className="rounded border-slate-300 text-emerald-600 focus:ring-emerald-500"
+              />
+              <span className="font-medium">เฉพาะผู้มีวันลาเดือนนี้</span>
+            </label>
+          )}
+
+          {/* ปุ่มล้างตัวกรอง + สรุปจำนวน */}
+          <div className="flex items-center gap-2 ml-auto">
+            <span className="text-[11px] font-semibold text-slate-500 px-2 py-1 bg-white border border-slate-200/80 rounded-lg">
+              {leavesInDisplayedMonthCount} รายการลาในเดือนนี้
+            </span>
+            {hasActiveFilters && (
+              <button
+                type="button"
+                onClick={resetAllFilters}
+                className="inline-flex items-center space-x-1 px-2.5 py-1.5 rounded-xl text-xs font-semibold text-rose-600 bg-rose-50 hover:bg-rose-100 border border-rose-200 transition-colors cursor-pointer"
+              >
+                <X className="w-3 h-3" />
+                <span>ล้างตัวกรอง</span>
+              </button>
+            )}
+          </div>
         </div>
 
-        {/* Legend */}
-        <div className="flex flex-wrap items-center justify-between gap-3 pt-3 border-t border-slate-100 text-xs text-slate-500">
-          <div className="flex flex-wrap items-center gap-3.5 sm:gap-4">
-            <span className="font-bold text-slate-700">สัญลักษณ์:</span>
-            <span className="flex items-center gap-1.5">
-              <span className="w-2.5 h-2.5 rounded-full bg-purple-500" />
-              <span className="font-semibold text-purple-800">วันหยุดราชการ 🚩</span>
+        {/* Top Legend Bar (แถบอธิบายสีด้านบนปฏิทินครั้งเดียว) */}
+        <div className="flex flex-wrap items-center justify-between gap-2 px-3 py-2 rounded-xl bg-slate-50/60 border border-slate-100 text-xs text-slate-600">
+          <div className="flex flex-wrap items-center gap-x-4 gap-y-1.5">
+            <span className="inline-flex items-center gap-1.5">
+              <span className="w-2.5 h-2.5 rounded-full bg-purple-400 ring-2 ring-purple-100" />
+              <span className="font-semibold text-purple-900">วันหยุดราชการ</span>
             </span>
-            <span className="flex items-center gap-1.5">
+            <span className="inline-flex items-center gap-1.5">
+              <span className="w-2.5 h-2.5 rounded-sm bg-slate-200 border border-slate-300" />
+              <span className="text-slate-500">เสาร์-อาทิตย์</span>
+            </span>
+            <span className="inline-flex items-center gap-1.5">
               <span className="w-2.5 h-2.5 rounded-full bg-emerald-500" />
               <span>ลาพักผ่อน</span>
             </span>
-            <span className="flex items-center gap-1.5">
-              <span className="w-2.5 h-2.5 rounded-full bg-amber-500" />
-              <span>ลากิจ</span>
-            </span>
-            <span className="flex items-center gap-1.5">
+            <span className="inline-flex items-center gap-1.5">
               <span className="w-2.5 h-2.5 rounded-full bg-rose-500" />
               <span>ลาป่วย</span>
             </span>
+            <span className="inline-flex items-center gap-1.5">
+              <span className="w-2.5 h-2.5 rounded-full bg-amber-400" />
+              <span>ลากิจ</span>
+            </span>
+            <span className="inline-flex items-center gap-1.5">
+              <span className="w-2.5 h-2.5 rounded-full bg-pink-500" />
+              <span>ลาคลอด</span>
+            </span>
+            <span className="inline-flex items-center gap-1.5">
+              <span className="w-2.5 h-2.5 rounded-full bg-sky-500" />
+              <span>ช่วยเหลือภริยาฯ</span>
+            </span>
+            <span className="inline-flex items-center gap-1.5">
+              <span className="w-2.5 h-2.5 rounded-full bg-orange-500" />
+              <span>อุปสมบท/ฮัจย์</span>
+            </span>
+            <span className="inline-flex items-center gap-1.5">
+              <span className="w-2.5 h-2.5 rounded-full bg-violet-500" />
+              <span>ลาอื่นๆ</span>
+            </span>
           </div>
-          <span className="text-[11px] text-slate-400">
-            *คลิกที่ช่องวันที่เพื่อดูรายละเอียดรายการลาและวันหยุดราชการ
+          <span className="text-[11px] text-slate-400 hidden xl:inline">
+            *คลิกที่แถบชื่อเพื่อดูรายละเอียดใบลา หรือคลิกที่ช่องวันเพื่อจัดการวันลา
           </span>
         </div>
+
+        {/* ==================== VIEW 1: MONTH VIEW (Google Calendar Spanning Bars) ==================== */}
+        {viewMode === 'month' && (
+          <div className="border border-slate-200/90 rounded-2xl overflow-hidden bg-white">
+            {/* Days of Week Header */}
+            <div className="grid grid-cols-7 border-b border-slate-200 bg-slate-50/90 text-center text-xs font-bold text-slate-600">
+              {DAYS_OF_WEEK.map((d, i) => (
+                <div
+                  key={d}
+                  className={`py-2.5 border-r last:border-r-0 border-slate-200/70 ${
+                    i === 0 || i === 6 ? 'bg-slate-100/90 text-rose-500' : ''
+                  }`}
+                >
+                  <span className="sm:hidden">{DAYS_OF_WEEK_SHORT[i]}</span>
+                  <span className="hidden sm:inline">{d}</span>
+                </div>
+              ))}
+            </div>
+
+            {/* Week Rows */}
+            <div className="divide-y divide-slate-200/90">
+              {weeks.map((week, wIdx) => {
+                // กำหนดความสูงขั้นต่ำให้รองรับจำนวน lane ได้พอดีโดยไม่ล้น
+                const laneCount = week.visibleLanes.length;
+                const minWeekHeight = Math.max(96, 36 + laneCount * 24 + (week.hasOverflow ? 22 : 8));
+
+                return (
+                  <div
+                    key={wIdx}
+                    className="relative"
+                    style={{ minHeight: `${minWeekHeight}px` }}
+                  >
+                    {/* Layer 1: Background Day Cells (Weekend grey, Holiday soft purple) */}
+                    <div className="grid grid-cols-7 absolute inset-0">
+                      {week.weekDays.map((item) => {
+                        const cellBg = !item.isCurrent
+                          ? item.holiday
+                            ? 'bg-purple-50/40'
+                            : item.isWeekend
+                            ? 'bg-slate-100/60'
+                            : 'bg-slate-50/40'
+                          : item.holiday
+                          ? 'bg-purple-100/60 hover:bg-purple-100/80'
+                          : item.isWeekend
+                          ? 'bg-slate-100/80 hover:bg-slate-200/60'
+                          : item.isToday
+                          ? 'bg-emerald-50/50 hover:bg-emerald-50/80'
+                          : item.isPast && !isAdmin
+                          ? 'bg-slate-50/50 hover:bg-slate-100/60'
+                          : 'bg-white hover:bg-emerald-50/25';
+
+                        const tooltipText = item.isCurrent
+                          ? isAdmin
+                            ? item.holiday
+                              ? `วันหยุดราชการ: ${item.holiday.name} (คลิกดูรายละเอียดหรือกดขอลา)`
+                              : 'คลิกเพื่อดูรายละเอียดการลาหรือกดขอลาในวันนี้'
+                            : item.holiday
+                            ? `วันหยุดราชการ: ${item.holiday.name} (คลิกดูรายละเอียด)`
+                            : item.isPast
+                            ? item.events?.length > 0
+                              ? 'ผ่านวันที่นี้มาแล้ว (คลิกดูรายละเอียดการลา)'
+                              : 'ผ่านวันที่นี้มาแล้ว (ไม่สามารถกดขอลาได้)'
+                            : 'คลิกเพื่อดูรายละเอียดการลาในวันนี้'
+                          : undefined;
+
+                        return (
+                          <div
+                            key={item.dateStr}
+                            onClick={() => {
+                              if (item.isCurrent && item.dateStr) {
+                                setSelectedDayStr(item.dateStr);
+                              }
+                            }}
+                            title={tooltipText}
+                            className={`border-r last:border-r-0 border-slate-200/75 p-1 sm:p-1.5 transition-colors ${cellBg} ${
+                              item.isCurrent ? 'cursor-pointer' : 'cursor-default'
+                            } ${item.isToday ? 'ring-2 ring-inset ring-emerald-500/60' : ''}`}
+                          >
+                            <div className="flex items-center justify-between gap-1">
+                              <span
+                                className={`text-[11px] sm:text-xs font-bold leading-none ${
+                                  item.isToday
+                                    ? 'w-6 h-6 rounded-full bg-[#2F855A] text-white flex items-center justify-center shadow-xs'
+                                    : !item.isCurrent
+                                    ? 'text-slate-300 px-1 py-0.5'
+                                    : item.holiday
+                                    ? 'text-purple-900 px-1 py-0.5'
+                                    : item.isWeekend
+                                    ? 'text-slate-500 px-1 py-0.5'
+                                    : item.isPast && !isAdmin
+                                    ? 'text-slate-400 px-1 py-0.5'
+                                    : 'text-slate-700 px-1 py-0.5'
+                                }`}
+                              >
+                                {item.day}
+                              </span>
+
+                              {/* Holiday compact badge */}
+                              {item.holiday && (
+                                <span
+                                  className="inline-flex items-center gap-1 max-w-[75%] px-1.5 py-0.5 rounded-md text-[9.5px] font-bold bg-purple-200/80 text-purple-900 truncate"
+                                  title={`วันหยุดราชการ: ${item.holiday.name}`}
+                                >
+                                  <span className="w-1.5 h-1.5 rounded-full bg-purple-500 flex-shrink-0" />
+                                  <span className="truncate hidden sm:inline">{item.holiday.name}</span>
+                                </span>
+                              )}
+                            </div>
+                          </div>
+                        );
+                      })}
+                    </div>
+
+                    {/* Layer 2: Google Calendar-Style Continuous Spanning Leave Bars */}
+                    <div className="relative z-10 pt-7 sm:pt-8 pb-1.5 space-y-1 pointer-events-none">
+                      {week.visibleLanes.map((lane, lIdx) => (
+                        <div key={lIdx} className="grid grid-cols-7 px-0.5 gap-y-0.5">
+                          {lane.map((seg) => {
+                            const vis = getLeaveVisual(seg.req.typeKey);
+                            const shortName = getShortFirstName(seg.req.employeeName);
+                            const roundedClass =
+                              seg.continuesBefore && seg.continuesAfter
+                                ? 'rounded-none border-l-0'
+                                : seg.continuesBefore
+                                ? 'rounded-l-none rounded-r-md border-l-0'
+                                : seg.continuesAfter
+                                ? 'rounded-l-md rounded-r-none border-l-[3px]'
+                                : 'rounded-md border-l-[3px]';
+
+                            return (
+                              <button
+                                key={seg.key}
+                                type="button"
+                                onClick={(e) => {
+                                  e.stopPropagation();
+                                  setSelectedLeaveDetail(seg.req);
+                                }}
+                                style={{ gridColumn: `${seg.startCol + 1} / span ${seg.span}` }}
+                                title={`${seg.req.employeeName || 'ผู้ลา'} — ${seg.req.type} (${seg.req.dateRange} • ${seg.req.days} วัน)`}
+                                className={`pointer-events-auto mx-0.5 h-[21px] px-1.5 border text-left text-[10.5px] sm:text-[11px] font-semibold flex items-center gap-1 truncate transition-all shadow-2xs cursor-pointer ${vis.bar} ${roundedClass}`}
+                              >
+                                <span className={`w-1.5 h-1.5 rounded-full flex-shrink-0 ${vis.dot}`} />
+                                <span className="truncate">{shortName}</span>
+                              </button>
+                            );
+                          })}
+                        </div>
+                      ))}
+
+                      {/* Overflow "+N" row per column */}
+                      {week.hasOverflow && (
+                        <div className="grid grid-cols-7 px-1">
+                          {week.hiddenCountByCol.map((cnt, colIdx) => {
+                            const cellDay = week.weekDays[colIdx];
+                            if (cnt <= 0) return <div key={colIdx} />;
+                            return (
+                              <button
+                                key={colIdx}
+                                type="button"
+                                onClick={(e) => {
+                                  e.stopPropagation();
+                                  if (cellDay?.dateStr) setSelectedDayStr(cellDay.dateStr);
+                                }}
+                                className="pointer-events-auto text-left px-1.5 py-0.5 rounded-md text-[10px] font-bold text-slate-600 hover:text-emerald-800 hover:bg-emerald-100/80 transition-colors truncate cursor-pointer"
+                              >
+                                +{cnt} เพิ่มเติม
+                              </button>
+                            );
+                          })}
+                        </div>
+                      )}
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          </div>
+        )}
+
+        {/* ==================== VIEW 2: TIMELINE VIEW (Rows = Employees/Depts, Cols = Days 1–31) ==================== */}
+        {viewMode === 'timeline' && (
+          <div className="border border-slate-200/90 rounded-2xl overflow-hidden bg-white">
+            {timelineRows.length === 0 ? (
+              <div className="p-8">
+                <EmptyState
+                  compact
+                  variant="calendar"
+                  title="ไม่พบรายชื่อพนักงานตามเงื่อนไขที่เลือก"
+                  description="ลองปรับตัวกรองฝ่าย/แผนก ประเภทการลา หรือล้างคำค้นหาเพื่อดูข้อมูลทั้งหมด"
+                />
+              </div>
+            ) : (
+              <div className="overflow-x-auto">
+                <div className="min-w-[1060px]">
+                  {/* Timeline Header Row: Sticky Employee Column + Days 1..31 */}
+                  <div className="flex border-b border-slate-200 bg-slate-50/95">
+                    <div className="sticky left-0 z-20 w-[200px] sm:w-[235px] flex-shrink-0 px-3.5 py-2.5 bg-slate-50 border-r border-slate-200 flex items-center justify-between">
+                      <span className="text-xs font-bold text-slate-700">
+                        พนักงาน / แผนก ({timelineRows.length})
+                      </span>
+                    </div>
+                    <div
+                      className="flex-1 grid"
+                      style={{
+                        gridTemplateColumns: `repeat(${daysInCurrentMonth}, minmax(30px, 1fr))`,
+                      }}
+                    >
+                      {monthDays.map((dItem) => (
+                        <button
+                          key={dItem.dateStr}
+                          type="button"
+                          onClick={() => setSelectedDayStr(dItem.dateStr)}
+                          title={
+                            dItem.holiday
+                              ? `${dItem.day} ${MONTHS_THAI[displayMonth]} — วันหยุดราชการ: ${dItem.holiday.name}`
+                              : `${THAI_DAY_NAMES[dItem.dayOfWeek]}ที่ ${dItem.day} ${MONTHS_THAI[displayMonth]} ${displayYearBE}`
+                          }
+                          className={`py-1.5 text-center border-r last:border-r-0 border-slate-200/70 transition-colors cursor-pointer ${
+                            dItem.isToday
+                              ? 'bg-emerald-600 text-white'
+                              : dItem.holiday
+                              ? 'bg-purple-100/80 text-purple-900 hover:bg-purple-200/70'
+                              : dItem.isWeekend
+                              ? 'bg-slate-100 text-rose-500 hover:bg-slate-200/70'
+                              : 'text-slate-600 hover:bg-emerald-50/60'
+                          }`}
+                        >
+                          <div className="text-[9.5px] font-semibold leading-tight opacity-80">
+                            {DAYS_OF_WEEK_SHORT[dItem.dayOfWeek]}
+                          </div>
+                          <div className="text-xs font-bold leading-tight mt-0.5 flex items-center justify-center gap-0.5">
+                            <span>{dItem.day}</span>
+                          </div>
+                          {dItem.holiday && !dItem.isToday && (
+                            <span className="block w-1.5 h-1.5 rounded-full bg-purple-500 mx-auto mt-0.5" />
+                          )}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+
+                  {/* Timeline Employee Rows */}
+                  <div className="divide-y divide-slate-200/80">
+                    {timelineRows.map(({ emp, lanes, activeDaysInMonth }) => {
+                      const empKey = emp.raw_id || emp.id || emp.employeeId || emp.email || emp.name;
+                      const rowLaneCount = Math.max(1, lanes.length);
+                      const rowMinHeight = Math.max(46, rowLaneCount * 26 + 14);
+
+                      return (
+                        <div
+                          key={empKey}
+                          className="flex hover:bg-emerald-50/15 transition-colors"
+                          style={{ minHeight: `${rowMinHeight}px` }}
+                        >
+                          {/* Sticky Left: Employee Name & Department */}
+                          <div className="sticky left-0 z-10 w-[200px] sm:w-[235px] flex-shrink-0 px-3.5 py-2 bg-white border-r border-slate-200 flex items-center justify-between gap-2">
+                            <div className="min-w-0">
+                              <div className="text-xs font-bold text-slate-800 truncate" title={emp.name}>
+                                {emp.name || 'เจ้าหน้าที่'}
+                              </div>
+                              <div
+                                className="text-[10px] text-slate-400 truncate"
+                                title={emp.department || ''}
+                              >
+                                {emp.department || '-'}
+                              </div>
+                            </div>
+                            {activeDaysInMonth > 0 && (
+                              <span className="px-1.5 py-0.5 rounded-md text-[10px] font-bold bg-emerald-50 text-emerald-700 border border-emerald-200/80 flex-shrink-0">
+                                {activeDaysInMonth} วัน
+                              </span>
+                            )}
+                          </div>
+
+                          {/* Right: Days 1..31 Grid + Continuous Leave Bars */}
+                          <div className="flex-1 relative">
+                            {/* Background day cells (Weekend grey, Holiday soft purple) */}
+                            <div
+                              className="grid absolute inset-0"
+                              style={{
+                                gridTemplateColumns: `repeat(${daysInCurrentMonth}, minmax(30px, 1fr))`,
+                              }}
+                            >
+                              {monthDays.map((dItem) => (
+                                <div
+                                  key={dItem.dateStr}
+                                  onClick={() => setSelectedDayStr(dItem.dateStr)}
+                                  title={
+                                    dItem.holiday
+                                      ? `วันหยุดราชการ: ${dItem.holiday.name}`
+                                      : `${emp.name} • วันที่ ${dItem.day} ${MONTHS_THAI[displayMonth]}`
+                                  }
+                                  className={`border-r last:border-r-0 border-slate-100 cursor-pointer transition-colors ${
+                                    dItem.holiday
+                                      ? 'bg-purple-100/55 hover:bg-purple-100/80'
+                                      : dItem.isWeekend
+                                      ? 'bg-slate-100/80 hover:bg-slate-200/60'
+                                      : dItem.isToday
+                                      ? 'bg-emerald-50/45 hover:bg-emerald-50/75'
+                                      : 'hover:bg-slate-50/80'
+                                  }`}
+                                />
+                              ))}
+                            </div>
+
+                            {/* Foreground Spanning Leave Bars */}
+                            <div className="relative z-10 py-1.5 space-y-1 pointer-events-none">
+                              {lanes.map((lane, lIdx) => (
+                                <div
+                                  key={lIdx}
+                                  className="grid items-center"
+                                  style={{
+                                    gridTemplateColumns: `repeat(${daysInCurrentMonth}, minmax(30px, 1fr))`,
+                                  }}
+                                >
+                                  {lane.map((seg) => {
+                                    const vis = getLeaveVisual(seg.req.typeKey);
+                                    const shortName = getShortFirstName(seg.req.employeeName || emp.name);
+                                    const roundedClass =
+                                      seg.continuesBefore && seg.continuesAfter
+                                        ? 'rounded-none border-l-0'
+                                        : seg.continuesBefore
+                                        ? 'rounded-l-none rounded-r-md border-l-0'
+                                        : seg.continuesAfter
+                                        ? 'rounded-l-md rounded-r-none border-l-[3px]'
+                                        : 'rounded-md border-l-[3px]';
+
+                                    return (
+                                      <button
+                                        key={seg.key}
+                                        type="button"
+                                        onClick={(e) => {
+                                          e.stopPropagation();
+                                          setSelectedLeaveDetail(seg.req);
+                                        }}
+                                        style={{
+                                          gridColumn: `${seg.startDay} / span ${seg.span}`,
+                                        }}
+                                        title={`${seg.req.employeeName || emp.name} — ${seg.req.type} (${seg.req.dateRange} • ${seg.req.days} วัน)`}
+                                        className={`pointer-events-auto mx-0.5 h-[22px] px-1.5 border text-left text-[10.5px] font-semibold flex items-center ${
+                                          seg.span === 1 ? 'justify-center' : 'gap-1'
+                                        } truncate transition-all shadow-2xs cursor-pointer ${vis.bar} ${roundedClass}`}
+                                      >
+                                        <span className={`w-1.5 h-1.5 rounded-full flex-shrink-0 ${vis.dot}`} />
+                                        {seg.span >= 2 && <span className="truncate">{shortName}</span>}
+                                      </button>
+                                    );
+                                  })}
+                                </div>
+                              ))}
+                            </div>
+                          </div>
+                        </div>
+                      );
+                    })}
+                  </div>
+                </div>
+              </div>
+            )}
+          </div>
+        )}
       </div>
 
       {/* Day Leave Details Modal (คลิกวันที่ในปฏิทินเพื่อดูรายการลาทั้งหมดของวันนั้น) */}
@@ -568,7 +1377,9 @@ export default function CalendarView() {
                 </div>
                 <div>
                   <h3 className="font-bold text-base sm:text-lg font-prompt">
-                    {thaiDayNames[selectedDayItem.dayOfWeek]}ที่ {selectedDayItem.day} {monthsThai[displayMonth]} {displayYearBE}
+                    {THAI_DAY_NAMES[selectedDayItem.dayOfWeek]}ที่ {selectedDayItem.day}{' '}
+                    {MONTHS_THAI[Number(selectedDayItem.dateStr.slice(5, 7)) - 1]}{' '}
+                    {Number(selectedDayItem.dateStr.slice(0, 4)) + 543}
                   </h3>
                   <p className="text-[11px] text-emerald-200">
                     {selectedDayItem.holiday
@@ -582,7 +1393,7 @@ export default function CalendarView() {
               <button
                 type="button"
                 onClick={() => setSelectedDayStr(null)}
-                className="p-1.5 rounded-full hover:bg-white/15 text-emerald-100 hover:text-white transition-colors"
+                className="p-1.5 rounded-full hover:bg-white/15 text-emerald-100 hover:text-white transition-colors cursor-pointer"
               >
                 <X className="w-5 h-5" />
               </button>
@@ -592,8 +1403,8 @@ export default function CalendarView() {
             <div className="p-5 overflow-y-auto space-y-3">
               {selectedDayItem.holiday && (
                 <div className="p-3.5 bg-purple-50 border border-purple-200 rounded-2xl flex items-start gap-3">
-                  <div className="w-8 h-8 rounded-xl bg-purple-100 border border-purple-200 flex items-center justify-center shrink-0 text-base">
-                    🚩
+                  <div className="w-8 h-8 rounded-xl bg-purple-100 border border-purple-200 flex items-center justify-center shrink-0">
+                    <span className="w-3 h-3 rounded-full bg-purple-500" />
                   </div>
                   <div className="min-w-0 flex-1">
                     <div className="flex items-center gap-2 flex-wrap">
@@ -605,7 +1416,8 @@ export default function CalendarView() {
                       </span>
                     </div>
                     <p className="text-xs text-purple-700 mt-1 leading-relaxed">
-                      {selectedDayItem.holiday.description || 'วันหยุดตามประกาศสำนักนายกรัฐมนตรี (งดการปฏิบัติงานราชการ)'}
+                      {selectedDayItem.holiday.description ||
+                        'วันหยุดตามประกาศสำนักนายกรัฐมนตรี (งดการปฏิบัติงานราชการ)'}
                     </p>
                   </div>
                 </div>
@@ -624,41 +1436,53 @@ export default function CalendarView() {
                 />
               ) : (
                 <div className="space-y-2.5">
-                  {selectedDayItem.events.map((ev, i) => (
-                    <button
-                      type="button"
-                      key={ev.id || i}
-                      onClick={() => {
-                        setSelectedDayStr(null);
-                        setSelectedLeaveDetail(ev);
-                      }}
-                      className="w-full text-left p-4 rounded-2xl border border-slate-200 hover:border-emerald-400 hover:bg-emerald-50/30 transition-all flex items-center justify-between gap-3 group"
-                    >
-                      <div className="space-y-1 min-w-0">
-                        <div className="flex items-center flex-wrap gap-1.5">
-                          <span className="font-bold text-slate-800 text-sm">
-                            {ev.employeeName || 'ผู้ใช้งาน'}
-                          </span>
-                          <span className={`px-2 py-0.5 rounded-full text-[11px] font-semibold border ${getEventStyle(ev.typeKey)}`}>
-                            {ev.type}
-                          </span>
-                          <span className={`px-2 py-0.5 rounded-full text-[10px] font-bold border ${getStatusBadgeClass(ev.status)}`}>
-                            {ev.status}
-                          </span>
+                  {selectedDayItem.events.map((ev, i) => {
+                    const vis = getLeaveVisual(ev.typeKey);
+                    return (
+                      <button
+                        type="button"
+                        key={ev.id || i}
+                        onClick={() => {
+                          setSelectedDayStr(null);
+                          setSelectedLeaveDetail(ev);
+                        }}
+                        className="w-full text-left p-4 rounded-2xl border border-slate-200 hover:border-emerald-400 hover:bg-emerald-50/30 transition-all flex items-center justify-between gap-3 group cursor-pointer"
+                      >
+                        <div className="space-y-1 min-w-0">
+                          <div className="flex items-center flex-wrap gap-1.5">
+                            <span className={`w-2 h-2 rounded-full flex-shrink-0 ${vis.dot}`} />
+                            <span className="font-bold text-slate-800 text-sm">
+                              {ev.employeeName || 'ผู้ใช้งาน'}
+                            </span>
+                            <span
+                              className={`px-2 py-0.5 rounded-full text-[11px] font-semibold border ${vis.badge}`}
+                            >
+                              {ev.type}
+                            </span>
+                            <span
+                              className={`px-2 py-0.5 rounded-full text-[10px] font-bold border ${getStatusBadgeClass(
+                                ev.status
+                              )}`}
+                            >
+                              {ev.status}
+                            </span>
+                          </div>
+                          {ev.department && (
+                            <p className="text-[11px] text-slate-400">{ev.department}</p>
+                          )}
+                          <p className="text-xs text-slate-600">
+                            ช่วงวันที่ลา:{' '}
+                            <span className="font-semibold text-slate-800">{ev.dateRange}</span> ({ev.days}{' '}
+                            วัน)
+                          </p>
+                          {ev.reason && (
+                            <p className="text-[11px] text-slate-500 truncate">เหตุผล: {ev.reason}</p>
+                          )}
                         </div>
-                        {ev.department && (
-                          <p className="text-[11px] text-slate-400">{ev.department}</p>
-                        )}
-                        <p className="text-xs text-slate-600">
-                          ช่วงวันที่ลา: <span className="font-semibold text-slate-800">{ev.dateRange}</span> ({ev.days} วัน)
-                        </p>
-                        {ev.reason && (
-                          <p className="text-[11px] text-slate-500 truncate">เหตุผล: {ev.reason}</p>
-                        )}
-                      </div>
-                      <ChevronRight className="w-4 h-4 text-slate-400 group-hover:text-emerald-700 flex-shrink-0 transition-transform group-hover:translate-x-0.5" />
-                    </button>
-                  ))}
+                        <ChevronRight className="w-4 h-4 text-slate-400 group-hover:text-emerald-700 flex-shrink-0 transition-transform group-hover:translate-x-0.5" />
+                      </button>
+                    );
+                  })}
                 </div>
               )}
             </div>
@@ -753,7 +1577,7 @@ export default function CalendarView() {
               <button
                 type="button"
                 onClick={() => setSelectedDayStr(null)}
-                className="px-4 py-2 rounded-xl text-slate-600 hover:bg-slate-200/70 text-xs font-semibold transition-colors"
+                className="px-4 py-2 rounded-xl text-slate-600 hover:bg-slate-200/70 text-xs font-semibold transition-colors cursor-pointer"
               >
                 ปิดหน้าต่าง
               </button>
