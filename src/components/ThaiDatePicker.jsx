@@ -1,4 +1,5 @@
-import React, { useState, useRef, useEffect, useMemo } from 'react';
+import React, { useState, useRef, useEffect, useMemo, useCallback } from 'react';
+import { createPortal } from 'react-dom';
 import { Calendar, ChevronLeft, ChevronRight } from 'lucide-react';
 import { THAI_MONTHS_FULL, formatThaiDateBE } from '../utils/thaiDate';
 import { getHolidaysMap } from '../data/holidays';
@@ -43,7 +44,10 @@ export default function ThaiDatePicker({
   placeholder = 'เลือกวันที่ (พ.ศ.)',
 }) {
   const [open, setOpen] = useState(false);
+  const [popoverPos, setPopoverPos] = useState({ top: 0, left: 0, width: 288 });
   const containerRef = useRef(null);
+  const triggerRef = useRef(null);
+  const popoverRef = useRef(null);
 
   const parsed = parseISO(value);
   const [viewYear, setViewYear] = useState(parsed.year);
@@ -73,16 +77,51 @@ export default function ThaiDatePicker({
     }
   }, [value]);
 
+  const updatePopoverPosition = useCallback(() => {
+    if (!triggerRef.current) return;
+    const rect = triggerRef.current.getBoundingClientRect();
+    const popWidth = Math.min(window.innerWidth - 20, 288);
+    const estHeight = disableHolidays ? 360 : 325;
+    const margin = 10;
+
+    let left = rect.left;
+    if (left + popWidth > window.innerWidth - margin) {
+      left = Math.max(margin, rect.right - popWidth);
+    }
+    if (left < margin) left = margin;
+
+    const spaceBelow = window.innerHeight - rect.bottom;
+    const spaceAbove = rect.top;
+    let top = rect.bottom + 6;
+    if (spaceBelow < estHeight && spaceAbove > spaceBelow) {
+      top = Math.max(margin, rect.top - estHeight - 6);
+    } else if (top + estHeight > window.innerHeight - margin) {
+      top = Math.max(margin, window.innerHeight - estHeight - margin);
+    }
+
+    setPopoverPos({ top, left, width: popWidth });
+  }, [disableHolidays]);
+
   useEffect(() => {
     if (!open) return;
+    updatePopoverPosition();
     const handleClickOutside = (e) => {
-      if (containerRef.current && !containerRef.current.contains(e.target)) {
+      const inTrigger = containerRef.current && containerRef.current.contains(e.target);
+      const inPopover = popoverRef.current && popoverRef.current.contains(e.target);
+      if (!inTrigger && !inPopover) {
         setOpen(false);
       }
     };
+    const handleReposition = () => updatePopoverPosition();
     document.addEventListener('mousedown', handleClickOutside);
-    return () => document.removeEventListener('mousedown', handleClickOutside);
-  }, [open]);
+    window.addEventListener('resize', handleReposition);
+    window.addEventListener('scroll', handleReposition, true);
+    return () => {
+      document.removeEventListener('mousedown', handleClickOutside);
+      window.removeEventListener('resize', handleReposition);
+      window.removeEventListener('scroll', handleReposition, true);
+    };
+  }, [open, updatePopoverPosition]);
 
   const now = new Date();
   const todayISO = toISO(now.getFullYear(), now.getMonth(), now.getDate());
@@ -152,19 +191,34 @@ export default function ThaiDatePicker({
   return (
     <div ref={containerRef} className="relative w-full">
       <button
+        ref={triggerRef}
         type="button"
         disabled={disabled}
-        onClick={() => !disabled && setOpen((o) => !o)}
+        onClick={() => {
+          if (disabled) return;
+          if (!open) updatePopoverPosition();
+          setOpen((o) => !o);
+        }}
         className={`w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl focus:bg-white focus:ring-2 focus:ring-emerald-500/20 focus:border-emerald-600 outline-none flex items-center justify-between text-left transition-all disabled:opacity-50 disabled:cursor-not-allowed ${className}`}
       >
-        <span className={value ? 'text-slate-800 font-medium' : 'text-slate-400'}>
+        <span className={`truncate ${value ? 'text-slate-800 font-medium' : 'text-slate-400'}`}>
           {value ? formatThaiDateBE(value) : placeholder}
         </span>
         <Calendar className="w-4 h-4 text-emerald-600 flex-shrink-0 ml-2" />
       </button>
 
-      {open && !disabled && (
-        <div className="absolute left-0 sm:left-auto right-auto mt-1.5 z-50 w-[min(calc(100vw-2.5rem),18rem)] bg-white rounded-2xl shadow-xl border border-slate-200 p-3 sm:p-3.5 animate-in fade-in zoom-in-95 duration-150">
+      {open && !disabled && typeof document !== 'undefined' && createPortal(
+        <div
+          ref={popoverRef}
+          style={{
+            position: 'fixed',
+            top: `${popoverPos.top}px`,
+            left: `${popoverPos.left}px`,
+            width: `${popoverPos.width}px`,
+            zIndex: 9999,
+          }}
+          className="bg-white rounded-2xl shadow-2xl border border-slate-200 p-3 sm:p-3.5 animate-in fade-in zoom-in-95 duration-150"
+        >
           {/* Month / Year (พ.ศ.) Header */}
           <div className="flex items-center justify-between mb-3 gap-1">
             <button
@@ -300,7 +354,8 @@ export default function ThaiDatePicker({
               </div>
             )}
           </div>
-        </div>
+        </div>,
+        document.body
       )}
     </div>
   );
