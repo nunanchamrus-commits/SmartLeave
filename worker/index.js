@@ -116,7 +116,7 @@ function formatCancelDatesBEWorker(rawCancelDates, cancelStartDate, cancelEndDat
 
 // -------------------------------------------------------------
 // VACATION ENTITLEMENT RULE: คำนวณสิทธิ์ลาพักผ่อนประจำปีและสะสมตามประเภทบุคลากรและอายุงาน
-// - ข้าราชการ / ลูกจ้างประจำ: ประจำปี 10 วัน, อายุงาน 1-10 ปี สะสมรวมไม่เกิน 20 วัน, > 10 ปี สะสมรวมไม่เกิน 30 วัน (< 1 ปี ได้ 10 วัน)
+// - ข้าราชการ / ลูกจ้างประจำ: ประจำปี 10 วัน, อายุงาน 1-9 ปี สะสมรวมไม่เกิน 20 วัน, 10 ปีขึ้นไป สะสมรวมไม่เกิน 30 วัน (< 1 ปี ได้ 10 วัน)
 // - พนักงานราชการ: ประจำปี 10 วัน, อายุงาน >= 1 ปี สะสมรวมไม่เกิน 15 วัน (< 1 ปี ได้ 10 วัน)
 // -------------------------------------------------------------
 function getVacationQuotaByRule(employmentType, yearsOfService = 0) {
@@ -125,7 +125,7 @@ function getVacationQuotaByRule(employmentType, yearsOfService = 0) {
   if (empType === 'พนักงานราชการ') {
     return years >= 1 ? 15.0 : 10.0;
   }
-  if (years > 10) return 30.0;
+  if (years >= 10) return 30.0;
   if (years >= 1) return 20.0;
   return 10.0;
 }
@@ -2900,9 +2900,9 @@ export async function onRequest(context) {
           COALESCE(d.name_th, 'สำนักงานสหกรณ์จังหวัดขอนแก่น') as department,
           COALESCE(u.avatar_url, 'https://i.pinimg.com/736x/f5/47/d8/f547d800625af9056d62efe8969aeea0.jpg') as avatar,
           CASE WHEN u.role_id = 1 THEN 'admin' WHEN u.role_id = 3 THEN 'approver' ELSE 'employee' END as role,
-          COALESCE(q_vacation.total_quota, CASE WHEN u.employment_type = 'พนักงานราชการ' THEN CASE WHEN COALESCE(u.years_of_service, 0) >= 1 THEN 15.0 ELSE 10.0 END ELSE CASE WHEN COALESCE(u.years_of_service, 0) > 10 THEN 30.0 WHEN COALESCE(u.years_of_service, 0) >= 1 THEN 20.0 ELSE 10.0 END END) as vacationLimit,
+          COALESCE(q_vacation.total_quota, CASE WHEN u.employment_type = 'พนักงานราชการ' THEN CASE WHEN COALESCE(u.years_of_service, 0) >= 1 THEN 15.0 ELSE 10.0 END ELSE CASE WHEN COALESCE(u.years_of_service, 0) >= 10 THEN 30.0 WHEN COALESCE(u.years_of_service, 0) >= 1 THEN 20.0 ELSE 10.0 END END) as vacationLimit,
           COALESCE(q_vacation.used_days, 0.0) as vacationUsed,
-          COALESCE(q_vacation.remaining_days, CASE WHEN u.employment_type = 'พนักงานราชการ' THEN CASE WHEN COALESCE(u.years_of_service, 0) >= 1 THEN 15.0 ELSE 10.0 END ELSE CASE WHEN COALESCE(u.years_of_service, 0) > 10 THEN 30.0 WHEN COALESCE(u.years_of_service, 0) >= 1 THEN 20.0 ELSE 10.0 END END) as vacationRem,
+          COALESCE(q_vacation.remaining_days, CASE WHEN u.employment_type = 'พนักงานราชการ' THEN CASE WHEN COALESCE(u.years_of_service, 0) >= 1 THEN 15.0 ELSE 10.0 END ELSE CASE WHEN COALESCE(u.years_of_service, 0) >= 10 THEN 30.0 WHEN COALESCE(u.years_of_service, 0) >= 1 THEN 20.0 ELSE 10.0 END END) as vacationRem,
           CASE
             WHEN u.employment_type = 'พนักงานราชการ' THEN COALESCE(NULLIF(q_personal.total_quota, 15.0), 10.0)
             ELSE CASE WHEN q_personal.total_quota = 15.0 THEN 45.0 ELSE COALESCE(q_personal.total_quota, 45.0) END

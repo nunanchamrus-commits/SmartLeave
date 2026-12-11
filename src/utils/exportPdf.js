@@ -727,7 +727,7 @@ function resolveVacationEmployeeData(req) {
       ? empYearsOfService >= 1
         ? 15
         : 10
-      : empYearsOfService > 10
+      : empYearsOfService >= 10
       ? 30
       : empYearsOfService >= 1
       ? 20

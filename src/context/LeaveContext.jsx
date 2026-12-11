@@ -374,12 +374,12 @@ export function getVacationEntitlement(employmentType, yearsOfService = 0) {
 
   let maxTotal = 10;
   let ruleLabel = 'ประจำปี 10 วัน (อายุงานไม่ถึง 1 ปี)';
-  if (years > 10) {
+  if (years >= 10) {
     maxTotal = 30;
-    ruleLabel = 'ประจำปี 10 วัน (อายุงาน > 10 ปี สะสมรวมไม่เกิน 30 วัน)';
+    ruleLabel = 'ประจำปี 10 วัน (อายุงาน 10 ปีขึ้นไป สะสมรวมไม่เกิน 30 วัน)';
   } else if (years >= 1) {
     maxTotal = 20;
-    ruleLabel = 'ประจำปี 10 วัน (อายุงาน 1-10 ปี สะสมรวมไม่เกิน 20 วัน)';
+    ruleLabel = 'ประจำปี 10 วัน (อายุงาน 1-9 ปี สะสมรวมไม่เกิน 20 วัน)';
   }
   const maxAccumulated = Math.max(0, maxTotal - annualQuota);
   return {
