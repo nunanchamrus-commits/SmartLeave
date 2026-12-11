@@ -96,34 +96,14 @@ function getLeaveVisual(typeKey) {
         badge: 'bg-orange-50 text-orange-800 border-orange-200',
       };
     case 'military':
-      return {
-        dot: 'bg-indigo-500',
-        bar: 'bg-indigo-50 text-indigo-900 border-indigo-200 border-l-indigo-500 hover:bg-indigo-100/90',
-        badge: 'bg-indigo-50 text-indigo-800 border-indigo-200',
-      };
     case 'study':
-      return {
-        dot: 'bg-violet-500',
-        bar: 'bg-violet-50 text-violet-900 border-violet-200 border-l-violet-500 hover:bg-violet-100/90',
-        badge: 'bg-violet-50 text-violet-800 border-violet-200',
-      };
     case 'international':
-      return {
-        dot: 'bg-blue-500',
-        bar: 'bg-blue-50 text-blue-900 border-blue-200 border-l-blue-500 hover:bg-blue-100/90',
-        badge: 'bg-blue-50 text-blue-800 border-blue-200',
-      };
     case 'spouse':
-      return {
-        dot: 'bg-fuchsia-500',
-        bar: 'bg-fuchsia-50 text-fuchsia-900 border-fuchsia-200 border-l-fuchsia-500 hover:bg-fuchsia-100/90',
-        badge: 'bg-fuchsia-50 text-fuchsia-800 border-fuchsia-200',
-      };
     case 'rehab':
       return {
-        dot: 'bg-teal-500',
-        bar: 'bg-teal-50 text-teal-900 border-teal-200 border-l-teal-500 hover:bg-teal-100/90',
-        badge: 'bg-teal-50 text-teal-800 border-teal-200',
+        dot: 'bg-blue-600',
+        bar: 'bg-blue-50 text-blue-900 border-blue-200 border-l-blue-600 hover:bg-blue-100/90',
+        badge: 'bg-blue-50 text-blue-800 border-blue-200',
       };
     case 'vacation':
     default:
@@ -864,8 +844,8 @@ export default function CalendarView() {
               <span className="font-semibold text-purple-900">วันหยุดราชการ</span>
             </span>
             <span className="inline-flex items-center gap-1.5">
-              <span className="w-2.5 h-2.5 rounded-sm bg-slate-200 border border-slate-300" />
-              <span className="text-slate-500">เสาร์-อาทิตย์</span>
+              <span className="w-2.5 h-2.5 rounded-sm bg-slate-300 border border-slate-400" />
+              <span className="text-slate-600">เสาร์-อาทิตย์</span>
             </span>
             <span className="inline-flex items-center gap-1.5">
               <span className="w-2.5 h-2.5 rounded-full bg-emerald-500" />
@@ -892,7 +872,7 @@ export default function CalendarView() {
               <span>อุปสมบท/ฮัจย์</span>
             </span>
             <span className="inline-flex items-center gap-1.5">
-              <span className="w-2.5 h-2.5 rounded-full bg-violet-500" />
+              <span className="w-2.5 h-2.5 rounded-full bg-blue-600" />
               <span>ลาอื่นๆ</span>
             </span>
           </div>
@@ -910,7 +890,7 @@ export default function CalendarView() {
                 <div
                   key={d}
                   className={`py-2.5 border-r last:border-r-0 border-slate-200/70 ${
-                    i === 0 || i === 6 ? 'bg-slate-100/90 text-rose-500' : ''
+                    i === 0 || i === 6 ? 'bg-slate-200/90 text-rose-600' : ''
                   }`}
                 >
                   <span className="sm:hidden">{DAYS_OF_WEEK_SHORT[i]}</span>
@@ -931,12 +911,12 @@ export default function CalendarView() {
                   ? item.holiday
                     ? 'bg-purple-50/40'
                     : item.isWeekend
-                    ? 'bg-slate-100/60'
+                    ? 'bg-slate-200/55'
                     : 'bg-slate-50/40'
                   : item.holiday
                   ? 'bg-purple-100/60 hover:bg-purple-100/80'
                   : item.isWeekend
-                  ? 'bg-slate-100/80 hover:bg-slate-200/60'
+                  ? 'bg-slate-200/75 hover:bg-slate-200'
                   : item.isToday
                   ? 'bg-emerald-50/50 hover:bg-emerald-50/80'
                   : item.isPast && !isAdmin
@@ -1093,7 +1073,7 @@ export default function CalendarView() {
                               : dItem.holiday
                               ? 'bg-purple-100/80 text-purple-900 hover:bg-purple-200/70'
                               : dItem.isWeekend
-                              ? 'bg-slate-100 text-rose-500 hover:bg-slate-200/70'
+                              ? 'bg-slate-200/85 text-rose-600 hover:bg-slate-300/70'
                               : 'text-slate-600 hover:bg-emerald-50/60'
                           }`}
                         >
@@ -1166,7 +1146,7 @@ export default function CalendarView() {
                                     dItem.holiday
                                       ? 'bg-purple-100/55 hover:bg-purple-100/80'
                                       : dItem.isWeekend
-                                      ? 'bg-slate-100/80 hover:bg-slate-200/60'
+                                      ? 'bg-slate-200/75 hover:bg-slate-200'
                                       : dItem.isToday
                                       ? 'bg-emerald-50/45 hover:bg-emerald-50/75'
                                       : 'hover:bg-slate-50/80'
