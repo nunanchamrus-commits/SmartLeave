@@ -98,6 +98,7 @@ export default function Header({ onMenuClick, desktopSidebarOpen = true, onToggl
     markNotificationRead,
     markAllNotificationsRead,
     resetToDefault,
+    activeTab,
     setActiveTab,
     logout,
     isAdmin,
@@ -194,6 +195,23 @@ export default function Header({ onMenuClick, desktopSidebarOpen = true, onToggl
             {formattedHeaderTime} น.
           </span>
         </div>
+
+        {/* Admin System Settings Icon Button (มุมบนขวา ใส่เฉพาะไอคอน) */}
+        {isAdmin && (
+          <button
+            type="button"
+            onClick={() => setActiveTab('settings')}
+            className={`relative p-2.5 rounded-full border shadow-sm transition-all focus:outline-none cursor-pointer ${
+              activeTab === 'settings'
+                ? 'bg-[#2F855A] border-[#2F855A] text-white'
+                : 'bg-white border-slate-200/80 text-slate-600 hover:text-emerald-700 hover:border-emerald-200'
+            }`}
+            title="ตั้งค่าระบบ"
+            aria-label="ตั้งค่าระบบ"
+          >
+            <Settings className="w-5 h-5" />
+          </button>
+        )}
 
         {/* Notification Bell Dropdown */}
         <div className="relative" ref={notifMenuRef}>

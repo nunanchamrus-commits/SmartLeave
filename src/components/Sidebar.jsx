@@ -69,7 +69,6 @@ export default function Sidebar({ mobileOpen, setMobileOpen, desktopOpen = true,
     { id: 'holidays', label: 'จัดการวันหยุด', icon: CalendarDays },
     { id: 'reports', label: 'รายงานสถิติการลา', icon: BarChart3 },
     { id: 'pdf-layout', label: 'ตั้งค่าฟอร์ม PDF', icon: FileSliders },
-    { id: 'settings', label: 'ตั้งค่าระบบ', icon: Settings },
   ];
 
   const navItems = isAdmin ? adminNavItems : userNavItems;
