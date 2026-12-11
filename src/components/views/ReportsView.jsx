@@ -248,16 +248,16 @@ export default function ReportsView() {
                   leaveRequests,
                   fiscalYearBE: selectedFiscalYearBE,
                 });
-                showToast?.(`ส่งออกรายงานสรุปวันลา ปีงบประมาณ ${selectedFiscalYearBE} (แบ่ง 2 รอบ) สำเร็จ`, 'success');
+                showToast?.(`ส่งออกรายงานสรุปวันลา ปีงบประมาณ ${selectedFiscalYearBE} สำเร็จ`, 'success');
               } catch (err) {
                 showToast?.('เกิดข้อผิดพลาดในการส่งออกไฟล์ Excel', 'error');
               }
             }}
             className="inline-flex items-center space-x-1.5 px-3.5 py-2 rounded-2xl bg-[#2F855A] hover:bg-[#256F4A] text-white text-xs font-semibold shadow-xs transition-all cursor-pointer"
-            title="ส่งออกบัญชีสรุปวันลา (.xlsx) แบ่งเป็น 2 รอบ (รอบที่ 1 ต.ค.-มี.ค. และ รอบที่ 2 เม.ย.-ก.ย.)"
+            title="ส่งออกบัญชีสรุปวันลาเป็นไฟล์ Excel (.xlsx)"
           >
             <FileSpreadsheet className="w-3.5 h-3.5" />
-            <span>ส่งออก Excel (แบ่ง 2 รอบ)</span>
+            <span>ส่งออก Excel</span>
           </button>
         </div>
       </div>
