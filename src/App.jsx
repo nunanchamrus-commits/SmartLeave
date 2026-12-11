@@ -65,6 +65,7 @@ function MainLayout() {
         mobileOpen={mobileMenuOpen}
         setMobileOpen={setMobileMenuOpen}
         desktopOpen={desktopSidebarOpen}
+        onToggleDesktopSidebar={() => setDesktopSidebarOpen((prev) => !prev)}
       />
 
       {/* Main Content Area */}

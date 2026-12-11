@@ -21,7 +21,6 @@ import {
   BadgeCheck,
   Maximize2,
   PanelLeftOpen,
-  PanelLeftClose,
 } from 'lucide-react';
 import { useLeave } from '../context/LeaveContext';
 
@@ -158,26 +157,16 @@ export default function Header({ onMenuClick, desktopSidebarOpen = true, onToggl
           <Menu className="w-6 h-6" />
         </button>
 
-        {onToggleDesktopSidebar && (
+        {onToggleDesktopSidebar && !desktopSidebarOpen && (
           <button
             type="button"
             onClick={onToggleDesktopSidebar}
-            className={`hidden lg:inline-flex items-center space-x-2 px-3 py-2 rounded-xl border transition-all text-xs font-semibold cursor-pointer shadow-2xs ${
-              desktopSidebarOpen
-                ? 'bg-white border-slate-200/80 text-slate-600 hover:text-emerald-700 hover:border-emerald-300 hover:bg-emerald-50/50'
-                : 'bg-[#2F855A] border-[#2F855A] text-white hover:bg-[#256F4A]'
-            }`}
-            title={desktopSidebarOpen ? 'ปิดแถบเมนูด้านซ้าย' : 'เปิดแถบเมนูด้านซ้าย'}
-            aria-label={desktopSidebarOpen ? 'ปิดแถบเมนูด้านซ้าย' : 'เปิดแถบเมนูด้านซ้าย'}
+            className="hidden lg:inline-flex items-center space-x-2 px-3 py-2 rounded-xl border transition-all text-xs font-semibold cursor-pointer shadow-2xs bg-[#2F855A] border-[#2F855A] text-white hover:bg-[#256F4A]"
+            title="เปิดแถบเมนูด้านซ้าย"
+            aria-label="เปิดแถบเมนูด้านซ้าย"
           >
-            {desktopSidebarOpen ? (
-              <PanelLeftClose className="w-4 h-4" />
-            ) : (
-              <>
-                <PanelLeftOpen className="w-4 h-4" />
-                <span>เปิดเมนู</span>
-              </>
-            )}
+            <PanelLeftOpen className="w-4 h-4" />
+            <span>เปิดเมนู</span>
           </button>
         )}
 
