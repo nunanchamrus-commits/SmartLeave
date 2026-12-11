@@ -844,10 +844,6 @@ export default function CalendarView() {
               <span className="font-semibold text-purple-900">วันหยุดราชการ</span>
             </span>
             <span className="inline-flex items-center gap-1.5">
-              <span className="w-2.5 h-2.5 rounded-sm bg-slate-300 border border-slate-400" />
-              <span className="text-slate-600">เสาร์-อาทิตย์</span>
-            </span>
-            <span className="inline-flex items-center gap-1.5">
               <span className="w-2.5 h-2.5 rounded-full bg-emerald-500" />
               <span>ลาพักผ่อน</span>
             </span>
