@@ -2174,6 +2174,68 @@ async function dispatchDailyLineSummary(env, { targetDate = null, overrideGroupI
   };
 }
 
+async function processLineWebhookEvents(env, events) {
+  if (!env?.DB || !Array.isArray(events) || events.length === 0) return;
+  try {
+    await env.DB.prepare(`
+      CREATE TABLE IF NOT EXISTS system_settings (
+        setting_key TEXT PRIMARY KEY,
+        setting_value TEXT NOT NULL,
+        updated_at TEXT DEFAULT (datetime('now', 'localtime'))
+      )
+    `).run().catch(() => { });
+
+    const cfg = await loadLineOaConfig(env);
+    let configChanged = false;
+    const detected = Array.isArray(cfg.detectedGroups) ? [...cfg.detectedGroups] : [];
+
+    for (const ev of events) {
+      const src = ev?.source || {};
+      const gid = src.groupId || src.roomId || '';
+      if (gid) {
+        const existingIdx = detected.findIndex((g) => g.groupId === gid);
+        let groupName = existingIdx >= 0 ? detected[existingIdx].groupName : '';
+        if (!groupName && cfg.channelAccessToken && src.groupId) {
+          groupName = await fetchLineGroupName(cfg.channelAccessToken, gid);
+        }
+        const entry = {
+          groupId: gid,
+          groupName: groupName || (src.roomId ? 'ห้องแชท LINE' : 'กลุ่ม LINE'),
+          detectedAt: formatThaiDateTimeBE(new Date()),
+        };
+        if (existingIdx >= 0) detected[existingIdx] = entry;
+        else detected.unshift(entry);
+        configChanged = true;
+      }
+
+      // คำสั่งลัดในกลุ่ม LINE: พิมพ์ "สรุปวันลา" หรือ "groupid"
+      if (ev?.type === 'message' && ev?.message?.type === 'text' && ev.replyToken && cfg.channelAccessToken) {
+        const cmd = String(ev.message.text || '').trim().toLowerCase();
+        if (cmd === 'สรุปวันลา' || cmd === '/สรุปวันลา' || cmd === '!สรุปวันลา') {
+          const todayIso = getThailandNowParts().isoDate;
+          const summary = await buildDailyLeaveSummaryForLine(env.DB, todayIso, {
+            onlyApproved: Boolean(cfg.onlyApproved),
+          });
+          await replyLineOaMessage(cfg.channelAccessToken, ev.replyToken, summary.message);
+        } else if ((cmd === 'groupid' || cmd === 'ไอดีกลุ่ม' || cmd === '/groupid') && gid) {
+          await replyLineOaMessage(
+            cfg.channelAccessToken,
+            ev.replyToken,
+            `📌 Group ID ของกลุ่มนี้คือ:\n${gid}\n\nนำรหัสนี้ไปวางในหน้า "แจ้งเตือน LINE OA" ของระบบ SmartLeave ได้เลยครับ`
+          );
+        }
+      }
+    }
+
+    if (configChanged) {
+      cfg.detectedGroups = detected.slice(0, 20);
+      await saveLineOaConfig(env.DB, cfg);
+    }
+  } catch (err) {
+    console.error('[LINE Webhook Async Error]:', err?.message || err);
+  }
+}
+
 let isDbInitialized = false;
 
 // Export สำหรับ Cloudflare Workers (Worker Fetch Event + Daily Cron Trigger)
@@ -2189,7 +2251,8 @@ export default {
   async scheduled(event, env, ctx) {
     if (!env.DB) return;
     if (!isDbInitialized) {
-      await initDatabaseSchema(env.DB).catch(() => { });
+      await autoMigrateDatabase(env.DB).catch(() => { });
+      await seedMasterData(env.DB).catch(() => { });
       isDbInitialized = true;
     }
     const task = dispatchDailyLineSummary(env, { isCron: true }).catch((err) => {
@@ -2220,6 +2283,24 @@ export async function onRequest(context) {
         'Access-Control-Allow-Headers': 'Content-Type, Authorization',
       },
     });
+  }
+
+  // Fast-path สำหรับ LINE OA Webhook: ตอบ 200 OK ทันทีก่อนรัน Auto-Migration เพื่อไม่ให้ LINE Verify timeout
+  if (path === '/line/webhook' && (method === 'POST' || method === 'GET')) {
+    if (method === 'GET') {
+      return jsonResponse({ success: true, status: 'LINE webhook ready' });
+    }
+    const body = await request.json().catch(() => ({}));
+    const events = Array.isArray(body.events) ? body.events : [];
+    if (events.length > 0 && env.DB) {
+      const work = processLineWebhookEvents(env, events);
+      if (typeof context.waitUntil === 'function') {
+        context.waitUntil(work);
+      } else {
+        await work;
+      }
+    }
+    return jsonResponse({ success: true });
   }
 
   // ตรวจสอบว่ามี D1 Binding หรือไม่
@@ -3094,60 +3175,6 @@ export async function onRequest(context) {
         message: `ส่งสรุปผู้ลางานประจำวันเข้ากลุ่ม LINE สำเร็จ (${result.sentCount} กลุ่ม • ผู้ลา ${result.summary.totalPeople} คน)`,
         ...result,
       });
-    }
-
-    if (path === '/line/webhook' && method === 'POST') {
-      const body = await request.json().catch(() => ({}));
-      const events = Array.isArray(body.events) ? body.events : [];
-      if (events.length > 0) {
-        const cfg = await loadLineOaConfig(env);
-        let configChanged = false;
-        const detected = Array.isArray(cfg.detectedGroups) ? [...cfg.detectedGroups] : [];
-
-        for (const ev of events) {
-          const src = ev?.source || {};
-          const gid = src.groupId || src.roomId || '';
-          if (gid) {
-            const existingIdx = detected.findIndex((g) => g.groupId === gid);
-            let groupName = existingIdx >= 0 ? detected[existingIdx].groupName : '';
-            if (!groupName && cfg.channelAccessToken && src.groupId) {
-              groupName = await fetchLineGroupName(cfg.channelAccessToken, gid);
-            }
-            const entry = {
-              groupId: gid,
-              groupName: groupName || (src.roomId ? 'ห้องแชท LINE' : 'กลุ่ม LINE'),
-              detectedAt: formatThaiDateTimeBE(new Date()),
-            };
-            if (existingIdx >= 0) detected[existingIdx] = entry;
-            else detected.unshift(entry);
-            configChanged = true;
-          }
-
-          // คำสั่งลัดในกลุ่ม LINE: พิมพ์ "สรุปวันลา" หรือ "groupid"
-          if (ev?.type === 'message' && ev?.message?.type === 'text' && ev.replyToken && cfg.channelAccessToken) {
-            const cmd = String(ev.message.text || '').trim().toLowerCase();
-            if (cmd === 'สรุปวันลา' || cmd === '/สรุปวันลา' || cmd === '!สรุปวันลา') {
-              const todayIso = getThailandNowParts().isoDate;
-              const summary = await buildDailyLeaveSummaryForLine(env.DB, todayIso, {
-                onlyApproved: Boolean(cfg.onlyApproved),
-              });
-              await replyLineOaMessage(cfg.channelAccessToken, ev.replyToken, summary.message);
-            } else if ((cmd === 'groupid' || cmd === 'ไอดีกลุ่ม' || cmd === '/groupid') && gid) {
-              await replyLineOaMessage(
-                cfg.channelAccessToken,
-                ev.replyToken,
-                `📌 Group ID ของกลุ่มนี้คือ:\n${gid}\n\nนำรหัสนี้ไปวางในหน้า "แจ้งเตือน LINE OA" ของระบบ SmartLeave ได้เลยครับ`
-              );
-            }
-          }
-        }
-
-        if (configChanged) {
-          cfg.detectedGroups = detected.slice(0, 20);
-          await saveLineOaConfig(env.DB, cfg);
-        }
-      }
-      return jsonResponse({ success: true });
     }
 
     // -------------------------------------------------------------
