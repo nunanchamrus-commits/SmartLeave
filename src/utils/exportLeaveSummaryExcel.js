@@ -395,7 +395,13 @@ function computeEmployeeRows(empList, allRequests, fiscalYearBE) {
 // ---------------------------------------------------------------------------
 // 4. Build Individual Worksheet XML matching สรุปวันลา 2569(ส่งกรม).xlsx
 // ---------------------------------------------------------------------------
-function buildWorksheetXml({ titleLine, rowsData, fiscalYearBE, showLeftChecker = false }) {
+function buildWorksheetXml({
+  titleLine,
+  subtitleLine = 'สังกัด  สำนักงานสหกรณ์จังหวัดขอนแก่น',
+  rowsData,
+  fiscalYearBE,
+  showLeftChecker = false,
+}) {
   const merges = [
     'A1:R1',
     'A2:R2',
@@ -418,7 +424,7 @@ function buildWorksheetXml({ titleLine, rowsData, fiscalYearBE, showLeftChecker 
   );
   // Row 2: Subtitle
   xmlRows.push(
-    `<row r="2" ht="22" customHeight="1">${cellStr(1, 2, 'สังกัด  สำนักงานสหกรณ์จังหวัดขอนแก่น', 1)}</row>`
+    `<row r="2" ht="22" customHeight="1">${cellStr(1, 2, subtitleLine, 1)}</row>`
   );
   // Row 3: Spacer
   xmlRows.push(`<row r="3" ht="10.5" customHeight="1"/>`);
@@ -637,6 +643,10 @@ export function buildLeaveSummaryExcelBytes({
     },
   ];
 
+  return packageWorkbookZip(sheets);
+}
+
+function packageWorkbookZip(sheets) {
   const contentTypesXml = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
 <Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types">
   <Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/>
@@ -686,6 +696,74 @@ export function buildLeaveSummaryExcelBytes({
   ];
 
   return buildZipBytes(zipEntries);
+}
+
+/**
+ * ส่งออกบัญชีสรุปวันลารายบุคคล (.xlsx) โดยใช้ฟอร์มเดียวกับแบบฟอร์มส่งกรม
+ * (18 คอลัมน์ A-R, แบ่งรอบที่ 1 และรอบที่ 2, ฟอนต์ TH SarabunIT๙, แนวนอน A4)
+ */
+export function buildIndividualLeaveSummaryExcelBytes({
+  employee,
+  leaveRequests = [],
+  fiscalYearBE = getCurrentFiscalYearBE(),
+} = {}) {
+  if (!employee) {
+    throw new Error('ไม่พบข้อมูลบุคลากรสำหรับการส่งออกรายบุคคล');
+  }
+
+  const empTypeLabel = employee.employmentType || 'ข้าราชการ';
+  const rawDept = String(employee.department || '').trim();
+  const subtitleLine = rawDept
+    ? rawDept.includes('สำนักงานสหกรณ์จังหวัดขอนแก่น')
+      ? `สังกัด  ${rawDept}`
+      : `สังกัด  ${rawDept}  สำนักงานสหกรณ์จังหวัดขอนแก่น`
+    : 'สังกัด  สำนักงานสหกรณ์จังหวัดขอนแก่น';
+
+  const rowsData = computeEmployeeRows([employee], leaveRequests, fiscalYearBE);
+
+  const sheets = [
+    {
+      name: 'สรุปวันลารายบุคคล',
+      xml: buildWorksheetXml({
+        titleLine: `บัญชีสรุปวันลาของ${empTypeLabel} (รายบุคคล) ประจำปีงบประมาณ  ${fiscalYearBE}`,
+        subtitleLine,
+        rowsData,
+        fiscalYearBE,
+        showLeftChecker: true,
+      }),
+    },
+  ];
+
+  return packageWorkbookZip(sheets);
+}
+
+export function downloadIndividualLeaveSummaryExcel({
+  employee,
+  leaveRequests = [],
+  fiscalYearBE = getCurrentFiscalYearBE(),
+} = {}) {
+  const bytes = buildIndividualLeaveSummaryExcelBytes({
+    employee,
+    leaveRequests,
+    fiscalYearBE,
+  });
+
+  const safeName = String(employee?.name || employee?.employeeName || 'บุคลากร')
+    .trim()
+    .replace(/[\\/:*?"<>|\s]+/g, '_');
+
+  const blob = new Blob([bytes], {
+    type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+  });
+  const url = URL.createObjectURL(blob);
+  const link = document.createElement('a');
+  link.href = url;
+  link.download = `สรุปวันลารายบุคคล_${safeName}_${fiscalYearBE}.xlsx`;
+  document.body.appendChild(link);
+  link.click();
+  document.body.removeChild(link);
+  setTimeout(() => URL.revokeObjectURL(url), 10000);
+  return true;
 }
 
 export function downloadLeaveSummaryExcel({

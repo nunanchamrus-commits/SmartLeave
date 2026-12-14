@@ -17,6 +17,7 @@ import AdminCancelApprovalsView from './components/views/AdminCancelApprovalsVie
 import ReportsView from './components/views/ReportsView';
 import SettingsView from './components/views/SettingsView';
 import PdfLayoutEditorView from './components/views/PdfLayoutEditorView';
+import LineOaSettingsView from './components/views/LineOaSettingsView';
 import AdminHolidaysView from './components/views/AdminHolidaysView';
 import LeaveSummaryView from './components/views/LeaveSummaryView';
 import LeaveRequestModal from './components/LeaveRequestModal';
@@ -51,6 +52,8 @@ function MainLayout() {
         return <ReportsView />;
       case 'pdf-layout':
         return isAdmin ? <PdfLayoutEditorView /> : <DashboardView />;
+      case 'line-oa':
+        return isAdmin ? <LineOaSettingsView /> : <DashboardView />;
       case 'settings':
         return <SettingsView />;
       default:

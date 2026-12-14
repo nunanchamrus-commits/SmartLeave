@@ -12,9 +12,11 @@ import {
   FileDown,
   User,
   Users,
+  FileSpreadsheet,
 } from 'lucide-react';
 import { useLeave } from '../../context/LeaveContext';
 import { downloadLeaveSlipPdf, downloadCancelLeaveSlipPdf, formatPdfRequestId } from '../../utils/exportPdf';
+import { downloadIndividualLeaveSummaryExcel } from '../../utils/exportLeaveSummaryExcel';
 import { getFiscalYearInfo, isDateInFiscalYear, isDateInFiscalRound } from '../../utils/thaiDate';
 import EmptyState from '../EmptyState';
 
@@ -226,6 +228,26 @@ export default function LeaveHistoryView() {
               </button>
             </div>
           )}
+          <button
+            type="button"
+            onClick={() => {
+              try {
+                downloadIndividualLeaveSummaryExcel({
+                  employee: currentUser,
+                  leaveRequests: myLeaveRequests && myLeaveRequests.length > 0 ? myLeaveRequests : leaveRequests,
+                });
+                if (showToast) showToast('ส่งออกบัญชีสรุปวันลารายบุคคล (.xlsx) เรียบร้อยแล้ว', 'success');
+              } catch (err) {
+                console.error('Export individual Excel error:', err);
+                if (showToast) showToast('เกิดข้อผิดพลาดในการส่งออก Excel รายบุคคล', 'error');
+              }
+            }}
+            className="flex items-center space-x-1.5 px-3.5 py-2 bg-emerald-50 border border-emerald-200 hover:bg-emerald-100 text-emerald-800 rounded-xl text-xs sm:text-sm font-semibold transition-all shadow-xs"
+            title="ส่งออกบัญชีสรุปวันลารายบุคคลตามแบบฟอร์มส่งกรม (.xlsx)"
+          >
+            <FileSpreadsheet className="w-4 h-4 text-emerald-600" />
+            <span>Excel รายบุคคล</span>
+          </button>
           <button
             onClick={exportToCSV}
             className="flex items-center space-x-2 px-3.5 py-2 bg-white border border-slate-200 hover:bg-slate-50 text-slate-700 rounded-xl text-xs sm:text-sm font-medium transition-all shadow-xs"

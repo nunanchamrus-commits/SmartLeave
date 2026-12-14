@@ -25,8 +25,10 @@ import {
   Lock,
   Camera,
   Upload,
+  FileSpreadsheet,
 } from 'lucide-react';
 import { useLeave, getVacationEntitlement } from '../../context/LeaveContext';
+import { downloadIndividualLeaveSummaryExcel } from '../../utils/exportLeaveSummaryExcel';
 import { POSITIONS_BY_EMPLOYMENT_TYPE, JOB_TITLE_OPTIONS, DEPARTMENT_OPTIONS } from '../RegisterView';
 import ValidationAlertModal from '../ValidationAlertModal';
 import ThaiDatePicker from '../ThaiDatePicker';
@@ -723,6 +725,19 @@ export default function AdminEmployeesView() {
     setDeletingEmp(null);
   };
 
+  const handleExportIndividualExcel = (emp) => {
+    try {
+      downloadIndividualLeaveSummaryExcel({
+        employee: emp,
+        leaveRequests,
+      });
+      if (showToast) showToast(`ส่งออกสรุปวันลารายบุคคลของ ${emp.name} (.xlsx) เรียบร้อยแล้ว`, 'success');
+    } catch (err) {
+      console.error('Individual Excel export error:', err);
+      if (showToast) showToast('เกิดข้อผิดพลาดในการส่งออก Excel รายบุคคล', 'error');
+    }
+  };
+
   const handleExportCsv = () => {
     const fiscalYearBE = getCurrentFiscalYearBE();
     const headers = [
@@ -1035,6 +1050,15 @@ export default function AdminEmployeesView() {
                         <div className="flex items-center justify-end space-x-1.5">
                           <button
                             type="button"
+                            onClick={() => handleExportIndividualExcel(emp)}
+                            className="px-2.5 py-1.5 rounded-xl bg-emerald-50 hover:bg-emerald-100 text-emerald-700 border border-emerald-200/80 font-semibold text-xs transition-colors inline-flex items-center space-x-1"
+                            title="ส่งออกสรุปวันลารายบุคคลเป็น Excel (.xlsx)"
+                          >
+                            <FileSpreadsheet className="w-3.5 h-3.5" />
+                            <span>Excel</span>
+                          </button>
+                          <button
+                            type="button"
                             onClick={() => handleOpenEdit(emp)}
                             className="px-3 py-1.5 rounded-xl bg-slate-100 hover:bg-emerald-50 hover:text-emerald-700 text-slate-700 font-semibold text-xs transition-colors inline-flex items-center space-x-1"
                             title="แก้ไขข้อมูลและสิทธิ์วันลา"
@@ -1158,6 +1182,15 @@ export default function AdminEmployeesView() {
 
                   {/* Action Buttons */}
                   <div className="flex items-center justify-end space-x-2 pt-1">
+                    <button
+                      type="button"
+                      onClick={() => handleExportIndividualExcel(emp)}
+                      className="py-2 px-3 rounded-xl bg-emerald-50 hover:bg-emerald-100 text-emerald-700 border border-emerald-200/80 font-bold text-xs transition-colors flex items-center justify-center space-x-1.5"
+                      title="ส่งออกสรุปวันลารายบุคคลเป็น Excel (.xlsx)"
+                    >
+                      <FileSpreadsheet className="w-3.5 h-3.5" />
+                      <span>Excel รายบุคคล</span>
+                    </button>
                     <button
                       type="button"
                       onClick={() => handleOpenEdit(emp)}

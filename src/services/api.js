@@ -332,6 +332,39 @@ class ApiService {
       body: JSON.stringify({ holidays: Array.isArray(holidays) ? holidays : [] }),
     });
   }
+
+  // ==========================================
+  // 7. การแจ้งเตือนสรุปรายวันเข้ากลุ่ม LINE OA
+  // ==========================================
+  async getLineConfig() {
+    return this.request('/settings/line-config');
+  }
+
+  async saveLineConfig(config) {
+    return this.request('/settings/line-config', {
+      method: 'POST',
+      body: JSON.stringify(config),
+    });
+  }
+
+  async getLineDailySummaryPreview(date, onlyApproved = null) {
+    const params = new URLSearchParams();
+    if (date) params.set('date', date);
+    if (onlyApproved !== null) params.set('onlyApproved', onlyApproved ? '1' : '0');
+    const qs = params.toString();
+    return this.request(`/line/daily-summary-preview${qs ? `?${qs}` : ''}`);
+  }
+
+  async sendLineDailySummary({ date = null, groupId = null, onlyApproved = null } = {}) {
+    return this.request('/line/send-daily-summary', {
+      method: 'POST',
+      body: JSON.stringify({
+        ...(date ? { date } : {}),
+        ...(groupId !== null ? { groupId } : {}),
+        ...(onlyApproved !== null ? { onlyApproved } : {}),
+      }),
+    });
+  }
 }
 
 export const api = new ApiService();

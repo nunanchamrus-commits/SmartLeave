@@ -18,6 +18,7 @@ import {
   FileSliders,
   CalendarDays,
   PanelLeftClose,
+  MessageSquare,
 } from 'lucide-react';
 import { useLeave } from '../context/LeaveContext';
 
@@ -69,6 +70,7 @@ export default function Sidebar({ mobileOpen, setMobileOpen, desktopOpen = true,
     { id: 'holidays', label: 'จัดการวันหยุด', icon: CalendarDays },
     { id: 'reports', label: 'รายงานสถิติการลา', icon: BarChart3 },
     { id: 'pdf-layout', label: 'ตั้งค่าฟอร์ม PDF', icon: FileSliders },
+    { id: 'line-oa', label: 'แจ้งเตือน LINE OA', icon: MessageSquare },
   ];
 
   const navItems = isAdmin ? adminNavItems : userNavItems;

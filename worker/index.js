@@ -1782,9 +1782,401 @@ async function seedMasterData(db) {
   }
 }
 
+// ============================================================================
+// LINE OA Group Daily Leave Summary Engine (ชื่อจริง ไม่เอาคำนำหน้า แยกประเภทลา)
+// ============================================================================
+const THAI_DAYS_FULL = ['วันอาทิตย์', 'วันจันทร์', 'วันอังคาร', 'วันพุธ', 'วันพฤหัสบดี', 'วันศุกร์', 'วันเสาร์'];
+const THAI_MONTHS_FULL_WORKER = [
+  'มกราคม', 'กุมภาพันธ์', 'มีนาคม', 'เมษายน', 'พฤษภาคม', 'มิถุนายน',
+  'กรกฎาคม', 'สิงหาคม', 'กันยายน', 'ตุลาคม', 'พฤศจิกายน', 'ธันวาคม',
+];
+
+const LINE_LEAVE_TYPE_ORDER = [
+  { key: 'vacation', label: 'ลาพักผ่อน', icon: '🌿' },
+  { key: 'sick', label: 'ลาป่วย', icon: '🤒' },
+  { key: 'personal', label: 'ลากิจส่วนตัว', icon: '📌' },
+  { key: 'maternity', label: 'ลาคลอดบุตร', icon: '👶' },
+  { key: 'paternity', label: 'ลาไปช่วยเหลือภริยาที่คลอดบุตร', icon: '👨‍👩‍👧' },
+  { key: 'ordination', label: 'ลาอุปสมบท', icon: '🙏' },
+  { key: 'hajj', label: 'ลาไปประกอบพิธีฮัจย์', icon: '🕌' },
+  { key: 'military', label: 'ลาเข้ารับการตรวจเลือกหรือเข้ารับการเตรียมพล', icon: '🎖️' },
+  { key: 'study', label: 'ลาไปศึกษา ฝึกอบรม หรือดูงาน', icon: '📚' },
+  { key: 'international', label: 'ลาไปปฏิบัติงานในองค์กรระหว่างประเทศ', icon: '🌐' },
+  { key: 'spouse', label: 'ลาติดตามคู่สมรส', icon: '💑' },
+  { key: 'rehab', label: 'ลาไปฟื้นฟูสมรรถภาพด้านอาชีพ', icon: '🩺' },
+];
+
+function getThailandNowParts(now = new Date()) {
+  const thMs = now.getTime() + 7 * 60 * 60 * 1000;
+  const th = new Date(thMs);
+  const y = th.getUTCFullYear();
+  const m = String(th.getUTCMonth() + 1).padStart(2, '0');
+  const d = String(th.getUTCDate()).padStart(2, '0');
+  const hh = String(th.getUTCHours()).padStart(2, '0');
+  const mm = String(th.getUTCMinutes()).padStart(2, '0');
+  return {
+    isoDate: `${y}-${m}-${d}`,
+    hhmm: `${hh}:${mm}`,
+    dayOfWeek: th.getUTCDay(), // 0=Sun, 6=Sat
+  };
+}
+
+function formatThaiFullDateLine(isoDate) {
+  const m = String(isoDate || '').trim().match(/^(\d{4})-(\d{1,2})-(\d{1,2})/);
+  if (!m) return String(isoDate || '');
+  let y = parseInt(m[1], 10);
+  const mo = parseInt(m[2], 10) - 1;
+  const d = parseInt(m[3], 10);
+  const dt = new Date(Date.UTC(y > 2400 ? y - 543 : y, mo, d));
+  const dayName = THAI_DAYS_FULL[dt.getUTCDay()] || '';
+  const monthName = THAI_MONTHS_FULL_WORKER[mo] || '';
+  const yearBE = y < 2400 ? y + 543 : y;
+  return `${dayName}ที่ ${d} ${monthName} ${yearBE}`;
+}
+
+function stripThaiPrefixForLine(firstName, lastName, fallbackName = '') {
+  const prefixes = [
+    'ว่าที่ร้อยตรี', 'ว่าที่ ร.ต.', 'นางสาว', 'น.ส.', 'ร้อยเอก', 'ร้อยโท', 'ร้อยตรี',
+    'พันเอก', 'พันโท', 'พันตรี', 'พล.ต.ต.', 'พ.ต.อ.', 'พ.ต.ท.', 'พ.ต.ต.',
+    'ร.ต.อ.', 'ร.ต.ท.', 'ร.ต.ต.', 'จ.ส.อ.', 'ส.ต.อ.', 'นาง', 'นาย', 'ดร.', 'ศ.', 'รศ.', 'ผศ.',
+  ];
+  const cleanPart = (raw) => {
+    let s = String(raw || '').trim();
+    let changed = true;
+    while (changed) {
+      changed = false;
+      for (const p of prefixes) {
+        if (s.startsWith(p)) {
+          s = s.slice(p.length).trim();
+          changed = true;
+        }
+      }
+    }
+    return s;
+  };
+  const fn = cleanPart(firstName);
+  const ln = String(lastName || '').trim();
+  if (fn || ln) {
+    return `${fn} ${ln}`.replace(/\s+/g, ' ').trim();
+  }
+  return cleanPart(fallbackName).replace(/\s+/g, ' ').trim() || 'ไม่ระบุชื่อ';
+}
+
+function resolveLineLeaveType(typeCode, typeNameTh, reasonText) {
+  const code = String(typeCode || '').trim().toLowerCase();
+  const name = String(typeNameTh || '').replace(/พักร้อน/g, 'พักผ่อน').trim();
+  const reason = String(reasonText || '');
+
+  if (code === 'vacation' || name.includes('พักผ่อน')) return LINE_LEAVE_TYPE_ORDER[0];
+  if (code === 'sick' || name.includes('ป่วย')) return LINE_LEAVE_TYPE_ORDER[1];
+  if (code === 'personal' || name.includes('กิจ')) return LINE_LEAVE_TYPE_ORDER[2];
+  if (code === 'paternity' || name.includes('ภริยา')) return LINE_LEAVE_TYPE_ORDER[4];
+  if (code === 'maternity' || name.includes('คลอด')) return LINE_LEAVE_TYPE_ORDER[3];
+  if (code === 'hajj' || (code === 'ordination' && reason.includes('ฮัจย์')) || (name.includes('ฮัจย์') && !name.includes('อุปสมบท'))) {
+    return LINE_LEAVE_TYPE_ORDER[6];
+  }
+  if (code === 'ordination' || name.includes('อุปสมบท')) return LINE_LEAVE_TYPE_ORDER[5];
+  if (code === 'military' || name.includes('ตรวจเลือก') || name.includes('เตรียมพล')) return LINE_LEAVE_TYPE_ORDER[7];
+  if (code === 'study' || name.includes('ศึกษา') || name.includes('ฝึกอบรม')) return LINE_LEAVE_TYPE_ORDER[8];
+  if (code === 'international' || name.includes('ระหว่างประเทศ')) return LINE_LEAVE_TYPE_ORDER[9];
+  if (code === 'spouse' || name.includes('คู่สมรส')) return LINE_LEAVE_TYPE_ORDER[10];
+  if (code === 'rehab' || name.includes('ฟื้นฟู')) return LINE_LEAVE_TYPE_ORDER[11];
+  return { key: code || 'other', label: name || 'ลาอื่นๆ', icon: '📄' };
+}
+
+async function loadLineOaConfig(env) {
+  const defaults = {
+    channelAccessToken: env?.LINE_CHANNEL_ACCESS_TOKEN || '',
+    groupId: env?.LINE_GROUP_ID || '',
+    enabled: false,
+    sendTime: '08:30',
+    onlyApproved: false,
+    skipWeekendsAndHolidays: true,
+    skipIfEmpty: false,
+    detectedGroups: [],
+    lastSentDate: '',
+    lastSentAt: '',
+    lastStatus: '',
+  };
+  try {
+    const row = await env.DB.prepare(
+      "SELECT setting_value FROM system_settings WHERE setting_key = 'line_oa_config_v1'"
+    ).first().catch(() => null);
+    if (row && row.setting_value) {
+      const parsed = JSON.parse(row.setting_value);
+      return {
+        ...defaults,
+        ...parsed,
+        channelAccessToken: parsed.channelAccessToken || defaults.channelAccessToken,
+        groupId: parsed.groupId !== undefined ? parsed.groupId : defaults.groupId,
+        detectedGroups: Array.isArray(parsed.detectedGroups) ? parsed.detectedGroups : [],
+      };
+    }
+  } catch (e) { }
+  return defaults;
+}
+
+async function saveLineOaConfig(db, config) {
+  await db.prepare(
+    "INSERT INTO system_settings (setting_key, setting_value, updated_at) VALUES ('line_oa_config_v1', ?, datetime('now', 'localtime')) ON CONFLICT(setting_key) DO UPDATE SET setting_value = excluded.setting_value, updated_at = excluded.updated_at"
+  ).bind(JSON.stringify(config)).run().catch(() => { });
+}
+
+async function buildDailyLeaveSummaryForLine(db, targetIsoDate, { onlyApproved = false } = {}) {
+  const { results } = await db.prepare(`
+    SELECT
+      lr.request_id,
+      lr.user_id,
+      lr.start_date,
+      lr.end_date,
+      lr.total_days,
+      lr.status,
+      lr.review_stage,
+      lr.reason,
+      lr.cancel_status,
+      lr.cancel_dates,
+      lr.cancel_start_date,
+      lr.cancel_end_date,
+      u.first_name,
+      u.last_name,
+      lt.code as type_code,
+      lt.name_th as type_name
+    FROM leave_requests lr
+    LEFT JOIN users u ON lr.user_id = u.user_id
+    JOIN leave_types lt ON lr.leave_type_id = lt.leave_type_id
+    WHERE lr.start_date <= ? AND lr.end_date >= ?
+    ORDER BY lt.leave_type_id ASC, u.first_name ASC, u.last_name ASC
+  `).bind(targetIsoDate, targetIsoDate).all().catch(() => ({ results: [] }));
+
+  const groupsMap = new Map();
+  const uniquePeople = new Set();
+
+  for (const row of (results || [])) {
+    const dbStatus = String(row.status || '').toLowerCase();
+    if (dbStatus === 'rejected' || dbStatus === 'cancelled' || dbStatus === 'canceled') continue;
+    if (onlyApproved && dbStatus !== 'approved') continue;
+
+    // ตรวจสอบว่าวันที่ targetIsoDate ถูกยกเลิกวันลา (อนุมัติยกเลิกแล้ว) หรือไม่
+    if (String(row.cancel_status || '').toLowerCase() === 'approved') {
+      const cancelledList = parseCancelDatesList(row.cancel_dates, row.cancel_start_date, row.cancel_end_date);
+      if (cancelledList.includes(targetIsoDate)) continue;
+    }
+
+    const typeMeta = resolveLineLeaveType(row.type_code, row.type_name, row.reason);
+    const realName = stripThaiPrefixForLine(row.first_name, row.last_name, `บุคลากร #${row.user_id}`);
+    const isHalfDay = Number(row.total_days) === 0.5;
+    const personKey = `${row.user_id || realName}`;
+
+    if (!groupsMap.has(typeMeta.key)) {
+      groupsMap.set(typeMeta.key, {
+        key: typeMeta.key,
+        label: typeMeta.label,
+        icon: typeMeta.icon,
+        people: [],
+        seenKeys: new Set(),
+      });
+    }
+    const grp = groupsMap.get(typeMeta.key);
+    if (!grp.seenKeys.has(personKey)) {
+      grp.seenKeys.add(personKey);
+      grp.people.push({
+        userId: row.user_id,
+        name: realName,
+        isHalfDay,
+        status: mapDbRowToDisplayStatus(row.status, row.review_stage),
+      });
+      uniquePeople.add(personKey);
+    }
+  }
+
+  // จัดเรียงกลุ่มตามลำดับมาตรฐานประเภทการลา
+  const orderIndex = new Map(LINE_LEAVE_TYPE_ORDER.map((t, idx) => [t.key, idx]));
+  const groups = Array.from(groupsMap.values())
+    .sort((a, b) => (orderIndex.get(a.key) ?? 99) - (orderIndex.get(b.key) ?? 99))
+    .map(({ seenKeys, ...rest }) => rest);
+
+  const dateHeading = formatThaiFullDateLine(targetIsoDate);
+  const totalPeople = uniquePeople.size;
+
+  const lines = [
+    '📋 สรุปผู้ลางานประจำวัน',
+    dateHeading,
+    'สำนักงานสหกรณ์จังหวัดขอนแก่น',
+    '────────────────',
+  ];
+
+  if (groups.length === 0) {
+    lines.push('✅ วันนี้ไม่มีเจ้าหน้าที่ลางาน');
+    lines.push('ปฏิบัติราชการครบทุกคน');
+  } else {
+    lines.push(`รวมผู้ลาทั้งหมด ${totalPeople} คน`);
+    for (const grp of groups) {
+      lines.push('');
+      lines.push(`${grp.icon} ${grp.label} (${grp.people.length} คน)`);
+      grp.people.forEach((p, idx) => {
+        const suffix = p.isHalfDay ? ' (ครึ่งวัน)' : '';
+        lines.push(`${idx + 1}. ${p.name}${suffix}`);
+      });
+    }
+  }
+
+  lines.push('────────────────');
+  lines.push('ระบบจัดการวันลา SmartLeave');
+
+  return {
+    date: targetIsoDate,
+    dateHeading,
+    totalPeople,
+    groups,
+    message: lines.join('\n'),
+  };
+}
+
+async function pushLineOaMessage(channelAccessToken, toId, text) {
+  const res = await fetch('https://api.line.me/v2/bot/message/push', {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      Authorization: `Bearer ${channelAccessToken}`,
+    },
+    body: JSON.stringify({
+      to: toId,
+      messages: [{ type: 'text', text }],
+    }),
+  });
+  if (!res.ok) {
+    const errText = await res.text().catch(() => '');
+    throw new Error(`LINE API HTTP ${res.status}: ${errText.slice(0, 200)}`);
+  }
+  return true;
+}
+
+async function replyLineOaMessage(channelAccessToken, replyToken, text) {
+  if (!channelAccessToken || !replyToken) return;
+  await fetch('https://api.line.me/v2/bot/message/reply', {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      Authorization: `Bearer ${channelAccessToken}`,
+    },
+    body: JSON.stringify({
+      replyToken,
+      messages: [{ type: 'text', text }],
+    }),
+  }).catch(() => { });
+}
+
+async function fetchLineGroupName(channelAccessToken, groupId) {
+  if (!channelAccessToken || !groupId) return '';
+  try {
+    const res = await fetch(`https://api.line.me/v2/bot/group/${encodeURIComponent(groupId)}/summary`, {
+      headers: { Authorization: `Bearer ${channelAccessToken}` },
+    });
+    if (res.ok) {
+      const data = await res.json().catch(() => ({}));
+      return data.groupName || '';
+    }
+  } catch (e) { }
+  return '';
+}
+
+async function isCustomHolidayDate(db, isoDate) {
+  try {
+    const row = await db.prepare(
+      "SELECT setting_value FROM system_settings WHERE setting_key = 'custom_holidays_v1'"
+    ).first().catch(() => null);
+    if (row && row.setting_value) {
+      const list = JSON.parse(row.setting_value);
+      if (Array.isArray(list)) {
+        return list.some((h) => h && h.dateStr === isoDate);
+      }
+    }
+  } catch (e) { }
+  return false;
+}
+
+async function dispatchDailyLineSummary(env, { targetDate = null, overrideGroupId = null, onlyApproved = null, isCron = false } = {}) {
+  const config = await loadLineOaConfig(env);
+  const nowTh = getThailandNowParts();
+  const dateToRun = targetDate || nowTh.isoDate;
+
+  if (isCron) {
+    if (!config.enabled) return { skipped: true, reason: 'disabled' };
+    if (config.lastSentDate === dateToRun) return { skipped: true, reason: 'already_sent_today' };
+    const configuredTime = /^\d{2}:\d{2}$/.test(config.sendTime || '') ? config.sendTime : '08:30';
+    if (nowTh.hhmm < configuredTime) return { skipped: true, reason: 'before_send_time' };
+    if (config.skipWeekendsAndHolidays) {
+      if (nowTh.dayOfWeek === 0 || nowTh.dayOfWeek === 6) {
+        return { skipped: true, reason: 'weekend' };
+      }
+      if (await isCustomHolidayDate(env.DB, dateToRun)) {
+        return { skipped: true, reason: 'holiday' };
+      }
+    }
+  }
+
+  const token = String(config.channelAccessToken || '').trim();
+  const rawTargets = String(overrideGroupId !== null ? overrideGroupId : (config.groupId || '')).trim();
+  const targetIds = rawTargets
+    .split(/[\s,;]+/)
+    .map((s) => s.trim())
+    .filter(Boolean);
+
+  if (!token) {
+    return { success: false, error: 'ยังไม่ได้ตั้งค่า LINE Channel Access Token' };
+  }
+  if (targetIds.length === 0) {
+    return { success: false, error: 'ยังไม่ได้ระบุ Group ID ของกลุ่ม LINE' };
+  }
+
+  const effectiveOnlyApproved = onlyApproved !== null ? Boolean(onlyApproved) : Boolean(config.onlyApproved);
+  const summary = await buildDailyLeaveSummaryForLine(env.DB, dateToRun, { onlyApproved: effectiveOnlyApproved });
+
+  if (isCron && config.skipIfEmpty && summary.totalPeople === 0) {
+    config.lastSentDate = dateToRun;
+    config.lastSentAt = formatThaiDateTimeBE(new Date());
+    config.lastStatus = 'ข้ามการส่ง (วันนี้ไม่มีผู้ลางาน)';
+    await saveLineOaConfig(env.DB, config);
+    return { skipped: true, reason: 'empty', summary };
+  }
+
+  const errors = [];
+  let sentCount = 0;
+  for (const gid of targetIds) {
+    try {
+      await pushLineOaMessage(token, gid, summary.message);
+      sentCount++;
+    } catch (err) {
+      errors.push(`${gid}: ${err.message}`);
+    }
+  }
+
+  const sentAt = formatThaiDateTimeBE(new Date());
+  if (sentCount > 0) {
+    config.lastSentDate = dateToRun;
+    config.lastSentAt = sentAt;
+    config.lastStatus = errors.length > 0
+      ? `ส่งสำเร็จ ${sentCount}/${targetIds.length} กลุ่ม`
+      : `ส่งสำเร็จ (${sentCount} กลุ่ม • ผู้ลา ${summary.totalPeople} คน)`;
+    await saveLineOaConfig(env.DB, config);
+  } else {
+    config.lastStatus = `ส่งไม่สำเร็จ: ${errors.join('; ').slice(0, 150)}`;
+    await saveLineOaConfig(env.DB, config);
+  }
+
+  return {
+    success: sentCount > 0,
+    sentCount,
+    totalTargets: targetIds.length,
+    errors,
+    summary,
+    sentAt,
+  };
+}
+
 let isDbInitialized = false;
 
-// Export สำหรับ Cloudflare Workers (Worker Fetch Event)
+// Export สำหรับ Cloudflare Workers (Worker Fetch Event + Daily Cron Trigger)
 export default {
   async fetch(request, env, ctx) {
     const url = new URL(request.url);
@@ -1793,6 +2185,21 @@ export default {
       return env.ASSETS.fetch(request);
     }
     return onRequest({ request, env, waitUntil: ctx?.waitUntil?.bind(ctx) });
+  },
+  async scheduled(event, env, ctx) {
+    if (!env.DB) return;
+    if (!isDbInitialized) {
+      await initDatabaseSchema(env.DB).catch(() => { });
+      isDbInitialized = true;
+    }
+    const task = dispatchDailyLineSummary(env, { isCron: true }).catch((err) => {
+      console.error('[LINE OA Cron Error]:', err?.message || err);
+    });
+    if (ctx && typeof ctx.waitUntil === 'function') {
+      ctx.waitUntil(task);
+    } else {
+      await task;
+    }
   },
 };
 
@@ -2594,6 +3001,153 @@ export async function onRequest(context) {
         holidays,
         message: 'บันทึกข้อมูลวันหยุดลงฐานข้อมูลเรียบร้อยแล้ว',
       });
+    }
+
+    // -------------------------------------------------------------
+    // 1.7 ระบบสรุปรายวันเข้ากลุ่ม LINE OA (LINE Messaging API)
+    // GET/POST /api/settings/line-config
+    // GET /api/line/daily-summary-preview
+    // POST /api/line/send-daily-summary
+    // POST /api/line/webhook
+    // -------------------------------------------------------------
+    if (path === '/settings/line-config' && method === 'GET') {
+      const cfg = await loadLineOaConfig(env);
+      const token = String(cfg.channelAccessToken || '').trim();
+      return jsonResponse({
+        success: true,
+        config: {
+          hasToken: Boolean(token),
+          tokenPreview: token ? `${token.slice(0, 8)}...${token.slice(-6)}` : '',
+          groupId: cfg.groupId || '',
+          enabled: Boolean(cfg.enabled),
+          sendTime: cfg.sendTime || '08:30',
+          onlyApproved: Boolean(cfg.onlyApproved),
+          skipWeekendsAndHolidays: cfg.skipWeekendsAndHolidays !== false,
+          skipIfEmpty: Boolean(cfg.skipIfEmpty),
+          detectedGroups: Array.isArray(cfg.detectedGroups) ? cfg.detectedGroups : [],
+          lastSentDate: cfg.lastSentDate || '',
+          lastSentAt: cfg.lastSentAt || '',
+          lastStatus: cfg.lastStatus || '',
+        },
+      });
+    }
+
+    if (path === '/settings/line-config' && method === 'POST') {
+      const body = await request.json().catch(() => ({}));
+      const prev = await loadLineOaConfig(env);
+      const next = {
+        ...prev,
+        ...(body.channelAccessToken !== undefined && String(body.channelAccessToken).trim() !== ''
+          ? { channelAccessToken: String(body.channelAccessToken).trim() }
+          : {}),
+        ...(body.clearToken ? { channelAccessToken: '' } : {}),
+        ...(body.groupId !== undefined ? { groupId: String(body.groupId).trim() } : {}),
+        ...(body.enabled !== undefined ? { enabled: Boolean(body.enabled) } : {}),
+        ...(body.sendTime !== undefined && /^\d{2}:\d{2}$/.test(String(body.sendTime).trim())
+          ? { sendTime: String(body.sendTime).trim() }
+          : {}),
+        ...(body.onlyApproved !== undefined ? { onlyApproved: Boolean(body.onlyApproved) } : {}),
+        ...(body.skipWeekendsAndHolidays !== undefined
+          ? { skipWeekendsAndHolidays: Boolean(body.skipWeekendsAndHolidays) }
+          : {}),
+        ...(body.skipIfEmpty !== undefined ? { skipIfEmpty: Boolean(body.skipIfEmpty) } : {}),
+      };
+      await saveLineOaConfig(env.DB, next);
+      return jsonResponse({
+        success: true,
+        message: 'บันทึกการตั้งค่ากลุ่ม LINE OA เรียบร้อยแล้ว',
+      });
+    }
+
+    if (path === '/line/daily-summary-preview' && method === 'GET') {
+      const targetDate = url.searchParams.get('date') || getThailandNowParts().isoDate;
+      const onlyApprovedParam = url.searchParams.get('onlyApproved');
+      const cfg = await loadLineOaConfig(env);
+      const onlyApproved =
+        onlyApprovedParam !== null
+          ? onlyApprovedParam === '1' || onlyApprovedParam === 'true'
+          : Boolean(cfg.onlyApproved);
+      const summary = await buildDailyLeaveSummaryForLine(env.DB, targetDate, { onlyApproved });
+      return jsonResponse({ success: true, ...summary });
+    }
+
+    if (path === '/line/send-daily-summary' && method === 'POST') {
+      const body = await request.json().catch(() => ({}));
+      const result = await dispatchDailyLineSummary(env, {
+        targetDate: body.date || null,
+        overrideGroupId: body.groupId !== undefined && String(body.groupId).trim() !== '' ? String(body.groupId).trim() : null,
+        onlyApproved: body.onlyApproved !== undefined ? Boolean(body.onlyApproved) : null,
+        isCron: false,
+      });
+      if (!result.success) {
+        return jsonResponse(
+          {
+            success: false,
+            message: result.error || (result.errors || []).join('; ') || 'ไม่สามารถส่งข้อความเข้ากลุ่ม LINE ได้',
+            errors: result.errors || [],
+          },
+          400
+        );
+      }
+      return jsonResponse({
+        success: true,
+        message: `ส่งสรุปผู้ลางานประจำวันเข้ากลุ่ม LINE สำเร็จ (${result.sentCount} กลุ่ม • ผู้ลา ${result.summary.totalPeople} คน)`,
+        ...result,
+      });
+    }
+
+    if (path === '/line/webhook' && method === 'POST') {
+      const body = await request.json().catch(() => ({}));
+      const events = Array.isArray(body.events) ? body.events : [];
+      if (events.length > 0) {
+        const cfg = await loadLineOaConfig(env);
+        let configChanged = false;
+        const detected = Array.isArray(cfg.detectedGroups) ? [...cfg.detectedGroups] : [];
+
+        for (const ev of events) {
+          const src = ev?.source || {};
+          const gid = src.groupId || src.roomId || '';
+          if (gid) {
+            const existingIdx = detected.findIndex((g) => g.groupId === gid);
+            let groupName = existingIdx >= 0 ? detected[existingIdx].groupName : '';
+            if (!groupName && cfg.channelAccessToken && src.groupId) {
+              groupName = await fetchLineGroupName(cfg.channelAccessToken, gid);
+            }
+            const entry = {
+              groupId: gid,
+              groupName: groupName || (src.roomId ? 'ห้องแชท LINE' : 'กลุ่ม LINE'),
+              detectedAt: formatThaiDateTimeBE(new Date()),
+            };
+            if (existingIdx >= 0) detected[existingIdx] = entry;
+            else detected.unshift(entry);
+            configChanged = true;
+          }
+
+          // คำสั่งลัดในกลุ่ม LINE: พิมพ์ "สรุปวันลา" หรือ "groupid"
+          if (ev?.type === 'message' && ev?.message?.type === 'text' && ev.replyToken && cfg.channelAccessToken) {
+            const cmd = String(ev.message.text || '').trim().toLowerCase();
+            if (cmd === 'สรุปวันลา' || cmd === '/สรุปวันลา' || cmd === '!สรุปวันลา') {
+              const todayIso = getThailandNowParts().isoDate;
+              const summary = await buildDailyLeaveSummaryForLine(env.DB, todayIso, {
+                onlyApproved: Boolean(cfg.onlyApproved),
+              });
+              await replyLineOaMessage(cfg.channelAccessToken, ev.replyToken, summary.message);
+            } else if ((cmd === 'groupid' || cmd === 'ไอดีกลุ่ม' || cmd === '/groupid') && gid) {
+              await replyLineOaMessage(
+                cfg.channelAccessToken,
+                ev.replyToken,
+                `📌 Group ID ของกลุ่มนี้คือ:\n${gid}\n\nนำรหัสนี้ไปวางในหน้า "แจ้งเตือน LINE OA" ของระบบ SmartLeave ได้เลยครับ`
+              );
+            }
+          }
+        }
+
+        if (configChanged) {
+          cfg.detectedGroups = detected.slice(0, 20);
+          await saveLineOaConfig(env.DB, cfg);
+        }
+      }
+      return jsonResponse({ success: true });
     }
 
     // -------------------------------------------------------------
