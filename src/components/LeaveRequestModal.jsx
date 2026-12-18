@@ -289,7 +289,7 @@ export default function LeaveRequestModal() {
   // --- State สำหรับแท็บ "ยกเลิกวันลา" ---
   const [selectedCancelId, setSelectedCancelId] = useState('');
   const [isSelectingCancelItem, setIsSelectingCancelItem] = useState(true);
-  const [selectedCancelDates, setSelectedCancelDates] = useState([]);
+  const [cancelMode, setCancelMode] = useState('all'); // 'all' (ค่าเริ่มต้น) | 'partial' (เลือกช่วงวันที่)
   const [cancelRangeStart, setCancelRangeStart] = useState('');
   const [cancelRangeEnd, setCancelRangeEnd] = useState('');
   const [cancelReason, setCancelReason] = useState('');
@@ -311,7 +311,6 @@ export default function LeaveRequestModal() {
   const selectedLeaveAllDates = selectedLeave
     ? enumerateIsoDates(selectedLeave.startDate, selectedLeave.endDate)
     : [];
-  const useRangePickerForCancel = selectedLeaveAllDates.length > 31;
 
   // รายการที่ยื่นขอยกเลิกไปแล้วและอยู่ระหว่างรอพิจารณา
   const pendingCancelLeaves = (myLeaveRequests || []).filter(
@@ -332,6 +331,7 @@ export default function LeaveRequestModal() {
       setSelectedEmployeeId('');
       setEmployeeSearchQuery('');
       setIsEmployeeDropdownOpen(false);
+      setCancelMode('all');
       if (typeof setPreselectedCancelId === 'function' && preselectedCancelId) {
         setPreselectedCancelId(null);
       }
@@ -389,35 +389,48 @@ export default function LeaveRequestModal() {
 
   // Sync selectable dates whenever selected leave changes
   useEffect(() => {
+    setCancelMode('all');
     if (selectedLeave) {
-      const allDates = enumerateIsoDates(selectedLeave.startDate, selectedLeave.endDate);
-      setSelectedCancelDates(allDates);
       setCancelRangeStart(selectedLeave.startDate || '');
       setCancelRangeEnd(selectedLeave.endDate || selectedLeave.startDate || '');
     } else {
-      setSelectedCancelDates([]);
       setCancelRangeStart('');
       setCancelRangeEnd('');
     }
   }, [selectedCancelId, selectedLeave?.startDate, selectedLeave?.endDate]);
 
-  const toggleCancelDate = (isoDate) => {
-    setCancelErrorMsg('');
-    setSelectedCancelDates((prev) =>
-      prev.includes(isoDate) ? prev.filter((d) => d !== isoDate) : [...prev, isoDate].sort()
-    );
-  };
-
-  const activeCancelDates = useRangePickerForCancel
+  const isPartialCancelMode = cancelMode === 'partial' && selectedLeaveAllDates.length > 1;
+  const activeCancelDates = isPartialCancelMode
     ? enumerateIsoDates(cancelRangeStart, cancelRangeEnd)
-    : [...selectedCancelDates].sort();
+    : selectedLeaveAllDates;
 
   const origSelectedDays = Number(selectedLeave?.days || 0);
-  const computedCancelDays = selectedLeave
-    ? origSelectedDays === 0.5
-      ? (activeCancelDates.length > 0 ? 0.5 : 0)
-      : Math.min(origSelectedDays, activeCancelDates.length)
-    : 0;
+  const selectedLeaveTypeKey = selectedLeave
+    ? selectedLeave.typeKey || getLeaveCategory(selectedLeave)
+    : 'vacation';
+  const computedCancelDays = (() => {
+    if (!selectedLeave) return 0;
+    if (!isPartialCancelMode) return origSelectedDays;
+    if (activeCancelDates.length === 0) return 0;
+    if (origSelectedDays === 0.5) return 0.5;
+    if (
+      cancelRangeStart === selectedLeave.startDate &&
+      cancelRangeEnd === (selectedLeave.endDate || selectedLeave.startDate)
+    ) {
+      return origSelectedDays;
+    }
+    const rawCount = calculateLeaveDaysCount({
+      typeKey: selectedLeaveTypeKey,
+      startDate: cancelRangeStart,
+      endDate: cancelRangeEnd,
+      durationMode: 'full',
+      customHolidays: customHolidays || [],
+    });
+    if (rawCount <= 0 && origSelectedDays >= selectedLeaveAllDates.length) {
+      return Math.min(origSelectedDays, activeCancelDates.length);
+    }
+    return Math.min(origSelectedDays, rawCount);
+  })();
   const remainingAfterCancel = Math.max(0, Number((origSelectedDays - computedCancelDays).toFixed(2)));
 
   const handleFileChange = (e) => {
@@ -536,7 +549,9 @@ export default function LeaveRequestModal() {
     applicantLeaves.length,
     applicantLeaves.filter((r) => r.status === 'อนุมัติ').reduce((s, r) => s + Number(r.days || 0), 0),
     selectedCancelId,
+    cancelMode,
     [...activeCancelDates].join(','),
+    computedCancelDays,
     cancelReason,
   ]);
 
@@ -1968,121 +1983,120 @@ export default function LeaveRequestModal() {
                   )}
                 </div>
 
-                {/* เลือกวันที่เฉพาะที่ต้องการยกเลิกวันลา (เช่น ลา 18-21 เลือกยกเลิกเฉพาะวันที่ 21) */}
+                {/* รูปแบบการยกเลิกวันลา: ยกเลิกทั้งหมด (ค่าเริ่มต้น) หรือ ยกเลิกบางส่วน (เลือกช่วงวันที่) */}
                 {selectedLeave && selectedLeaveAllDates.length > 0 && (
                   <div className="p-3.5 rounded-2xl bg-rose-50/50 border border-rose-200/80 space-y-2.5">
-                    <div className="flex items-center justify-between flex-wrap gap-2">
-                      <label className="font-semibold text-slate-800 text-xs">
-                        เลือกวันที่ต้องการยกเลิกวันลา <span className="text-red-500">*</span>
-                      </label>
-                      {!useRangePickerForCancel && selectedLeaveAllDates.length > 1 && (
-                        <div className="flex items-center space-x-2 text-[11px]">
-                          <button
-                            type="button"
-                            onClick={() => {
-                              setSelectedCancelDates(selectedLeaveAllDates);
-                              setCancelErrorMsg('');
-                            }}
-                            className="text-emerald-700 hover:text-emerald-900 font-semibold hover:underline"
-                          >
-                            เลือกทั้งหมด
-                          </button>
-                          <span className="text-slate-300">|</span>
-                          <button
-                            type="button"
-                            onClick={() => setSelectedCancelDates([])}
-                            className="text-rose-600 hover:text-rose-800 font-semibold hover:underline"
-                          >
-                            ล้างที่เลือก
-                          </button>
-                        </div>
-                      )}
-                    </div>
-
-                    {useRangePickerForCancel ? (
-                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-                        <div>
-                          <span className="block text-[11px] font-medium text-slate-600 mb-1">
-                            ยกเลิกตั้งแต่วันที่
-                          </span>
-                          <ThaiDatePicker
-                            value={cancelRangeStart}
-                            min={selectedLeave.startDate}
-                            max={selectedLeave.endDate}
-                            onChange={(val) => {
-                              setCancelRangeStart(val);
-                              if (val > cancelRangeEnd) setCancelRangeEnd(val);
-                              setCancelErrorMsg('');
-                            }}
-                          />
-                        </div>
-                        <div>
-                          <span className="block text-[11px] font-medium text-slate-600 mb-1">
-                            ถึงวันที่
-                          </span>
-                          <ThaiDatePicker
-                            value={cancelRangeEnd}
-                            min={cancelRangeStart || selectedLeave.startDate}
-                            max={selectedLeave.endDate}
-                            onChange={(val) => {
-                              setCancelRangeEnd(val);
-                              setCancelErrorMsg('');
-                            }}
-                          />
-                        </div>
-                      </div>
-                    ) : (
-                      <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
-                        {selectedLeaveAllDates.map((iso) => {
-                          const isChecked = selectedCancelDates.includes(iso);
-                          return (
-                            <button
-                              type="button"
-                              key={iso}
-                              onClick={() => toggleCancelDate(iso)}
-                              className={`px-2.5 py-2 rounded-xl border text-xs font-semibold flex items-center justify-between transition-all ${
-                                isChecked
-                                  ? 'bg-rose-600 text-white border-rose-600 shadow-xs'
-                                  : 'bg-white text-slate-700 border-slate-200 hover:border-rose-300 hover:bg-rose-50/40'
-                              }`}
-                            >
-                              <span className="truncate">{formatThaiDateBE(iso)}</span>
-                              <span
-                                className={`w-4 h-4 rounded-md flex items-center justify-center flex-shrink-0 ml-1 ${
-                                  isChecked
-                                    ? 'bg-white/25 text-white'
-                                    : 'border border-slate-300 bg-slate-50'
-                                }`}
-                              >
-                                {isChecked && <Check className="w-3 h-3 stroke-[3]" />}
-                              </span>
-                            </button>
-                          );
-                        })}
+                    {selectedLeaveAllDates.length > 1 && (
+                      <div className="grid grid-cols-2 gap-1.5 p-1 rounded-xl bg-white border border-rose-200/70">
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setCancelMode('all');
+                            setCancelErrorMsg('');
+                          }}
+                          className={`px-3 py-2 rounded-lg text-xs font-semibold transition-all ${
+                            cancelMode === 'all'
+                              ? 'bg-rose-600 text-white shadow-xs'
+                              : 'text-slate-600 hover:bg-rose-50/70 hover:text-rose-700'
+                          }`}
+                        >
+                          ยกเลิกทั้งหมด
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setCancelMode('partial');
+                            setCancelErrorMsg('');
+                          }}
+                          className={`px-3 py-2 rounded-lg text-xs font-semibold transition-all ${
+                            cancelMode === 'partial'
+                              ? 'bg-rose-600 text-white shadow-xs'
+                              : 'text-slate-600 hover:bg-rose-50/70 hover:text-rose-700'
+                          }`}
+                        >
+                          ยกเลิกบางส่วน (เลือกช่วงวันที่)
+                        </button>
                       </div>
                     )}
 
-                    {/* Summary of selected cancellation dates */}
-                    <div className="pt-2 border-t border-rose-200/70 flex items-center justify-between flex-wrap gap-1.5 text-[11px]">
-                      {computedCancelDays > 0 ? (
-                        <>
-                          <span className="text-rose-800 font-semibold">
-                            {remainingAfterCancel > 0
-                              ? `ยกเลิกบางส่วน: ${formatCancelDatesBE(activeCancelDates, activeCancelDates[0], activeCancelDates[activeCancelDates.length - 1], computedCancelDays)} (${computedCancelDays} วัน)`
-                              : `ยกเลิกทั้งหมด ${computedCancelDays} วัน`}
-                          </span>
-                          {remainingAfterCancel > 0 && (
-                            <span className="px-2 py-0.5 rounded-full bg-white border border-rose-200 text-slate-600 font-medium">
-                              คงเหลือวันลาเดิม {remainingAfterCancel} วัน
+                    {!isPartialCancelMode ? (
+                      /* การ์ดสรุปสั้นๆ 1 แถวสำหรับโหมดยกเลิกทั้งหมด (ค่าเริ่มต้น) */
+                      <div className="px-3 py-2.5 rounded-xl bg-white border border-rose-200/80 flex items-center gap-2 text-xs">
+                        <CalendarX2 className="w-4 h-4 text-rose-600 flex-shrink-0" />
+                        <span className="font-semibold text-rose-800 leading-snug">
+                          ยกเลิกทั้งหมด {computedCancelDays} วัน (
+                          {selectedLeave.startDate === (selectedLeave.endDate || selectedLeave.startDate)
+                            ? formatThaiDateBE(selectedLeave.startDate)
+                            : `${formatThaiDateBE(selectedLeave.startDate)} – ${formatThaiDateBE(selectedLeave.endDate)}`}
+                          )
+                        </span>
+                      </div>
+                    ) : (
+                      /* ขยายส่วนเลือกช่วงวันที่เฉพาะตอนผู้ใช้กดเลือก "ยกเลิกบางส่วน" */
+                      <>
+                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 pt-0.5">
+                          <div>
+                            <span className="block text-[11px] font-medium text-slate-600 mb-1">
+                              ยกเลิกตั้งแต่วันที่ <span className="text-red-500">*</span>
+                            </span>
+                            <ThaiDatePicker
+                              value={cancelRangeStart}
+                              min={selectedLeave.startDate}
+                              max={selectedLeave.endDate}
+                              disableHolidays={false}
+                              disableWeekends={false}
+                              onChange={(val) => {
+                                setCancelRangeStart(val);
+                                if (val > cancelRangeEnd) setCancelRangeEnd(val);
+                                setCancelErrorMsg('');
+                              }}
+                            />
+                          </div>
+                          <div>
+                            <span className="block text-[11px] font-medium text-slate-600 mb-1">
+                              ถึงวันที่ <span className="text-red-500">*</span>
+                            </span>
+                            <ThaiDatePicker
+                              value={cancelRangeEnd}
+                              min={cancelRangeStart || selectedLeave.startDate}
+                              max={selectedLeave.endDate}
+                              disableHolidays={false}
+                              disableWeekends={false}
+                              onChange={(val) => {
+                                setCancelRangeEnd(val);
+                                setCancelErrorMsg('');
+                              }}
+                            />
+                          </div>
+                        </div>
+
+                        {/* สรุปช่วงวันที่ที่เลือกยกเลิกบางส่วน */}
+                        <div className="pt-2 border-t border-rose-200/70 flex items-center justify-between flex-wrap gap-1.5 text-[11px]">
+                          {computedCancelDays > 0 ? (
+                            <>
+                              <span className="text-rose-800 font-semibold">
+                                {remainingAfterCancel > 0
+                                  ? `ยกเลิกบางส่วน ${computedCancelDays} วัน (${
+                                      cancelRangeStart === cancelRangeEnd
+                                        ? formatThaiDateBE(cancelRangeStart)
+                                        : `${formatThaiDateBE(cancelRangeStart)} – ${formatThaiDateBE(cancelRangeEnd)}`
+                                    })`
+                                  : `ยกเลิกทั้งหมด ${computedCancelDays} วัน (${formatThaiDateBE(cancelRangeStart)} – ${formatThaiDateBE(cancelRangeEnd)})`}
+                              </span>
+                              {remainingAfterCancel > 0 && (
+                                <span className="px-2 py-0.5 rounded-full bg-white border border-rose-200 text-slate-600 font-medium">
+                                  คงเหลือวันลาเดิม {remainingAfterCancel} วัน
+                                </span>
+                              )}
+                            </>
+                          ) : (
+                            <span className="text-rose-600 font-medium">
+                              กรุณาเลือกช่วงวันที่ที่ต้องการยกเลิกอย่างน้อย 1 วันทำการ
                             </span>
                           )}
-                        </>
-                      ) : (
-                        <span className="text-rose-600 font-medium">
-                          กรุณาคลิกเลือกวันที่ต้องการยกเลิกอย่างน้อย 1 วัน
-                        </span>
-                      )}
-                    </div>
+                        </div>
+                      </>
+                    )}
                   </div>
                 )}
 
