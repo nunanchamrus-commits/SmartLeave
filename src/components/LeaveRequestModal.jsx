@@ -1875,7 +1875,11 @@ export default function LeaveRequestModal() {
                     {selectedLeave && !isSelectingCancelItem && cancellableLeaves.length > 1 && (
                       <button
                         type="button"
-                        onClick={() => setIsSelectingCancelItem(true)}
+                        onClick={() => {
+                          setSelectedCancelId('');
+                          setIsSelectingCancelItem(true);
+                          setCancelErrorMsg('');
+                        }}
                         className="text-[11px] font-semibold text-rose-600 hover:text-rose-800 hover:underline"
                       >
                         เปลี่ยนรายการ ({cancellableLeaves.length})
