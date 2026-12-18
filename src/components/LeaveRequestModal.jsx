@@ -644,16 +644,21 @@ export default function LeaveRequestModal() {
           pdfBytes = await generateOfficialLeavePdfBytes(previewReq);
           previewKey = previewCategory;
         } else {
-          const effDates =
-            activeCancelDates.length > 0 ? activeCancelDates : [selectedLeave.startDate];
+          const isEmptyPartial = isPartialCancelMode && activeCancelDates.length === 0;
+          const effDates = isEmptyPartial
+            ? []
+            : activeCancelDates.length > 0
+            ? activeCancelDates
+            : [selectedLeave.startDate];
           const reqToPreview = {
             ...selectedLeave,
             employeeName: selectedLeave.employeeName || currentUser?.name,
             cancelReason: cancelReason.trim() || 'มีความจำเป็นเร่งด่วนในการปฏิบัติภารกิจราชการ',
-            cancelStartDate: effDates[0],
-            cancelEndDate: effDates[effDates.length - 1],
+            cancelStartDate: isEmptyPartial ? '' : effDates[0],
+            cancelEndDate: isEmptyPartial ? '' : effDates[effDates.length - 1],
             cancelDates: effDates,
-            cancelDays: computedCancelDays > 0 ? computedCancelDays : selectedLeave.days || 1,
+            cancelDays: isEmptyPartial ? 0 : computedCancelDays > 0 ? computedCancelDays : selectedLeave.days || 1,
+            isCancelDatesEmpty: isEmptyPartial,
             cancelRequestedAt: selectedLeave.cancelRequestedAt || formatThaiDateBE(new Date()),
             cancelStatus: selectedLeave.cancelStatus || 'pending',
           };
@@ -674,7 +679,7 @@ export default function LeaveRequestModal() {
       } finally {
         if (!cancelled) setIsPreviewLoading(false);
       }
-    }, 600);
+    }, modalTab === 'cancel' ? 250 : 500);
 
     return () => {
       cancelled = true;
@@ -1854,7 +1859,13 @@ export default function LeaveRequestModal() {
                       <div className="w-3.5 h-3.5 border-2 border-rose-600/30 border-t-rose-600 rounded-full animate-spin" />
                     )}
                   </div>
-                  <div className="flex-1 min-h-0 p-3">
+                  <div className="flex-1 min-h-0 p-3 relative">
+                    {isPreviewLoading && previewUrl && (
+                      <div className="absolute top-5 right-5 z-10 px-2.5 py-1 rounded-full bg-rose-600/90 text-white text-[10px] font-semibold shadow-sm flex items-center gap-1.5 pointer-events-none">
+                        <span className="w-2.5 h-2.5 border-2 border-white/40 border-t-white rounded-full animate-spin" />
+                        กำลังอัปเดตตัวอย่าง...
+                      </div>
+                    )}
                     {previewUrl ? (
                       <iframe
                         key={previewUrl}

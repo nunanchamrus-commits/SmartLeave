@@ -2225,18 +2225,26 @@ export async function generateCancelLeavePdfBytes(req, options = {}) {
   const origStartParts = parseDateParts(req.startDate, now);
   const origEndParts = parseDateParts(req.endDate, req.startDate ? new Date(req.startDate) : now);
 
-  const cancelStartDate =
-    req.cancelStartDate || (Array.isArray(req.cancelDates) && req.cancelDates[0]) || req.startDate;
-  const cancelEndDate =
-    req.cancelEndDate ||
-    (Array.isArray(req.cancelDates) && req.cancelDates[req.cancelDates.length - 1]) ||
-    req.endDate ||
-    cancelStartDate;
-  const cancelStartParts = parseDateParts(cancelStartDate, now);
-  const cancelEndParts = parseDateParts(cancelEndDate, cancelStartDate ? new Date(cancelStartDate) : now);
+  const isExplicitlyEmptyCancel =
+    Boolean(req.isCancelDatesEmpty) ||
+    (Array.isArray(req.cancelDates) && req.cancelDates.length === 0 && Number(req.cancelDays) === 0);
 
-  const cancelDays = Number(req.cancelDays) || Number(req.days) || 1;
-  const origDays = Number(req.days) || cancelDays;
+  const cancelStartDate = isExplicitlyEmptyCancel
+    ? ''
+    : req.cancelStartDate || (Array.isArray(req.cancelDates) && req.cancelDates[0]) || req.startDate;
+  const cancelEndDate = isExplicitlyEmptyCancel
+    ? ''
+    : req.cancelEndDate ||
+      (Array.isArray(req.cancelDates) && req.cancelDates[req.cancelDates.length - 1]) ||
+      req.endDate ||
+      cancelStartDate;
+  const cancelStartParts = cancelStartDate ? parseDateParts(cancelStartDate, now) : null;
+  const cancelEndParts = cancelEndDate
+    ? parseDateParts(cancelEndDate, cancelStartDate ? new Date(cancelStartDate) : now)
+    : null;
+
+  const cancelDays = isExplicitlyEmptyCancel ? 0 : Number(req.cancelDays) || Number(req.days) || 1;
+  const origDays = Number(req.days) || cancelDays || 1;
 
   const data = resolveEmployeeBaseProfile(req);
   const L = getPdfLayouts(options.layoutOverrides).cancel;
@@ -2281,12 +2289,14 @@ export async function generateCancelLeavePdfBytes(req, options = {}) {
 
   // 7. Cancellation details (จึงขอยกเลิกวันลา ... ตั้งแต่วันที่ ... ถึงวันที่ ... จำนวน ... วัน)
   drawFittedCentered(cleanLeaveType, L.cancelType.x, L.cancelType.y, L.cancelType.size, 144);
-  const cancelStartStr = `${cancelStartParts.day} ${cancelStartParts.month} ${cancelStartParts.year}`;
-  drawFittedCentered(cancelStartStr, L.cancelStart.x, L.cancelStart.y, L.cancelStart.size, 176);
+  if (!isExplicitlyEmptyCancel && cancelStartParts && cancelEndParts) {
+    const cancelStartStr = `${cancelStartParts.day} ${cancelStartParts.month} ${cancelStartParts.year}`;
+    drawFittedCentered(cancelStartStr, L.cancelStart.x, L.cancelStart.y, L.cancelStart.size, 176);
 
-  const cancelEndStr = `${cancelEndParts.day} ${cancelEndParts.month} ${cancelEndParts.year}`;
-  drawFittedCentered(cancelEndStr, L.cancelEnd.x, L.cancelEnd.y, L.cancelEnd.size, 186);
-  drawFittedCentered(formatLeaveDays(cancelDays), L.cancelDays.x, L.cancelDays.y, L.cancelDays.size, 36);
+    const cancelEndStr = `${cancelEndParts.day} ${cancelEndParts.month} ${cancelEndParts.year}`;
+    drawFittedCentered(cancelEndStr, L.cancelEnd.x, L.cancelEnd.y, L.cancelEnd.size, 186);
+    drawFittedCentered(formatLeaveDays(cancelDays), L.cancelDays.x, L.cancelDays.y, L.cancelDays.size, 36);
+  }
 
   // 8. Applicant Signature (ลงชื่อ ... (ชื่อเต็ม))
   drawFittedCentered(data.employeeName, L.signName.x, L.signName.y, L.signName.size, 136);
