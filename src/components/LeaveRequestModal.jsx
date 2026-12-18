@@ -14,6 +14,8 @@ import {
   Eye,
   Users,
   Search,
+  ChevronLeft,
+  ChevronRight,
 } from 'lucide-react';
 import {
   downloadLeaveSlipPdf,
@@ -29,6 +31,7 @@ import ThaiDatePicker from './ThaiDatePicker';
 import DinoMascot from './DinoMascot';
 import ValidationAlertModal from './ValidationAlertModal';
 import {
+  THAI_MONTHS_FULL,
   enumerateIsoDates,
   formatThaiDateBE,
   formatCancelDatesBE,
@@ -289,9 +292,12 @@ export default function LeaveRequestModal() {
   // --- State สำหรับแท็บ "ยกเลิกวันลา" ---
   const [selectedCancelId, setSelectedCancelId] = useState('');
   const [isSelectingCancelItem, setIsSelectingCancelItem] = useState(true);
-  const [cancelMode, setCancelMode] = useState('all'); // 'all' (ค่าเริ่มต้น) | 'partial' (เลือกช่วงวันที่)
-  const [cancelRangeStart, setCancelRangeStart] = useState('');
-  const [cancelRangeEnd, setCancelRangeEnd] = useState('');
+  const [cancelMode, setCancelMode] = useState('all'); // 'all' (ค่าเริ่มต้น) | 'partial' (เลือกวันที่จากปฏิทิน)
+  const [selectedCancelDates, setSelectedCancelDates] = useState([]);
+  const [cancelCalendarMonth, setCancelCalendarMonth] = useState(() => {
+    const now = new Date();
+    return { year: now.getFullYear(), month: now.getMonth() };
+  });
   const [cancelReason, setCancelReason] = useState('');
   const [cancelFileName, setCancelFileName] = useState('');
   const [cancelFileData, setCancelFileData] = useState('');
@@ -332,6 +338,7 @@ export default function LeaveRequestModal() {
       setEmployeeSearchQuery('');
       setIsEmployeeDropdownOpen(false);
       setCancelMode('all');
+      setSelectedCancelDates([]);
       if (typeof setPreselectedCancelId === 'function' && preselectedCancelId) {
         setPreselectedCancelId(null);
       }
@@ -387,49 +394,65 @@ export default function LeaveRequestModal() {
     }
   }, [modalTab, cancellableLeaves.length]);
 
-  // Sync selectable dates whenever selected leave changes
+  // Sync selectable dates & calendar month whenever selected leave changes
   useEffect(() => {
     setCancelMode('all');
-    if (selectedLeave) {
-      setCancelRangeStart(selectedLeave.startDate || '');
-      setCancelRangeEnd(selectedLeave.endDate || selectedLeave.startDate || '');
-    } else {
-      setCancelRangeStart('');
-      setCancelRangeEnd('');
+    setSelectedCancelDates([]);
+    if (selectedLeave?.startDate) {
+      const m = String(selectedLeave.startDate).trim().match(/^(\d{4})-(\d{1,2})-(\d{1,2})/);
+      if (m) {
+        setCancelCalendarMonth({
+          year: parseInt(m[1], 10),
+          month: parseInt(m[2], 10) - 1,
+        });
+      }
     }
   }, [selectedCancelId, selectedLeave?.startDate, selectedLeave?.endDate]);
-
-  const isPartialCancelMode = cancelMode === 'partial' && selectedLeaveAllDates.length > 1;
-  const activeCancelDates = isPartialCancelMode
-    ? enumerateIsoDates(cancelRangeStart, cancelRangeEnd)
-    : selectedLeaveAllDates;
 
   const origSelectedDays = Number(selectedLeave?.days || 0);
   const selectedLeaveTypeKey = selectedLeave
     ? selectedLeave.typeKey || getLeaveCategory(selectedLeave)
     : 'vacation';
+  const customHolidaySetForCancel = new Set(
+    (Array.isArray(customHolidays) ? customHolidays : [])
+      .map((h) => (typeof h === 'string' ? h : h?.dateStr))
+      .filter(Boolean)
+  );
+  const isSelectedLeaveWorkingOnly =
+    Boolean(selectedLeave) &&
+    isWorkingDaysLeaveType(selectedLeaveTypeKey) &&
+    origSelectedDays < selectedLeaveAllDates.length;
+  const selectableCancelDates = isSelectedLeaveWorkingOnly
+    ? selectedLeaveAllDates.filter(
+        (iso) => !isWeekendISO(iso) && !customHolidaySetForCancel.has(iso)
+      )
+    : selectedLeaveAllDates;
+  const selectedLeaveAllDateSet = new Set(selectedLeaveAllDates);
+  const selectableCancelDateSet = new Set(selectableCancelDates);
+  const canPartialCancel = selectableCancelDates.length > 1;
+  const isPartialCancelMode = cancelMode === 'partial' && canPartialCancel;
+
+  const toggleCancelDate = (isoDate) => {
+    if (!selectableCancelDateSet.has(isoDate)) return;
+    setCancelErrorMsg('');
+    setSelectedCancelDates((prev) =>
+      prev.includes(isoDate) ? prev.filter((d) => d !== isoDate) : [...prev, isoDate].sort()
+    );
+  };
+
+  const activeCancelDates = isPartialCancelMode
+    ? [...selectedCancelDates].sort()
+    : selectedLeaveAllDates;
+
   const computedCancelDays = (() => {
     if (!selectedLeave) return 0;
     if (!isPartialCancelMode) return origSelectedDays;
     if (activeCancelDates.length === 0) return 0;
     if (origSelectedDays === 0.5) return 0.5;
-    if (
-      cancelRangeStart === selectedLeave.startDate &&
-      cancelRangeEnd === (selectedLeave.endDate || selectedLeave.startDate)
-    ) {
+    if (activeCancelDates.length >= selectableCancelDates.length) {
       return origSelectedDays;
     }
-    const rawCount = calculateLeaveDaysCount({
-      typeKey: selectedLeaveTypeKey,
-      startDate: cancelRangeStart,
-      endDate: cancelRangeEnd,
-      durationMode: 'full',
-      customHolidays: customHolidays || [],
-    });
-    if (rawCount <= 0 && origSelectedDays >= selectedLeaveAllDates.length) {
-      return Math.min(origSelectedDays, activeCancelDates.length);
-    }
-    return Math.min(origSelectedDays, rawCount);
+    return Math.min(origSelectedDays, activeCancelDates.length);
   })();
   const remainingAfterCancel = Math.max(0, Number((origSelectedDays - computedCancelDays).toFixed(2)));
 
@@ -1987,10 +2010,10 @@ export default function LeaveRequestModal() {
                   )}
                 </div>
 
-                {/* รูปแบบการยกเลิกวันลา: ยกเลิกทั้งหมด (ค่าเริ่มต้น) หรือ ยกเลิกบางส่วน (เลือกช่วงวันที่) */}
+                {/* รูปแบบการยกเลิกวันลา: ยกเลิกทั้งหมด (ค่าเริ่มต้น) หรือ ยกเลิกบางส่วน (ปฏิทินกดเลือกวันสีแดง) */}
                 {selectedLeave && selectedLeaveAllDates.length > 0 && (
                   <div className="p-3.5 rounded-2xl bg-rose-50/50 border border-rose-200/80 space-y-2.5">
-                    {selectedLeaveAllDates.length > 1 && (
+                    {canPartialCancel && (
                       <div className="grid grid-cols-2 gap-1.5 p-1 rounded-xl bg-white border border-rose-200/70">
                         <button
                           type="button"
@@ -2018,7 +2041,7 @@ export default function LeaveRequestModal() {
                               : 'text-slate-600 hover:bg-rose-50/70 hover:text-rose-700'
                           }`}
                         >
-                          ยกเลิกบางส่วน (เลือกช่วงวันที่)
+                          ยกเลิกบางส่วน (เลือกวันที่)
                         </button>
                       </div>
                     )}
@@ -2036,70 +2059,206 @@ export default function LeaveRequestModal() {
                         </span>
                       </div>
                     ) : (
-                      /* ขยายส่วนเลือกช่วงวันที่เฉพาะตอนผู้ใช้กดเลือก "ยกเลิกบางส่วน" */
-                      <>
-                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 pt-0.5">
-                          <div>
-                            <span className="block text-[11px] font-medium text-slate-600 mb-1">
-                              ยกเลิกตั้งแต่วันที่ <span className="text-red-500">*</span>
-                            </span>
-                            <ThaiDatePicker
-                              value={cancelRangeStart}
-                              min={selectedLeave.startDate}
-                              max={selectedLeave.endDate}
-                              disableHolidays={false}
-                              disableWeekends={false}
-                              onChange={(val) => {
-                                setCancelRangeStart(val);
-                                if (val > cancelRangeEnd) setCancelRangeEnd(val);
-                                setCancelErrorMsg('');
-                              }}
-                            />
-                          </div>
-                          <div>
-                            <span className="block text-[11px] font-medium text-slate-600 mb-1">
-                              ถึงวันที่ <span className="text-red-500">*</span>
-                            </span>
-                            <ThaiDatePicker
-                              value={cancelRangeEnd}
-                              min={cancelRangeStart || selectedLeave.startDate}
-                              max={selectedLeave.endDate}
-                              disableHolidays={false}
-                              disableWeekends={false}
-                              onChange={(val) => {
-                                setCancelRangeEnd(val);
-                                setCancelErrorMsg('');
-                              }}
-                            />
-                          </div>
-                        </div>
+                      /* ปฏิทินกดเลือกวันที่ต้องการยกเลิก (กดเลือกวันไหน ช่องนั้นจะขึ้นสีแดง) */
+                      (() => {
+                        const { year: calYear, month: calMonth } = cancelCalendarMonth;
+                        const firstDow = new Date(calYear, calMonth, 1).getDay();
+                        const daysInMonth = new Date(calYear, calMonth + 1, 0).getDate();
+                        const calCells = [];
+                        for (let i = 0; i < firstDow; i += 1) calCells.push(null);
+                        for (let d = 1; d <= daysInMonth; d += 1) {
+                          const iso = `${calYear}-${String(calMonth + 1).padStart(2, '0')}-${String(d).padStart(2, '0')}`;
+                          calCells.push({ day: d, iso });
+                        }
 
-                        {/* สรุปช่วงวันที่ที่เลือกยกเลิกบางส่วน */}
-                        <div className="pt-2 border-t border-rose-200/70 flex items-center justify-between flex-wrap gap-1.5 text-[11px]">
-                          {computedCancelDays > 0 ? (
-                            <>
-                              <span className="text-rose-800 font-semibold">
-                                {remainingAfterCancel > 0
-                                  ? `ยกเลิกบางส่วน ${computedCancelDays} วัน (${
-                                      cancelRangeStart === cancelRangeEnd
-                                        ? formatThaiDateBE(cancelRangeStart)
-                                        : `${formatThaiDateBE(cancelRangeStart)} – ${formatThaiDateBE(cancelRangeEnd)}`
-                                    })`
-                                  : `ยกเลิกทั้งหมด ${computedCancelDays} วัน (${formatThaiDateBE(cancelRangeStart)} – ${formatThaiDateBE(cancelRangeEnd)})`}
-                              </span>
-                              {remainingAfterCancel > 0 && (
-                                <span className="px-2 py-0.5 rounded-full bg-white border border-rose-200 text-slate-600 font-medium">
-                                  คงเหลือวันลาเดิม {remainingAfterCancel} วัน
+                        const sMatch = String(selectedLeave.startDate || '').match(/^(\d{4})-(\d{1,2})/);
+                        const eMatch = String(selectedLeave.endDate || selectedLeave.startDate || '').match(/^(\d{4})-(\d{1,2})/);
+                        const startYM = sMatch ? parseInt(sMatch[1], 10) * 12 + (parseInt(sMatch[2], 10) - 1) : calYear * 12 + calMonth;
+                        const endYM = eMatch ? parseInt(eMatch[1], 10) * 12 + (parseInt(eMatch[2], 10) - 1) : startYM;
+                        const curYM = calYear * 12 + calMonth;
+                        const canPrevMonth = curYM > startYM;
+                        const canNextMonth = curYM < endYM;
+
+                        return (
+                          <>
+                            <div className="rounded-xl bg-white border border-rose-200/80 p-3 shadow-xs space-y-2.5">
+                              {/* หัวปฏิทิน: เดือน/พ.ศ. + ปุ่มเลื่อนเดือน + เลือกทั้งหมด/ล้างที่เลือก */}
+                              <div className="flex items-center justify-between gap-2 flex-wrap">
+                                <div className="flex items-center gap-1">
+                                  <button
+                                    type="button"
+                                    disabled={!canPrevMonth}
+                                    onClick={() => {
+                                      if (!canPrevMonth) return;
+                                      setCancelCalendarMonth(
+                                        calMonth === 0
+                                          ? { year: calYear - 1, month: 11 }
+                                          : { year: calYear, month: calMonth - 1 }
+                                      );
+                                    }}
+                                    className="w-7 h-7 rounded-lg border border-slate-200 flex items-center justify-center text-slate-600 hover:bg-slate-100 disabled:opacity-30 disabled:cursor-not-allowed transition-colors"
+                                    title="เดือนก่อนหน้า"
+                                  >
+                                    <ChevronLeft className="w-4 h-4" />
+                                  </button>
+                                  <span className="px-2 text-xs sm:text-sm font-bold text-slate-800 min-w-[118px] text-center">
+                                    {THAI_MONTHS_FULL[calMonth]} {calYear + 543}
+                                  </span>
+                                  <button
+                                    type="button"
+                                    disabled={!canNextMonth}
+                                    onClick={() => {
+                                      if (!canNextMonth) return;
+                                      setCancelCalendarMonth(
+                                        calMonth === 11
+                                          ? { year: calYear + 1, month: 0 }
+                                          : { year: calYear, month: calMonth + 1 }
+                                      );
+                                    }}
+                                    className="w-7 h-7 rounded-lg border border-slate-200 flex items-center justify-center text-slate-600 hover:bg-slate-100 disabled:opacity-30 disabled:cursor-not-allowed transition-colors"
+                                    title="เดือนถัดไป"
+                                  >
+                                    <ChevronRight className="w-4 h-4" />
+                                  </button>
+                                </div>
+
+                                <div className="flex items-center gap-2 text-[11px]">
+                                  <button
+                                    type="button"
+                                    onClick={() => {
+                                      setSelectedCancelDates([...selectableCancelDates]);
+                                      setCancelErrorMsg('');
+                                    }}
+                                    className="text-red-600 hover:text-red-800 font-semibold hover:underline"
+                                  >
+                                    เลือกทั้งหมด
+                                  </button>
+                                  <span className="text-slate-300">|</span>
+                                  <button
+                                    type="button"
+                                    onClick={() => setSelectedCancelDates([])}
+                                    className="text-slate-500 hover:text-slate-800 font-semibold hover:underline"
+                                  >
+                                    ล้างที่เลือก
+                                  </button>
+                                </div>
+                              </div>
+
+                              {/* ชื่อวัน อา–ส */}
+                              <div className="grid grid-cols-7 gap-1 text-center text-[10px] font-bold">
+                                {['อา', 'จ', 'อ', 'พ', 'พฤ', 'ศ', 'ส'].map((wd, idx) => (
+                                  <div
+                                    key={wd}
+                                    className={`py-1 ${idx === 0 || idx === 6 ? 'text-rose-400' : 'text-slate-400'}`}
+                                  >
+                                    {wd}
+                                  </div>
+                                ))}
+                              </div>
+
+                              {/* ตารางวันที่ของเดือน */}
+                              <div className="grid grid-cols-7 gap-1">
+                                {calCells.map((cell, idx) => {
+                                  if (!cell) {
+                                    return <div key={`empty-${idx}`} className="h-8" />;
+                                  }
+                                  const { day, iso } = cell;
+                                  const isInSpan = selectedLeaveAllDateSet.has(iso);
+                                  const isSelectable = selectableCancelDateSet.has(iso);
+                                  const isSelectedToCancel = selectedCancelDates.includes(iso);
+
+                                  if (!isInSpan) {
+                                    return (
+                                      <div
+                                        key={iso}
+                                        className="h-8 flex items-center justify-center rounded-lg text-xs text-slate-300 select-none"
+                                      >
+                                        {day}
+                                      </div>
+                                    );
+                                  }
+
+                                  if (!isSelectable) {
+                                    return (
+                                      <div
+                                        key={iso}
+                                        title="วันหยุด (ไม่ได้นับเป็นวันลา)"
+                                        className="h-8 flex items-center justify-center rounded-lg text-xs bg-slate-100 text-slate-400 select-none"
+                                      >
+                                        {day}
+                                      </div>
+                                    );
+                                  }
+
+                                  return (
+                                    <button
+                                      key={iso}
+                                      type="button"
+                                      onClick={() => toggleCancelDate(iso)}
+                                      title={
+                                        isSelectedToCancel
+                                          ? `เลือกยกเลิกวันที่ ${formatThaiDateBE(iso)} (คลิกอีกครั้งเพื่อเอาออก)`
+                                          : `คลิกเพื่อยกเลิกวันที่ ${formatThaiDateBE(iso)}`
+                                      }
+                                      className={`h-8 rounded-lg text-xs transition-all flex items-center justify-center cursor-pointer ${
+                                        isSelectedToCancel
+                                          ? 'bg-red-600 text-white font-bold border border-red-600 shadow-sm ring-2 ring-red-200 hover:bg-red-700'
+                                          : 'bg-emerald-50 text-emerald-800 font-semibold border border-emerald-200 hover:bg-red-50 hover:border-red-300 hover:text-red-700'
+                                      }`}
+                                    >
+                                      {day}
+                                    </button>
+                                  );
+                                })}
+                              </div>
+
+                              {/* คำอธิบายสี */}
+                              <div className="pt-2 border-t border-slate-100 flex items-center flex-wrap gap-3 text-[10px] text-slate-500">
+                                <span className="inline-flex items-center gap-1.5">
+                                  <span className="w-3 h-3 rounded bg-red-600 inline-block" />
+                                  วันที่เลือกยกเลิก
+                                </span>
+                                <span className="inline-flex items-center gap-1.5">
+                                  <span className="w-3 h-3 rounded bg-emerald-50 border border-emerald-300 inline-block" />
+                                  วันลาเดิม (คลิกเพื่อเลือกยกเลิก)
+                                </span>
+                              </div>
+                            </div>
+
+                            {/* สรุปวันที่ที่เลือกยกเลิก */}
+                            <div className="pt-1.5 flex items-center justify-between flex-wrap gap-1.5 text-[11px]">
+                              {computedCancelDays > 0 ? (
+                                <>
+                                  <span className="text-red-700 font-semibold">
+                                    {remainingAfterCancel > 0
+                                      ? `ยกเลิกบางส่วน ${computedCancelDays} วัน (${formatCancelDatesBE(
+                                          activeCancelDates,
+                                          activeCancelDates[0],
+                                          activeCancelDates[activeCancelDates.length - 1],
+                                          computedCancelDays
+                                        )})`
+                                      : `ยกเลิกทั้งหมด ${computedCancelDays} วัน (${formatCancelDatesBE(
+                                          activeCancelDates,
+                                          activeCancelDates[0],
+                                          activeCancelDates[activeCancelDates.length - 1],
+                                          computedCancelDays
+                                        )})`}
+                                  </span>
+                                  {remainingAfterCancel > 0 && (
+                                    <span className="px-2 py-0.5 rounded-full bg-white border border-rose-200 text-slate-600 font-medium">
+                                      คงเหลือวันลาเดิม {remainingAfterCancel} วัน
+                                    </span>
+                                  )}
+                                </>
+                              ) : (
+                                <span className="text-rose-600 font-medium">
+                                  กรุณาคลิกเลือกวันที่ต้องการยกเลิกบนปฏิทิน (ช่องที่เลือกจะเป็นสีแดง)
                                 </span>
                               )}
-                            </>
-                          ) : (
-                            <span className="text-rose-600 font-medium">
-                              กรุณาเลือกช่วงวันที่ที่ต้องการยกเลิกอย่างน้อย 1 วันทำการ
-                            </span>
-                          )}
-                        </div>
-                      </>
+                            </div>
+                          </>
+                        );
+                      })()
                     )}
                   </div>
                 )}
