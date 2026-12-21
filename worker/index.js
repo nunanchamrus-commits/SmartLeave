@@ -1771,7 +1771,7 @@ const MASTER_LEAVE_TYPES = [
   { id: 3, code: 'personal', nameTh: 'ลากิจส่วนตัว', nameEn: 'Personal Business Leave', defaultDays: 45.0, isPaid: 1, reqAttach: 0, minNotice: 1, color: '#0d9488' },
   { id: 4, code: 'maternity', nameTh: 'ลาคลอดบุตร', nameEn: 'Maternity Leave', defaultDays: 90.0, isPaid: 1, reqAttach: 1, minNotice: 15, color: '#ec4899' },
   { id: 5, code: 'ordination', nameTh: 'ลาอุปสมบทหรือลาไปประกอบพิธีฮัจย์', nameEn: 'Religious / Ordination / Hajj Leave', defaultDays: 120.0, isPaid: 1, reqAttach: 1, minNotice: 30, color: '#8b5cf6' },
-  { id: 6, code: 'military', nameTh: 'ลาเข้ารับการตรวจเลือกหรือเข้ารับการเตรียมพล', nameEn: 'Military Service Leave', defaultDays: 60.0, isPaid: 1, reqAttach: 1, minNotice: 15, color: '#64748b' },
+  { id: 6, code: 'military', nameTh: 'ลาเข้ารับการตรวจเลือกหรือเข้ารับการเตรียมพล', nameEn: 'Military Service Leave', defaultDays: 7.0, isPaid: 1, reqAttach: 1, minNotice: 15, color: '#64748b' },
   { id: 7, code: 'paternity', nameTh: 'ลาไปช่วยเหลือภริยาที่คลอดบุตร', nameEn: 'Paternity Leave', defaultDays: 15.0, isPaid: 1, reqAttach: 1, minNotice: 0, color: '#0ea5e9' },
   { id: 8, code: 'study', nameTh: 'ลาไปศึกษา ฝึกอบรม หรือดูงาน', nameEn: 'Study / Training Leave', defaultDays: 1460.0, isPaid: 1, reqAttach: 1, minNotice: 30, color: '#7c3aed' },
   { id: 9, code: 'international', nameTh: 'ลาไปปฏิบัติงานในองค์กรระหว่างประเทศ', nameEn: 'International Organization Leave', defaultDays: 1460.0, isPaid: 1, reqAttach: 1, minNotice: 30, color: '#2563eb' },
@@ -3905,6 +3905,48 @@ export async function onRequest(context) {
         ORDER BY u.user_id ASC
       `).bind(currentYear, currentYear, currentYear, currentYear).all();
 
+      // ดึงโควตาและยอดใช้จริงของประเภทการลาที่เหลือทั้ง 7 ประเภท (5-11: อุปสมบท, ตรวจเลือกฯ, ช่วยเหลือภริยาฯ, ศึกษาดูงาน, ระหว่างประเทศ, ติดตามคู่สมรส, ฟื้นฟูฯ)
+      const EXTRA_QUOTA_DEFAULTS = {
+        paternity: { maleOnly: true, defaultLimit: 15.0 },
+        ordination: { maleOnly: true, defaultLimit: 120.0 },
+        military: { maleOnly: true, defaultLimit: 7.0 },
+        study: { maleOnly: false, defaultLimit: 1460.0 },
+        international: { maleOnly: false, defaultLimit: 1460.0 },
+        spouse: { maleOnly: false, defaultLimit: 730.0 },
+        rehab: { maleOnly: false, defaultLimit: 365.0 },
+      };
+
+      const extraQuotaMap = new Map();
+      const extraUsedFallbackMap = new Map();
+
+      const extraQuotasRes = await env.DB.prepare(`
+        SELECT q.user_id, LOWER(lt.code) as code, q.total_quota, q.used_days, q.remaining_days
+        FROM employee_leave_quotas q
+        JOIN leave_types lt ON q.leave_type_id = lt.leave_type_id
+        WHERE q.fiscal_year = ?
+          AND LOWER(lt.code) IN ('ordination', 'military', 'paternity', 'study', 'international', 'spouse', 'rehab')
+      `).bind(currentYear).all().catch(() => ({ results: [] }));
+
+      for (const qRow of (extraQuotasRes?.results || [])) {
+        const keyCode = qRow.code === 'hajj' ? 'ordination' : qRow.code;
+        extraQuotaMap.set(`${qRow.user_id}:${keyCode}`, qRow);
+      }
+
+      const approvedExtraLeavesRes = await env.DB.prepare(`
+        SELECT lr.user_id, LOWER(lt.code) as code, lr.start_date, lr.total_days
+        FROM leave_requests lr
+        JOIN leave_types lt ON lr.leave_type_id = lt.leave_type_id
+        WHERE lr.status = 'approved'
+          AND LOWER(lt.code) IN ('ordination', 'hajj', 'military', 'paternity', 'study', 'international', 'spouse', 'rehab')
+      `).all().catch(() => ({ results: [] }));
+
+      for (const lrRow of (approvedExtraLeavesRes?.results || [])) {
+        if (extractFiscalYear(lrRow.start_date) !== Number(currentYear)) continue;
+        const keyCode = lrRow.code === 'hajj' ? 'ordination' : lrRow.code;
+        const mapKey = `${lrRow.user_id}:${keyCode}`;
+        extraUsedFallbackMap.set(mapKey, (extraUsedFallbackMap.get(mapKey) || 0) + Number(lrRow.total_days || 0));
+      }
+
       const employeesList = (results || []).map((row) => {
         let cleanFn = (row.firstName || '').trim();
         let pfx = (row.prefix || '').trim();
@@ -3923,8 +3965,38 @@ export async function onRequest(context) {
         });
         if (!cleanName) cleanName = `${pfx}${cleanFn} ${row.lastName || ''}`.trim();
         const computedYears = resolveUserYearsOfService(row.hireDate, row.yearsOfService ?? 0);
+        const isMale = row.gender === 'ชาย' || String(pfx || '').includes('นาย');
+
+        const extraFields = {};
+        for (const [code, meta] of Object.entries(EXTRA_QUOTA_DEFAULTS)) {
+          const mapKey = `${row.raw_id}:${code}`;
+          if (meta.maleOnly && !isMale) {
+            extraFields[`${code}Limit`] = 0;
+            extraFields[`${code}Used`] = 0;
+            extraFields[`${code}Rem`] = 0;
+            continue;
+          }
+          const qRow = extraQuotaMap.get(mapKey);
+          const fallbackUsed = extraUsedFallbackMap.get(mapKey) || 0;
+          if (qRow) {
+            const total = Number(qRow.total_quota ?? meta.defaultLimit);
+            const used = Number(qRow.used_days ?? fallbackUsed);
+            const rem = qRow.remaining_days !== undefined && qRow.remaining_days !== null
+              ? Number(qRow.remaining_days)
+              : Math.max(0, total - used);
+            extraFields[`${code}Limit`] = total;
+            extraFields[`${code}Used`] = used;
+            extraFields[`${code}Rem`] = rem;
+          } else {
+            extraFields[`${code}Limit`] = meta.defaultLimit;
+            extraFields[`${code}Used`] = fallbackUsed;
+            extraFields[`${code}Rem`] = Math.max(0, meta.defaultLimit - fallbackUsed);
+          }
+        }
+
         return {
           ...row,
+          ...extraFields,
           prefix: pfx,
           firstName: cleanFn,
           name: cleanName,
