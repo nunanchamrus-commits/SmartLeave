@@ -207,7 +207,9 @@ class ApiService {
   }
 
   async getUserQuotas(userId, year) {
-    return this.request(`/quotas?userId=${userId}&year=${year || new Date().getFullYear()}`);
+    const params = new URLSearchParams({ userId });
+    if (year) params.set('year', year);
+    return this.request(`/quotas?${params.toString()}`);
   }
 
   async updateEmployeeQuota(userId, quotaData) {

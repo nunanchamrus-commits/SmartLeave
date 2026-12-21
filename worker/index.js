@@ -456,7 +456,7 @@ async function adjustUserLeaveQuota(db, userId, leaveTypeId, fiscalYear, deltaDa
   if (!userId || !leaveTypeId || !deltaDays) return;
   const delta = Number(deltaDays);
   if (!Number.isFinite(delta) || delta === 0) return;
-  const year = Number(fiscalYear) || new Date().getFullYear();
+  const year = Number(fiscalYear) || extractFiscalYear();
   const typeIdNum = Number(leaveTypeId);
 
   const u = await db.prepare(
@@ -525,7 +525,7 @@ async function upsertEmployeeQuotaType(db, userId, leaveTypeId, fiscalYear, defa
   const hasRem = remVal !== undefined && remVal !== null && !Number.isNaN(Number(remVal));
   if (!hasLimit && !hasUsed && !hasRem) return;
 
-  const year = Number(fiscalYear) || new Date().getFullYear();
+  const year = Number(fiscalYear) || extractFiscalYear();
   const existing = await db.prepare(`
     SELECT quota_id, total_quota, used_days, remaining_days
     FROM employee_leave_quotas
@@ -3564,6 +3564,7 @@ export async function onRequest(context) {
         return jsonResponse({ success: false, message: 'รหัสผ่านใหม่ต้องมีความยาวอย่างน้อย 8 ตัวอักษร' }, 400);
       }
 
+      // ตรวจสอบสิทธิ์เจ้าของบัญชี (ห้ามพนักงานเปลี่ยนรหัสผ่านของผู้อื่น)
       let user = null;
       if (userId) {
         const cleanId = String(userId).replace(/^usr-/, '');
@@ -3576,6 +3577,15 @@ export async function onRequest(context) {
       }
       if (!user && email) {
         user = await env.DB.prepare('SELECT user_id, email, password_hash FROM users WHERE LOWER(email) = LOWER(?)').bind(String(email).trim()).first().catch(() => null);
+      }
+
+      if (!authUser.isAdmin) {
+        if ((userId || email) && (!user || Number(user.user_id) !== Number(authUser.userId))) {
+          return jsonResponse({ success: false, message: 'ไม่มีสิทธิ์เปลี่ยนรหัสผ่านของผู้อื่น' }, 403);
+        }
+        if (!user) {
+          user = await env.DB.prepare('SELECT user_id, email, password_hash FROM users WHERE user_id = ?').bind(authUser.userId).first().catch(() => null);
+        }
       }
 
       if (!user) {
@@ -4431,7 +4441,8 @@ export async function onRequest(context) {
       const qUserId = url.searchParams.get('userId');
       const qEmpId = url.searchParams.get('employeeId');
       const qEmail = url.searchParams.get('email');
-      const qYear = Number(url.searchParams.get('year')) || new Date().getFullYear();
+      const qYearParam = url.searchParams.get('year');
+      const qYear = qYearParam ? extractFiscalYear(qYearParam) : extractFiscalYear();
 
       let user = null;
       if (qUserId) {
@@ -4681,7 +4692,7 @@ export async function onRequest(context) {
       const typeId = leaveType.leave_type_id;
       const typeName = leaveType.name_th || 'ลาพักผ่อน (ประจำปี)';
 
-      // หา user_id ของเจ้าหน้าที่ผู้ยื่นคำขออย่างปลอดภัย
+      // หา user_id ของเจ้าหน้าที่ผู้ยื่นคำขออย่างปลอดภัย (ห้ามพนักงานยื่นแทนผู้อื่น)
       let userId = null;
       let requesterRoleId = null;
       const cleanBodyUid = body.userId !== undefined && body.userId !== null
@@ -4704,14 +4715,22 @@ export async function onRequest(context) {
           requesterRoleId = found.role_id;
         }
       }
-      if (!userId) {
-        const firstUser = await env.DB.prepare(
-          "SELECT user_id, role_id FROM users WHERE is_active = 1 ORDER BY user_id ASC LIMIT 1"
-        ).first().catch(() => null);
-        userId = firstUser ? firstUser.user_id : null;
-        requesterRoleId = firstUser ? firstUser.role_id : null;
+
+      if (!authUser.isAdmin) {
+        if (userId && Number(userId) !== Number(authUser.userId)) {
+          return jsonResponse({ success: false, message: 'ไม่มีสิทธิ์ยื่นคำขอลาแทนผู้อื่น' }, 403);
+        }
+        userId = authUser.userId;
+        requesterRoleId = authUser.roleId;
+      } else if (!userId) {
+        userId = authUser.userId;
+        requesterRoleId = authUser.roleId;
       }
-      if (!userId) {
+
+      const targetUser = await env.DB.prepare(
+        'SELECT user_id, role_id, gender, prefix, english_name, employment_type, hire_date, years_of_service FROM users WHERE user_id = ? LIMIT 1'
+      ).bind(userId).first().catch(() => null);
+      if (!targetUser) {
         return jsonResponse({ success: false, message: 'ไม่พบข้อมูลผู้ยื่นคำขอในระบบ' }, 400);
       }
 
@@ -4722,10 +4741,77 @@ export async function onRequest(context) {
       const todayStr = getThaiDateISO(0);
       const safeStart = startDate ? String(startDate).trim() : todayStr;
       const safeEnd = endDate ? String(endDate).trim() : safeStart;
-      const parsedDays = Number(days);
-      const safeDays = Number.isFinite(parsedDays) && parsedDays > 0 ? parsedDays : 1.0;
+
+      // ตรวจสอบช่วงวันที่และจำนวนวันลาอย่างเข้มงวด
+      if (safeEnd < safeStart) {
+        return jsonResponse({ success: false, message: 'วันที่สิ้นสุดต้องไม่น้อยกว่าวันที่เริ่มต้น' }, 400);
+      }
+      if (days !== undefined && days !== null && (!Number.isFinite(Number(days)) || Number(days) <= 0)) {
+        return jsonResponse({ success: false, message: 'จำนวนวันลาต้องมากกว่า 0 วัน' }, 400);
+      }
+      const safeDays = days !== undefined && days !== null ? Number(days) : 1.0;
+
+      const normalizedTypeCode = String(leaveType.code || typeKey || 'vacation').toLowerCase();
+
+      // ตรวจสอบการลาครึ่งวัน (อนุญาตเฉพาะ vacation, personal, sick)
+      if (!['vacation', 'personal', 'sick'].includes(normalizedTypeCode)) {
+        if (safeDays < 1 || safeDays % 1 !== 0) {
+          return jsonResponse({
+            success: false,
+            message: 'ประเภทการลานี้ไม่สามารถลาครึ่งวันได้ ต้องเป็นจำนวนเต็มวันเท่านั้น (อนุญาตเฉพาะลาพักผ่อน ลากิจ ลาป่วย)',
+          }, 400);
+        }
+      }
+
+      // ตรวจสอบสิทธิ์ตามเพศ
+      const targetIsMale =
+        targetUser.gender === 'ชาย' ||
+        String(targetUser.gender || '').toLowerCase() === 'male' ||
+        String(targetUser.prefix || '').includes('นาย') ||
+        /\bMr\./i.test(String(targetUser.english_name || ''));
+      if (normalizedTypeCode === 'maternity' && targetIsMale) {
+        return jsonResponse({ success: false, message: 'ลาคลอดบุตรใช้ได้เฉพาะเจ้าหน้าที่หญิงเท่านั้น' }, 400);
+      }
+      if (['paternity', 'ordination', 'military'].includes(normalizedTypeCode) && !targetIsMale) {
+        return jsonResponse({ success: false, message: 'ประเภทการลานี้ใช้ได้เฉพาะเจ้าหน้าที่ชายเท่านั้น' }, 400);
+      }
+
+      // ตรวจสอบโควตาวันลาคงเหลือ (ยกเว้นลาป่วยของพนักงานราชการ = เท่าที่ป่วยจริง)
+      const targetEmpType = String(targetUser.employment_type || 'ข้าราชการ').trim();
+      const targetIsGovEmp = targetEmpType === 'พนักงานราชการ';
+      if (!(normalizedTypeCode === 'sick' && targetIsGovEmp)) {
+        const reqFiscalYear = extractFiscalYear(safeStart);
+        const qRow = await env.DB.prepare(
+          'SELECT total_quota, used_days, remaining_days FROM employee_leave_quotas WHERE user_id = ? AND leave_type_id = ? AND fiscal_year = ? LIMIT 1'
+        ).bind(userId, typeId, reqFiscalYear).first().catch(() => null);
+        let remainingQuota;
+        if (qRow && qRow.remaining_days !== undefined && qRow.remaining_days !== null) {
+          remainingQuota = Number(qRow.remaining_days);
+        } else {
+          const masterLt = MASTER_LEAVE_TYPES.find((t) => t.code === normalizedTypeCode);
+          if (normalizedTypeCode === 'vacation') {
+            remainingQuota = getVacationQuotaByRule(targetEmpType, resolveUserYearsOfService(targetUser.hire_date, targetUser.years_of_service ?? 0));
+          } else if (normalizedTypeCode === 'personal') {
+            remainingQuota = targetIsGovEmp ? 10.0 : 45.0;
+          } else if (normalizedTypeCode === 'sick') {
+            remainingQuota = 60.0;
+          } else if (normalizedTypeCode === 'maternity') {
+            remainingQuota = 90.0;
+          } else {
+            remainingQuota = masterLt ? Number(masterLt.defaultDays) : 10.0;
+          }
+        }
+        if (safeDays > remainingQuota) {
+          return jsonResponse({
+            success: false,
+            message: `วันลาคงเหลือไม่เพียงพอ (ขอลา ${safeDays} วัน แต่คงเหลือ ${remainingQuota} วัน)`,
+          }, 400);
+        }
+      }
+
       const safeReason = reason !== undefined && reason !== null ? String(reason) : '';
-      const mapped = mapLeaveStatusToDb(status || 'ยังไม่ยื่นเอกสาร');
+      // ป้องกันพนักงานตั้งสถานะเป็น 'อนุมัติ' เองตอนยื่นคำขอ (อนุญาตเฉพาะ Admin)
+      const mapped = mapLeaveStatusToDb(authUser.isAdmin ? (status || 'ยังไม่ยื่นเอกสาร') : 'ยังไม่ยื่นเอกสาร');
       const substituteUserId = substitute ? await resolveSubstituteUserId(env.DB, substitute) : null;
       const substituteName = substitute && String(substitute).trim() ? String(substitute).trim() : null;
 
@@ -4736,38 +4822,27 @@ export async function onRequest(context) {
         ? attachmentName.trim()
         : ((typeof attachment === 'string' && !attachment.startsWith('data:')) ? attachment.trim() : null);
 
-      if (typeKey === 'sick' && safeDays >= 3 && !safeAttachmentUrl && !safeAttachmentName) {
+      if (normalizedTypeCode === 'sick' && safeDays >= 3 && !safeAttachmentUrl && !safeAttachmentName) {
         return jsonResponse({ success: false, message: 'หากลาป่วย3วันขึ้นไปต้องแนบใบรับรองแพทย์' }, 400);
       }
 
-      const getBackdateMinISO = (days) => getThaiDateISO(days);
-      let actorIsAdmin = false;
-      if (body.submittedByAdmin && body.actorUserId !== undefined && body.actorUserId !== null) {
-        const cleanActorUid = String(body.actorUserId).replace(/^usr-/i, '').trim();
-        if (/^\d+$/.test(cleanActorUid)) {
-          const actorRow = await env.DB.prepare('SELECT role_id FROM users WHERE user_id = ? LIMIT 1')
-            .bind(Number(cleanActorUid)).first().catch(() => null);
-          if (actorRow && Number(actorRow.role_id) === 1) {
-            actorIsAdmin = true;
-          }
-        }
-      }
-      const isRequesterAdmin = Number(requesterRoleId) === 1 || actorIsAdmin;
+      const getBackdateMinISO = (d) => getThaiDateISO(d);
+      const isRequesterAdmin = Boolean(authUser.isAdmin);
 
       if (!isRequesterAdmin) {
-        if (typeKey === 'sick' && safeStart < getBackdateMinISO(30)) {
+        if (normalizedTypeCode === 'sick' && safeStart < getBackdateMinISO(30)) {
           return jsonResponse({ success: false, message: 'การลาป่วยสามารถลาย้อนหลังได้ไม่เกิน 30 วัน' }, 400);
         }
-        if (typeKey === 'maternity' && safeStart < getBackdateMinISO(30)) {
+        if (normalizedTypeCode === 'maternity' && safeStart < getBackdateMinISO(30)) {
           return jsonResponse({ success: false, message: 'การลาคลอดบุตรสามารถลาย้อนหลังได้ไม่เกิน 30 วัน' }, 400);
         }
-        if (typeKey === 'paternity' && safeStart < getBackdateMinISO(15)) {
+        if (normalizedTypeCode === 'paternity' && safeStart < getBackdateMinISO(15)) {
           return jsonResponse({ success: false, message: 'การลาไปช่วยเหลือภริยาที่คลอดบุตรสามารถลาย้อนหลังได้ไม่เกิน 15 วัน' }, 400);
         }
-        if (typeKey === 'rehab' && safeStart < getBackdateMinISO(30)) {
+        if (normalizedTypeCode === 'rehab' && safeStart < getBackdateMinISO(30)) {
           return jsonResponse({ success: false, message: 'การลาไปฟื้นฟูสมรรถภาพด้านอาชีพสามารถลาย้อนหลังได้ไม่เกิน 30 วัน' }, 400);
         }
-        if (!['sick', 'maternity', 'paternity', 'rehab'].includes(typeKey) && safeStart < todayStr) {
+        if (!['sick', 'maternity', 'paternity', 'rehab'].includes(normalizedTypeCode) && safeStart < todayStr) {
           return jsonResponse({ success: false, message: 'การลาประเภทนี้ไม่สามารถลาย้อนหลังได้' }, 400);
         }
       }
@@ -4942,6 +5017,11 @@ export async function onRequest(context) {
         return jsonResponse({ success: false, message: 'ไม่มีสิทธิ์แก้ไขคำขอลาของผู้อื่น' }, 403);
       }
 
+      const prevDisplayStatusEarly = mapDbRowToDisplayStatus(reqInfo.status, reqInfo.review_stage);
+      if (!authUser.isAdmin && prevDisplayStatusEarly === 'อนุมัติ') {
+        return jsonResponse({ success: false, message: 'ไม่สามารถแก้ไขคำขอลาที่ได้รับการอนุมัติแล้วได้ กรุณาติดต่อผู้ดูแลระบบ' }, 403);
+      }
+
       const prevTypeId = reqInfo.leave_type_id;
       let typeId = prevTypeId;
       let nextTypeName = reqInfo.type_name || '';
@@ -4967,6 +5047,13 @@ export async function onRequest(context) {
         endDate !== undefined && endDate !== null && String(endDate).trim() !== ''
           ? String(endDate).trim()
           : reqInfo.end_date;
+
+      if (!Number.isFinite(parsedDays) || parsedDays <= 0) {
+        return jsonResponse({ success: false, message: 'จำนวนวันลาต้องมากกว่า 0 วัน' }, 400);
+      }
+      if (safeEnd < safeStart) {
+        return jsonResponse({ success: false, message: 'วันที่สิ้นสุดต้องไม่น้อยกว่าวันที่เริ่มต้น' }, 400);
+      }
       const safeReason =
         reason !== undefined && reason !== null
           ? String(reason)
@@ -5083,6 +5170,10 @@ export async function onRequest(context) {
       if (reqInfo) {
         if (!authUser.isAdmin && Number(reqInfo.user_id) !== Number(authUser.userId)) {
           return jsonResponse({ success: false, message: 'ไม่มีสิทธิ์ลบคำขอลาของผู้อื่น' }, 403);
+        }
+        const delPrevStatus = mapDbRowToDisplayStatus(reqInfo.status, reqInfo.review_stage);
+        if (!authUser.isAdmin && delPrevStatus === 'อนุมัติ') {
+          return jsonResponse({ success: false, message: 'ไม่สามารถลบคำขอลาที่ได้รับการอนุมัติแล้วได้ กรุณายื่นคำขอยกเลิกวันลาแทน' }, 403);
         }
         await ensureTrashTable(env.DB);
         const fullLeaveMeta = await env.DB.prepare(`
@@ -5815,18 +5906,14 @@ export async function onRequest(context) {
         ).first().catch(() => null);
       }
 
-      // 3. Fallback: หากยังไม่พบ จึงค้นหาจาก Authorization Token (Bearer token-<userId>-...)
-      if (!user) {
-        const authHeader = request.headers.get('Authorization') || '';
-        const token = authHeader.replace(/^Bearer\s+/, '').trim();
-        let tokenUid = null;
-        if (token && token.startsWith('token-')) {
-          const parts = token.split('-');
-          tokenUid = (parts[1] && /^\d+$/.test(parts[1])) ? Number(parts[1]) : null;
-        }
-        if (tokenUid) {
-          user = await env.DB.prepare('SELECT * FROM users WHERE user_id = ?').bind(tokenUid).first().catch(() => null);
-        }
+      // 3. Fallback: ใช้ผู้ใช้จาก Verified Auth Token เท่านั้น
+      if (!user && authUser?.userId) {
+        user = await env.DB.prepare('SELECT * FROM users WHERE user_id = ?').bind(authUser.userId).first().catch(() => null);
+      }
+
+      // ตรวจสอบสิทธิ์เจ้าของบัญชี (ห้ามพนักงานแก้ไขข้อมูลส่วนตัวของผู้อื่น)
+      if (!authUser.isAdmin && (!user || Number(user.user_id) !== Number(authUser.userId))) {
+        return jsonResponse({ success: false, message: 'ไม่มีสิทธิ์แก้ไขข้อมูลส่วนตัวของผู้อื่น' }, 403);
       }
 
       if (!user || !user.user_id) {
