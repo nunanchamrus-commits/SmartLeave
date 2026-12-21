@@ -1610,6 +1610,19 @@ async function autoMigrateDatabase(db) {
   `).run().catch(() => { });
 
   await db.prepare(`
+    CREATE TABLE IF NOT EXISTS announcements (
+      announcement_id INTEGER PRIMARY KEY AUTOINCREMENT,
+      title TEXT NOT NULL,
+      content TEXT NOT NULL,
+      badge TEXT DEFAULT 'ทั่วไป',
+      is_pinned INTEGER DEFAULT 0,
+      created_by INTEGER,
+      expires_at TEXT,
+      created_at TEXT DEFAULT (datetime('now', '+7 hours'))
+    )
+  `).run().catch(() => { });
+
+  await db.prepare(`
     CREATE TABLE IF NOT EXISTS pdpa_consents (
       consent_id INTEGER PRIMARY KEY AUTOINCREMENT,
       user_id INTEGER,
@@ -3642,7 +3655,9 @@ export async function onRequest(context) {
 
       const userGender = gender || (prefix?.includes('นาง') ? 'หญิง' : 'ชาย');
       const empType = employmentType || 'ข้าราชการ';
-      const userYearsOfService = Math.max(0, Number(yearsOfService ?? years_of_service ?? 0) || 0);
+      const rawRegHireDate = body.hireDate ?? body.hire_date;
+      const userHireDate = (typeof rawRegHireDate === 'string' && rawRegHireDate.trim()) ? rawRegHireDate.trim() : null;
+      const userYearsOfService = resolveUserYearsOfService(userHireDate, yearsOfService ?? years_of_service ?? 0);
       const jobPosition = resolvePositionValue(title, position, 'เจ้าหน้าที่สหกรณ์');
       const avatarUrl = 'https://i.pinimg.com/736x/f5/47/d8/f547d800625af9056d62efe8969aeea0.jpg';
 
@@ -3682,8 +3697,8 @@ export async function onRequest(context) {
       let insert;
       try {
         insert = await env.DB.prepare(`
-          INSERT INTO users (employee_code, email, password_hash, prefix, first_name, last_name, prefix_en, first_name_en, last_name_en, english_name, gender, employment_type, years_of_service, phone, role_id, department_id, position, avatar_url, is_active)
-          VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1)
+          INSERT INTO users (employee_code, email, password_hash, prefix, first_name, last_name, prefix_en, first_name_en, last_name_en, english_name, gender, employment_type, hire_date, years_of_service, phone, role_id, department_id, position, avatar_url, is_active)
+          VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1)
         `).bind(
           finalEmpCode,
           regEmail,
@@ -3697,6 +3712,7 @@ export async function onRequest(context) {
           fullEnglishName || '',
           userGender,
           empType,
+          userHireDate,
           userYearsOfService,
           phone || '081-999-8888',
           finalRoleId,
@@ -3975,11 +3991,13 @@ export async function onRequest(context) {
         });
         if (!cleanName) cleanName = `${pfx}${cleanFn} ${row.lastName || ''}`.trim();
         const computedYears = resolveUserYearsOfService(row.hireDate, row.yearsOfService ?? 0);
+        const rawGender = String(row.gender || '').trim().toLowerCase();
         const isMale =
-          row.gender === 'ชาย' ||
-          String(row.gender || '').toLowerCase() === 'male' ||
-          String(pfx || '').includes('นาย') ||
-          /\bMr\./i.test(String(row.englishName || ''));
+          rawGender === 'ชาย' || rawGender === 'male'
+            ? true
+            : (rawGender === 'หญิง' || rawGender === 'female'
+              ? false
+              : (String(pfx || '').includes('นาย') || /\bMr\./i.test(String(row.englishName || ''))));
 
         const extraFields = {};
         for (const [code, meta] of Object.entries(EXTRA_QUOTA_DEFAULTS)) {
@@ -4295,14 +4313,15 @@ export async function onRequest(context) {
         uId
       ).run();
 
-      // หากแอดมินกำหนดรหัสผ่านใหม่มาด้วย ให้อัปเดตรหัสผ่านลงตาราง users ทันที
+      // หากแอดมินกำหนดรหัสผ่านใหม่มาด้วย ให้อัปเดตรหัสผ่านแบบ PBKDF2 hash ลงตาราง users ทันที
       const rawPassword = body.newPassword || body.password;
       if (rawPassword && typeof rawPassword === 'string' && rawPassword.trim().length >= 6) {
+        const hashedEmpPw = await hashPassword(rawPassword.trim());
         await env.DB.prepare("UPDATE users SET password_hash = ?, updated_at = datetime('now', 'localtime') WHERE user_id = ?")
-          .bind(rawPassword.trim(), uId).run().catch((e) => console.log('[Update Emp Password Note]:', e.message));
+          .bind(hashedEmpPw, uId).run().catch((e) => console.log('[Update Emp Password Note]:', e.message));
       }
 
-      // หากมีการส่งโควตาวันลามาด้วย ให้ปรับปรุงพร้อมกัน (รองรับทั้ง Limit, Used, Rem)
+      // หากมีการส่งโควตาวันลามาด้วย หรือมีการเปลี่ยนประเภทการจ้างงาน/อายุงาน/เพศ ให้ปรับปรุงพร้อมกัน
       const curYear = extractFiscalYear();
       const effectiveGender = gender || user.gender || (user.prefix?.includes('นาย') ? 'ชาย' : 'หญิง');
       const effectiveEmpType = employmentType || user.employment_type || 'ข้าราชการ';
@@ -4310,11 +4329,21 @@ export async function onRequest(context) {
       const defaultVac = getVacationQuotaByRule(effectiveEmpType, effectiveYears);
       const defaultPer = effectiveEmpType === 'พนักงานราชการ' ? 10.0 : 45.0;
       const defaultSic = effectiveEmpType === 'พนักงานราชการ' ? 999.0 : 60.0;
-      const defaultMat = effectiveGender === 'ชาย' ? 0.0 : 90.0;
-      await upsertEmployeeQuotaType(env.DB, uId, 1, curYear, defaultVac, body.vacationLimit, body.vacationUsed, body.vacationRem);
-      await upsertEmployeeQuotaType(env.DB, uId, 2, curYear, defaultSic, body.sickLimit, body.sickUsed, body.sickRem);
-      await upsertEmployeeQuotaType(env.DB, uId, 3, curYear, defaultPer, body.personalLimit, body.personalUsed, body.personalRem);
-      await upsertEmployeeQuotaType(env.DB, uId, 4, curYear, defaultMat, body.maternityLimit, body.maternityUsed, body.maternityRem);
+      const defaultMat = (effectiveGender === 'ชาย' || String(effectiveGender).toLowerCase() === 'male') ? 0.0 : 90.0;
+
+      const empTypeChanged = employmentType !== undefined && employmentType !== null && String(employmentType).trim() !== String(user.employment_type || '').trim();
+      const genderChanged = gender !== undefined && gender !== null && String(gender).trim() !== String(user.gender || '').trim();
+      const hireOrYearsChanged = (parsedYears !== null && parsedYears !== Number(user.years_of_service ?? 0)) || (nextHireDate !== (user.hire_date ?? null));
+
+      const vacLimitToSave = body.vacationLimit !== undefined ? body.vacationLimit : ((empTypeChanged || hireOrYearsChanged) ? defaultVac : undefined);
+      const sicLimitToSave = body.sickLimit !== undefined ? body.sickLimit : (empTypeChanged ? defaultSic : undefined);
+      const perLimitToSave = body.personalLimit !== undefined ? body.personalLimit : (empTypeChanged ? defaultPer : undefined);
+      const matLimitToSave = body.maternityLimit !== undefined ? body.maternityLimit : (genderChanged ? defaultMat : undefined);
+
+      await upsertEmployeeQuotaType(env.DB, uId, 1, curYear, defaultVac, vacLimitToSave, body.vacationUsed, body.vacationRem);
+      await upsertEmployeeQuotaType(env.DB, uId, 2, curYear, defaultSic, sicLimitToSave, body.sickUsed, body.sickRem);
+      await upsertEmployeeQuotaType(env.DB, uId, 3, curYear, defaultPer, perLimitToSave, body.personalUsed, body.personalRem);
+      await upsertEmployeeQuotaType(env.DB, uId, 4, curYear, defaultMat, matLimitToSave, body.maternityUsed, body.maternityRem);
 
       return jsonResponse({
         success: true,
@@ -4534,7 +4563,7 @@ export async function onRequest(context) {
         SELECT announcement_id as id, title, content, badge, is_pinned as isPinned, created_at as date
         FROM announcements
         ORDER BY is_pinned DESC, created_at DESC
-      `).all();
+      `).all().catch(() => ({ results: [] }));
 
       return jsonResponse(results || []);
     }
@@ -4637,24 +4666,12 @@ export async function onRequest(context) {
     // 3.5 ทำเครื่องหมายอ่านการแจ้งเตือน (Mark Read)
     // -------------------------------------------------------------
     if (path === '/notifications/read-all' && (method === 'PUT' || method === 'POST')) {
-      const body = await request.json().catch(() => ({}));
-      const cleanId = body.userId ? String(body.userId).replace(/^usr-/, '') : null;
-      const isAdminOrApprover = body.role === 'admin' || body.role === 'approver';
-
-      if (isAdminOrApprover) {
-        await env.DB.prepare("UPDATE notifications SET is_read = 1 WHERE target_role IN ('admin', 'approver') OR title LIKE '%มีคำขอ%'").run().catch(() => { });
-        if (cleanId && /^\d+$/.test(cleanId)) {
-          await env.DB.prepare('UPDATE notifications SET is_read = 1 WHERE user_id = ?').bind(Number(cleanId)).run().catch(() => { });
-        }
-      } else if (cleanId && /^\d+$/.test(cleanId)) {
-        const user = await env.DB.prepare('SELECT role_id FROM users WHERE user_id = ?').bind(Number(cleanId)).first().catch(() => null);
-        if (user && (user.role_id === 1 || user.role_id === 3)) {
-          await env.DB.prepare("UPDATE notifications SET is_read = 1 WHERE user_id = ? OR target_role IN ('admin', 'approver')").bind(Number(cleanId)).run().catch(() => { });
-        } else {
-          await env.DB.prepare('UPDATE notifications SET is_read = 1 WHERE user_id = ?').bind(Number(cleanId)).run().catch(() => { });
-        }
+      if (authUser.isAdmin) {
+        await env.DB.prepare("UPDATE notifications SET is_read = 1 WHERE target_role IN ('admin', 'approver') OR title LIKE '%มีคำขอ%' OR user_id = ?")
+          .bind(authUser.userId).run().catch(() => { });
       } else {
-        await env.DB.prepare('UPDATE notifications SET is_read = 1').run().catch(() => { });
+        await env.DB.prepare("UPDATE notifications SET is_read = 1 WHERE user_id = ? AND (target_role IS NULL OR target_role != 'admin')")
+          .bind(authUser.userId).run().catch(() => { });
       }
       return jsonResponse({ success: true });
     }
@@ -5941,6 +5958,14 @@ export async function onRequest(context) {
         const deptId = await resolveOrCreateDepartmentId(env.DB, department, user.department_id || null);
         const nextPosition = resolvePositionValue(title, position, null);
 
+        const rawProfileHire = body.hireDate !== undefined ? body.hireDate : body.hire_date;
+        const nextProfileHireDate = (typeof rawProfileHire === 'string' && rawProfileHire.trim())
+          ? rawProfileHire.trim()
+          : (rawProfileHire === '' ? null : (user.hire_date ?? null));
+        const effectiveProfileYears = rawProfileHire !== undefined
+          ? resolveUserYearsOfService(nextProfileHireDate, parsedProfileYears ?? user.years_of_service ?? 0)
+          : parsedProfileYears;
+
         // บันทึกและแทนที่ข้อมูลส่วนตัวลงในตาราง users ในฐานข้อมูล D1
         await env.DB.prepare(`
           UPDATE users 
@@ -5953,6 +5978,7 @@ export async function onRequest(context) {
               english_name = COALESCE(?, english_name),
               gender = COALESCE(?, gender),
               employment_type = COALESCE(?, employment_type),
+              hire_date = ?,
               years_of_service = COALESCE(?, years_of_service),
               email = COALESCE(?, email),
               phone = COALESCE(?, phone),
@@ -5971,7 +5997,8 @@ export async function onRequest(context) {
           fullEnglishName || null,
           gender || null,
           employmentType || null,
-          parsedProfileYears,
+          nextProfileHireDate,
+          effectiveProfileYears,
           updateEmail || null,
           phone || null,
           nextPosition,
@@ -5980,10 +6007,10 @@ export async function onRequest(context) {
           targetUserId
         ).run();
 
-        // อัปเดตโควตาลาพักผ่อนใน employee_leave_quotas อัตโนมัติเมื่อมีการอัปเดตอายุงานหรือประเภทบุคลากร
-        if (parsedProfileYears !== null || employmentType) {
+        // อัปเดตโควตาลาพักผ่อนใน employee_leave_quotas อัตโนมัติเมื่อมีการอัปเดตวันเริ่มงาน อายุงาน หรือประเภทบุคลากร
+        if (effectiveProfileYears !== null || employmentType || rawProfileHire !== undefined) {
           const nextEmpType = employmentType || user.employment_type || 'ข้าราชการ';
-          const nextYears = parsedProfileYears !== null ? parsedProfileYears : Number(user.years_of_service ?? 0);
+          const nextYears = effectiveProfileYears !== null ? effectiveProfileYears : Number(user.years_of_service ?? 0);
           const nextVacLimit = getVacationQuotaByRule(nextEmpType, nextYears);
           const curYear = extractFiscalYear();
           const curVacRow = await env.DB.prepare(
