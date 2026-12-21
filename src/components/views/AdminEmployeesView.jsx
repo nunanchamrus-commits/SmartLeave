@@ -290,33 +290,38 @@ export default function AdminEmployeesView() {
     const maternityRem = isMale ? 0 : Number(emp.maternityRem ?? maternityLimit);
     const maternityUsed = isMale ? 0 : Number(emp.maternityUsed ?? Math.max(0, maternityLimit - maternityRem));
 
+    const sumApprovedDays = (key) =>
+      approvedLeaves
+        .filter((r) => r.typeKey === key || (key === 'ordination' && r.typeKey === 'hajj'))
+        .reduce((sum, r) => sum + Number(r.days || 0), 0);
+
     const paternityLimit = !isMale ? 0 : Number(emp.paternityLimit ?? 15);
-    const paternityRem = !isMale ? 0 : Number(emp.paternityRem ?? paternityLimit);
-    const paternityUsed = !isMale ? 0 : Number(emp.paternityUsed ?? Math.max(0, paternityLimit - paternityRem));
+    const paternityUsed = !isMale ? 0 : Math.max(Number(emp.paternityUsed ?? 0), sumApprovedDays('paternity'));
+    const paternityRem = !isMale ? 0 : Math.max(0, paternityLimit - paternityUsed);
 
     const ordinationLimit = !isMale ? 0 : Number(emp.ordinationLimit ?? 120);
-    const ordinationRem = !isMale ? 0 : Number(emp.ordinationRem ?? ordinationLimit);
-    const ordinationUsed = !isMale ? 0 : Number(emp.ordinationUsed ?? Math.max(0, ordinationLimit - ordinationRem));
+    const ordinationUsed = !isMale ? 0 : Math.max(Number(emp.ordinationUsed ?? 0), sumApprovedDays('ordination'));
+    const ordinationRem = !isMale ? 0 : Math.max(0, ordinationLimit - ordinationUsed);
 
     const militaryLimit = !isMale ? 0 : Number(emp.militaryLimit ?? 7);
-    const militaryRem = !isMale ? 0 : Number(emp.militaryRem ?? militaryLimit);
-    const militaryUsed = !isMale ? 0 : Number(emp.militaryUsed ?? Math.max(0, militaryLimit - militaryRem));
+    const militaryUsed = !isMale ? 0 : Math.max(Number(emp.militaryUsed ?? 0), sumApprovedDays('military'));
+    const militaryRem = !isMale ? 0 : Math.max(0, militaryLimit - militaryUsed);
 
     const studyLimit = Number(emp.studyLimit ?? 1460);
-    const studyRem = Number(emp.studyRem ?? studyLimit);
-    const studyUsed = Number(emp.studyUsed ?? Math.max(0, studyLimit - studyRem));
+    const studyUsed = Math.max(Number(emp.studyUsed ?? 0), sumApprovedDays('study'));
+    const studyRem = Math.max(0, studyLimit - studyUsed);
 
     const internationalLimit = Number(emp.internationalLimit ?? 1460);
-    const internationalRem = Number(emp.internationalRem ?? internationalLimit);
-    const internationalUsed = Number(emp.internationalUsed ?? Math.max(0, internationalLimit - internationalRem));
+    const internationalUsed = Math.max(Number(emp.internationalUsed ?? 0), sumApprovedDays('international'));
+    const internationalRem = Math.max(0, internationalLimit - internationalUsed);
 
     const spouseLimit = Number(emp.spouseLimit ?? 730);
-    const spouseRem = Number(emp.spouseRem ?? spouseLimit);
-    const spouseUsed = Number(emp.spouseUsed ?? Math.max(0, spouseLimit - spouseRem));
+    const spouseUsed = Math.max(Number(emp.spouseUsed ?? 0), sumApprovedDays('spouse'));
+    const spouseRem = Math.max(0, spouseLimit - spouseUsed);
 
     const rehabLimit = Number(emp.rehabLimit ?? 365);
-    const rehabRem = Number(emp.rehabRem ?? rehabLimit);
-    const rehabUsed = Number(emp.rehabUsed ?? Math.max(0, rehabLimit - rehabRem));
+    const rehabUsed = Math.max(Number(emp.rehabUsed ?? 0), sumApprovedDays('rehab'));
+    const rehabRem = Math.max(0, rehabLimit - rehabUsed);
 
     const totalUsedDays = vacationUsed + personalUsed + sickUsed + maternityUsed + paternityUsed + ordinationUsed + militaryUsed + studyUsed + internationalUsed + spouseUsed + rehabUsed;
     const femaleMatRem = isMale ? 0 : maternityRem;

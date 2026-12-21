@@ -3965,7 +3965,11 @@ export async function onRequest(context) {
         });
         if (!cleanName) cleanName = `${pfx}${cleanFn} ${row.lastName || ''}`.trim();
         const computedYears = resolveUserYearsOfService(row.hireDate, row.yearsOfService ?? 0);
-        const isMale = row.gender === 'ชาย' || String(pfx || '').includes('นาย');
+        const isMale =
+          row.gender === 'ชาย' ||
+          String(row.gender || '').toLowerCase() === 'male' ||
+          String(pfx || '').includes('นาย') ||
+          /\bMr\./i.test(String(row.englishName || ''));
 
         const extraFields = {};
         for (const [code, meta] of Object.entries(EXTRA_QUOTA_DEFAULTS)) {
@@ -3980,10 +3984,8 @@ export async function onRequest(context) {
           const fallbackUsed = extraUsedFallbackMap.get(mapKey) || 0;
           if (qRow) {
             const total = Number(qRow.total_quota ?? meta.defaultLimit);
-            const used = Number(qRow.used_days ?? fallbackUsed);
-            const rem = qRow.remaining_days !== undefined && qRow.remaining_days !== null
-              ? Number(qRow.remaining_days)
-              : Math.max(0, total - used);
+            const used = Math.max(Number(qRow.used_days ?? 0), fallbackUsed);
+            const rem = Math.max(0, total - used);
             extraFields[`${code}Limit`] = total;
             extraFields[`${code}Used`] = used;
             extraFields[`${code}Rem`] = rem;

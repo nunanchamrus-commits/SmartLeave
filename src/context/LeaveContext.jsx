@@ -1047,7 +1047,14 @@ export function LeaveProvider({ children }) {
               activeUser.vacationRem !== matchedActiveUser.vacationRem ||
               activeUser.personalRem !== matchedActiveUser.personalRem ||
               activeUser.sickRem !== matchedActiveUser.sickRem ||
-              activeUser.maternityRem !== matchedActiveUser.maternityRem;
+              activeUser.maternityRem !== matchedActiveUser.maternityRem ||
+              activeUser.paternityRem !== matchedActiveUser.paternityRem ||
+              activeUser.ordinationRem !== matchedActiveUser.ordinationRem ||
+              activeUser.militaryRem !== matchedActiveUser.militaryRem ||
+              activeUser.studyRem !== matchedActiveUser.studyRem ||
+              activeUser.internationalRem !== matchedActiveUser.internationalRem ||
+              activeUser.spouseRem !== matchedActiveUser.spouseRem ||
+              activeUser.rehabRem !== matchedActiveUser.rehabRem;
             if (changed) {
               setCurrentUser((prev) => ({
                 ...prev,
@@ -1305,29 +1312,41 @@ export function LeaveProvider({ children }) {
     const isSickActual = typeDefaults.isSickAsActual || matchedEmp?.isSickAsActual || sicLimit === 999;
 
     if (preferEmpQuotas && matchedEmp) {
+      const activeFiscalYearBE = targetUser?.fiscalYearBE || fiscalYearInfo.fiscalYearBE;
+      const extraApprovedRequests = (requests || []).filter(
+        (r) =>
+          doesLeaveBelongToUser(r, targetUser) &&
+          r.status === 'อนุมัติ' &&
+          isDateInFiscalYear(r.startDate || r.dateRange, activeFiscalYearBE)
+      );
+      const sumApprovedByType = (key) =>
+        extraApprovedRequests
+          .filter((r) => r.typeKey === key || (key === 'ordination' && r.typeKey === 'hajj'))
+          .reduce((sum, r) => sum + Number(r.days || 0), 0);
+
       const vacationUsed = Number(matchedEmp.vacationUsed ?? 0);
       const personalUsed = Number(matchedEmp.personalUsed ?? 0);
       const sickUsed = Number(matchedEmp.sickUsed ?? 0);
       const maternityUsed = isMale ? 0 : Number(matchedEmp.maternityUsed ?? 0);
-      const paternityUsed = !isMale ? 0 : Number(matchedEmp.paternityUsed ?? 0);
-      const ordinationUsed = !isMale ? 0 : Number(matchedEmp.ordinationUsed ?? 0);
-      const militaryUsed = !isMale ? 0 : Number(matchedEmp.militaryUsed ?? 0);
-      const studyUsed = Number(matchedEmp.studyUsed ?? 0);
-      const internationalUsed = Number(matchedEmp.internationalUsed ?? 0);
-      const spouseUsed = Number(matchedEmp.spouseUsed ?? 0);
-      const rehabUsed = Number(matchedEmp.rehabUsed ?? 0);
+      const paternityUsed = !isMale ? 0 : Math.max(Number(matchedEmp.paternityUsed ?? 0), sumApprovedByType('paternity'));
+      const ordinationUsed = !isMale ? 0 : Math.max(Number(matchedEmp.ordinationUsed ?? 0), sumApprovedByType('ordination'));
+      const militaryUsed = !isMale ? 0 : Math.max(Number(matchedEmp.militaryUsed ?? 0), sumApprovedByType('military'));
+      const studyUsed = Math.max(Number(matchedEmp.studyUsed ?? 0), sumApprovedByType('study'));
+      const internationalUsed = Math.max(Number(matchedEmp.internationalUsed ?? 0), sumApprovedByType('international'));
+      const spouseUsed = Math.max(Number(matchedEmp.spouseUsed ?? 0), sumApprovedByType('spouse'));
+      const rehabUsed = Math.max(Number(matchedEmp.rehabUsed ?? 0), sumApprovedByType('rehab'));
 
       const vacationRem = Number(matchedEmp.vacationRem ?? Math.max(0, vacLimit - vacationUsed));
       const personalRem = Number(matchedEmp.personalRem ?? Math.max(0, perLimit - personalUsed));
       const sickRem = isSickActual ? 'เท่าที่ป่วยจริง' : Number(matchedEmp.sickRem ?? Math.max(0, sicLimit - sickUsed));
       const maternityRem = isMale ? 0 : Number(matchedEmp.maternityRem ?? Math.max(0, matLimit - maternityUsed));
-      const paternityRem = !isMale ? 0 : Number(matchedEmp.paternityRem ?? Math.max(0, patLimit - paternityUsed));
-      const ordinationRem = !isMale ? 0 : Number(matchedEmp.ordinationRem ?? Math.max(0, ordLimit - ordinationUsed));
-      const militaryRem = !isMale ? 0 : Number(matchedEmp.militaryRem ?? Math.max(0, milLimit - militaryUsed));
-      const studyRem = Number(matchedEmp.studyRem ?? Math.max(0, stuLimit - studyUsed));
-      const internationalRem = Number(matchedEmp.internationalRem ?? Math.max(0, intLimit - internationalUsed));
-      const spouseRem = Number(matchedEmp.spouseRem ?? Math.max(0, spoLimit - spouseUsed));
-      const rehabRem = Number(matchedEmp.rehabRem ?? Math.max(0, rehLimit - rehabUsed));
+      const paternityRem = !isMale ? 0 : Math.max(0, patLimit - paternityUsed);
+      const ordinationRem = !isMale ? 0 : Math.max(0, ordLimit - ordinationUsed);
+      const militaryRem = !isMale ? 0 : Math.max(0, milLimit - militaryUsed);
+      const studyRem = Math.max(0, stuLimit - studyUsed);
+      const internationalRem = Math.max(0, intLimit - internationalUsed);
+      const spouseRem = Math.max(0, spoLimit - spouseUsed);
+      const rehabRem = Math.max(0, rehLimit - rehabUsed);
 
       const totalRem = isSickActual
         ? (vacationRem + personalRem + maternityRem + paternityRem + ordinationRem + militaryRem + studyRem + internationalRem + spouseRem + rehabRem)
