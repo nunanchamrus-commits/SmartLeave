@@ -1765,6 +1765,39 @@ async function autoMigrateDatabase(db) {
 // -------------------------------------------------------------
 // SEED DATA: ข้อมูลตั้งต้น 14 แผนกสหกรณ์, สิทธิ์ และผู้ดูแลระบบหลักใน D1
 // -------------------------------------------------------------
+const MASTER_LEAVE_TYPES = [
+  { id: 1, code: 'vacation', nameTh: 'ลาพักผ่อน (ประจำปี)', nameEn: 'Annual Vacation Leave', defaultDays: 10.0, isPaid: 1, reqAttach: 0, minNotice: 3, color: '#155A32' },
+  { id: 2, code: 'sick', nameTh: 'ลาป่วย', nameEn: 'Sick Leave', defaultDays: 60.0, isPaid: 1, reqAttach: 1, minNotice: 0, color: '#ef4444' },
+  { id: 3, code: 'personal', nameTh: 'ลากิจส่วนตัว', nameEn: 'Personal Business Leave', defaultDays: 45.0, isPaid: 1, reqAttach: 0, minNotice: 1, color: '#0d9488' },
+  { id: 4, code: 'maternity', nameTh: 'ลาคลอดบุตร', nameEn: 'Maternity Leave', defaultDays: 90.0, isPaid: 1, reqAttach: 1, minNotice: 15, color: '#ec4899' },
+  { id: 5, code: 'ordination', nameTh: 'ลาอุปสมบทหรือลาไปประกอบพิธีฮัจย์', nameEn: 'Religious / Ordination / Hajj Leave', defaultDays: 120.0, isPaid: 1, reqAttach: 1, minNotice: 30, color: '#8b5cf6' },
+  { id: 6, code: 'military', nameTh: 'ลาเข้ารับการตรวจเลือกหรือเข้ารับการเตรียมพล', nameEn: 'Military Service Leave', defaultDays: 60.0, isPaid: 1, reqAttach: 1, minNotice: 15, color: '#64748b' },
+  { id: 7, code: 'paternity', nameTh: 'ลาไปช่วยเหลือภริยาที่คลอดบุตร', nameEn: 'Paternity Leave', defaultDays: 15.0, isPaid: 1, reqAttach: 1, minNotice: 0, color: '#0ea5e9' },
+  { id: 8, code: 'study', nameTh: 'ลาไปศึกษา ฝึกอบรม หรือดูงาน', nameEn: 'Study / Training Leave', defaultDays: 1460.0, isPaid: 1, reqAttach: 1, minNotice: 30, color: '#7c3aed' },
+  { id: 9, code: 'international', nameTh: 'ลาไปปฏิบัติงานในองค์กรระหว่างประเทศ', nameEn: 'International Organization Leave', defaultDays: 1460.0, isPaid: 1, reqAttach: 1, minNotice: 30, color: '#2563eb' },
+  { id: 10, code: 'spouse', nameTh: 'ลาติดตามคู่สมรส', nameEn: 'Spouse Accompanying Leave', defaultDays: 730.0, isPaid: 0, reqAttach: 1, minNotice: 30, color: '#fb7185' },
+  { id: 11, code: 'rehab', nameTh: 'ลาไปฟื้นฟูสมรรถภาพด้านอาชีพ', nameEn: 'Vocational Rehabilitation Leave', defaultDays: 365.0, isPaid: 1, reqAttach: 1, minNotice: 0, color: '#0d9488' },
+];
+
+async function resolveOrSeedLeaveType(db, rawTypeKey) {
+  const key = String(rawTypeKey || 'vacation').trim().toLowerCase();
+  const normalizedKey = key === 'hajj' ? 'ordination' : key;
+  let found = await db.prepare('SELECT leave_type_id, code, name_th FROM leave_types WHERE LOWER(code) = ? LIMIT 1')
+    .bind(normalizedKey).first().catch(() => null);
+  if (found) return found;
+
+  const master = MASTER_LEAVE_TYPES.find((t) => t.code === normalizedKey);
+  if (!master) return null;
+
+  await db.prepare(
+    'INSERT OR IGNORE INTO leave_types (leave_type_id, code, name_th, name_en, default_days_per_year, is_paid, requires_attachment, min_days_notice, color_hex) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)'
+  ).bind(master.id, master.code, master.nameTh, master.nameEn, master.defaultDays, master.isPaid, master.reqAttach, master.minNotice, master.color).run().catch(() => { });
+
+  found = await db.prepare('SELECT leave_type_id, code, name_th FROM leave_types WHERE LOWER(code) = ? LIMIT 1')
+    .bind(normalizedKey).first().catch(() => null);
+  return found || null;
+}
+
 async function seedMasterData(db) {
   // นำเข้า 14 แผนกสหกรณ์, สิทธิ์ และประเภทวันลาแบบ Idempotent 100%
   await db.batch([
@@ -1776,12 +1809,10 @@ async function seedMasterData(db) {
     db.prepare("INSERT OR IGNORE INTO roles (role_id, code, name_th, description) VALUES (2, 'HR_ADMIN', 'ฝ่ายทรัพยากรบุคคล (HR)', 'บริหารจัดการสถิติวันลา ตรวจสอบความยินยอม PDPA และรายงาน')"),
     db.prepare("INSERT OR IGNORE INTO roles (role_id, code, name_th, description) VALUES (3, 'APPROVER', 'ผู้อำนวยการ / หัวหน้ากลุ่มงาน (ผู้อนุมัติ)', 'พิจารณาอนุมัติหรือปฏิเสธคำขอลางานของเจ้าหน้าที่ในสังกัด')"),
     db.prepare("INSERT OR IGNORE INTO roles (role_id, code, name_th, description) VALUES (4, 'EMPLOYEE', 'เจ้าหน้าที่ / นักวิชาการสหกรณ์', 'ยื่นคำขอลางาน ตรวจสอบโควตา และจัดการสิทธิ PDPA ของตนเอง')"),
-    db.prepare("INSERT OR IGNORE INTO leave_types (leave_type_id, code, name_th, name_en, default_days_per_year, is_paid, requires_attachment, min_days_notice, color_hex) VALUES (1, 'vacation', 'ลาพักผ่อน (ประจำปี)', 'Annual Vacation Leave', 10.00, 1, 0, 3, '#155A32')"),
-    db.prepare("INSERT OR IGNORE INTO leave_types (leave_type_id, code, name_th, name_en, default_days_per_year, is_paid, requires_attachment, min_days_notice, color_hex) VALUES (2, 'sick', 'ลาป่วย', 'Sick Leave', 60.00, 1, 1, 0, '#ef4444')"),
-    db.prepare("INSERT OR IGNORE INTO leave_types (leave_type_id, code, name_th, name_en, default_days_per_year, is_paid, requires_attachment, min_days_notice, color_hex) VALUES (3, 'personal', 'ลากิจส่วนตัว', 'Personal Business Leave', 45.00, 1, 0, 1, '#0d9488')"),
-    db.prepare("INSERT OR IGNORE INTO leave_types (leave_type_id, code, name_th, name_en, default_days_per_year, is_paid, requires_attachment, min_days_notice, color_hex) VALUES (4, 'maternity', 'ลาคลอดบุตร', 'Maternity Leave', 90.00, 1, 1, 15, '#ec4899')"),
-    db.prepare("INSERT OR IGNORE INTO leave_types (leave_type_id, code, name_th, name_en, default_days_per_year, is_paid, requires_attachment, min_days_notice, color_hex) VALUES (5, 'ordination', 'ลาอุปสมบท / ประกอบพิธีทางศาสนา', 'Religious / Ordination Leave', 15.00, 1, 1, 30, '#8b5cf6')"),
-    db.prepare("INSERT OR IGNORE INTO leave_types (leave_type_id, code, name_th, name_en, default_days_per_year, is_paid, requires_attachment, min_days_notice, color_hex) VALUES (6, 'military', 'ลารับราชการทหาร', 'Military Service Leave', 60.00, 1, 1, 15, '#64748b')"),
+    ...MASTER_LEAVE_TYPES.map((lt) =>
+      db.prepare('INSERT OR IGNORE INTO leave_types (leave_type_id, code, name_th, name_en, default_days_per_year, is_paid, requires_attachment, min_days_notice, color_hex) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)')
+        .bind(lt.id, lt.code, lt.nameTh, lt.nameEn, lt.defaultDays, lt.isPaid, lt.reqAttach, lt.minNotice, lt.color)
+    ),
   ]).catch(() => { });
 
   // ป้องกันกรณี department_id 1..5 ถูกข้อมูลตัวอย่างเดิมจองไว้ ให้เพิ่มแผนกสหกรณ์ที่ยังไม่มีครบทั้ง 14 แผนก
@@ -4393,6 +4424,17 @@ export async function onRequest(context) {
         await upsertEmployeeQuotaType(env.DB, user.user_id, 2, currentYear, defaultSic, body.sickLimit, body.sickUsed, body.sickRem);
         await upsertEmployeeQuotaType(env.DB, user.user_id, 3, currentYear, defaultPer, body.personalLimit, body.personalUsed, body.personalRem);
         await upsertEmployeeQuotaType(env.DB, user.user_id, 4, currentYear, defaultMat, body.maternityLimit, body.maternityUsed, body.maternityRem);
+        for (const lt of MASTER_LEAVE_TYPES.filter((t) => t.id >= 5)) {
+          const lim = body[`${lt.code}Limit`];
+          const used = body[`${lt.code}Used`];
+          const rem = body[`${lt.code}Rem`];
+          if (lim !== undefined || used !== undefined || rem !== undefined) {
+            const resolved = await resolveOrSeedLeaveType(env.DB, lt.code);
+            if (resolved) {
+              await upsertEmployeeQuotaType(env.DB, user.user_id, resolved.leave_type_id, currentYear, lt.defaultDays, lim, used, rem);
+            }
+          }
+        }
         return jsonResponse({ success: true, message: 'บันทึกโควตาวันลาลง Cloudflare D1 เรียบร้อยแล้ว' });
       }
       return jsonResponse({ success: false, message: 'ไม่พบพนักงานที่ต้องการปรับปรุงโควตา' }, 404);
@@ -4423,29 +4465,22 @@ export async function onRequest(context) {
       const queryEmail = url.searchParams.get('email');
       const queryRole = url.searchParams.get('role');
 
+      const isAdminRequest = Boolean(authUser && authUser.isAdmin);
       let targetUserId = null;
-      let targetUserRole = null;
-      if (queryUserId) {
-        const cleanId = String(queryUserId).replace(/^usr-/, '');
-        if (/^\d+$/.test(cleanId)) targetUserId = Number(cleanId);
-      }
-      if (!targetUserId && (queryEmpCode || queryEmail)) {
-        const u = await env.DB.prepare('SELECT user_id, role_id FROM users WHERE employee_code = ? OR email = ?')
-          .bind(queryEmpCode || '', queryEmail || '').first().catch(() => null);
-        if (u) {
-          targetUserId = u.user_id;
-          targetUserRole = (u.role_id === 1 || u.role_id === 3) ? 'admin' : 'employee';
-        }
-      }
 
-      if (targetUserId && !targetUserRole) {
-        const u = await env.DB.prepare('SELECT role_id FROM users WHERE user_id = ?').bind(targetUserId).first().catch(() => null);
-        if (u && (u.role_id === 1 || u.role_id === 3)) {
-          targetUserRole = 'admin';
+      if (isAdminRequest) {
+        if (queryUserId) {
+          const cleanId = String(queryUserId).replace(/^usr-/, '');
+          if (/^\d+$/.test(cleanId)) targetUserId = Number(cleanId);
         }
+        if (!targetUserId && (queryEmpCode || queryEmail)) {
+          const u = await env.DB.prepare('SELECT user_id FROM users WHERE employee_code = ? OR email = ?')
+            .bind(queryEmpCode || '', queryEmail || '').first().catch(() => null);
+          if (u) targetUserId = u.user_id;
+        }
+      } else {
+        targetUserId = authUser.userId;
       }
-
-      const isAdminRequest = queryRole === 'admin' || queryRole === 'approver' || targetUserRole === 'admin';
 
       let results = [];
       if (isAdminRequest) {
@@ -4564,11 +4599,13 @@ export async function onRequest(context) {
 
       const tempReqNo = `TMP-${Date.now()}-${Math.floor(1000 + Math.random() * 9000)}`;
 
-      // หา leave_type_id จาก code
-      const leaveType = await env.DB.prepare('SELECT leave_type_id, name_th FROM leave_types WHERE code = ?')
-        .bind(typeKey || 'vacation').first().catch(() => null);
-      const typeId = leaveType ? leaveType.leave_type_id : 1;
-      const typeName = leaveType?.name_th || 'ลาพักผ่อน (ประจำปี)';
+      // หา leave_type_id จาก code (seed อัตโนมัติหากเป็นประเภทมาตรฐานที่ยังไม่มีใน DB, ปฏิเสธหากไม่รู้จัก)
+      const leaveType = await resolveOrSeedLeaveType(env.DB, typeKey || 'vacation');
+      if (!leaveType) {
+        return jsonResponse({ success: false, message: `ไม่พบประเภทการลา "${typeKey}" ในระบบ` }, 400);
+      }
+      const typeId = leaveType.leave_type_id;
+      const typeName = leaveType.name_th || 'ลาพักผ่อน (ประจำปี)';
 
       // หา user_id ของเจ้าหน้าที่ผู้ยื่นคำขออย่างปลอดภัย
       let userId = null;
@@ -4662,6 +4699,35 @@ export async function onRequest(context) {
       }
 
       await ensureTableColumns(env.DB, 'leave_requests', SCHEMA_COLUMNS.leave_requests).catch(() => { });
+
+      // ตรวจสอบวันลาทับซ้อนกับคำขอลาเดิมที่ยังใช้งานอยู่ (ยกเว้นรายการที่ไม่อนุมัติหรือยกเลิกแล้ว)
+      const overlappingRes = await env.DB.prepare(`
+        SELECT request_id, request_no, start_date, end_date, total_days, status
+        FROM leave_requests
+        WHERE user_id = ?
+          AND status NOT IN ('rejected', 'cancelled')
+          AND start_date <= ?
+          AND end_date >= ?
+      `).bind(userId, safeEnd, safeStart).all().catch(() => ({ results: [] }));
+      const overlappingRows = overlappingRes?.results || [];
+      if (overlappingRows.length > 0) {
+        const isSameSingleHalfDay =
+          safeStart === safeEnd &&
+          Number(safeDays) === 0.5 &&
+          overlappingRows.length === 1 &&
+          overlappingRows[0].start_date === safeStart &&
+          overlappingRows[0].end_date === safeEnd &&
+          Number(overlappingRows[0].total_days) <= 0.5;
+
+        if (!isSameSingleHalfDay) {
+          const dup = overlappingRows[0];
+          const dupRange = formatThaiDateRangeBE(dup.start_date, dup.end_date, dup.total_days);
+          return jsonResponse({
+            success: false,
+            message: `ช่วงวันที่เลือกทับซ้อนกับคำขอลาเดิมของคุณ (${dup.request_no || `#${dup.request_id}`} วันที่ ${dupRange}) กรุณาตรวจสอบและเลือกวันที่ใหม่`,
+          }, 400);
+        }
+      }
 
       const insertRes = await env.DB.prepare(`
         INSERT INTO leave_requests (
@@ -4798,16 +4864,20 @@ export async function onRequest(context) {
         return jsonResponse({ error: 'ไม่พบคำขอลางานที่ต้องการแก้ไข' }, 404);
       }
 
+      if (!authUser.isAdmin && Number(reqInfo.user_id) !== Number(authUser.userId)) {
+        return jsonResponse({ success: false, message: 'ไม่มีสิทธิ์แก้ไขคำขอลาของผู้อื่น' }, 403);
+      }
+
       const prevTypeId = reqInfo.leave_type_id;
       let typeId = prevTypeId;
       let nextTypeName = reqInfo.type_name || '';
       if (typeKey) {
-        const lt = await env.DB.prepare('SELECT leave_type_id, name_th FROM leave_types WHERE code = ?')
-          .bind(typeKey).first().catch(() => null);
-        if (lt) {
-          typeId = lt.leave_type_id;
-          nextTypeName = lt.name_th || nextTypeName;
+        const lt = await resolveOrSeedLeaveType(env.DB, typeKey);
+        if (!lt) {
+          return jsonResponse({ success: false, message: `ไม่พบประเภทการลา "${typeKey}" ในระบบ` }, 400);
         }
+        typeId = lt.leave_type_id;
+        nextTypeName = lt.name_th || nextTypeName;
       }
 
       const prevDays = Number(reqInfo.total_days || 0);
@@ -4827,10 +4897,9 @@ export async function onRequest(context) {
         reason !== undefined && reason !== null
           ? String(reason)
           : (reqInfo.reason ?? '');
-      const safeNote =
-        note !== undefined && note !== null
-          ? String(note)
-          : (reqInfo.rejection_reason ?? null);
+      const safeNote = authUser.isAdmin
+        ? (note !== undefined && note !== null ? String(note) : (reqInfo.rejection_reason ?? null))
+        : (reqInfo.rejection_reason ?? null);
 
       let nextSubUserId = reqInfo.substitute_user_id ?? null;
       let nextSubName = reqInfo.substitute_name ?? null;
@@ -4841,7 +4910,7 @@ export async function onRequest(context) {
       }
 
       const prevDisplayStatus = mapDbRowToDisplayStatus(reqInfo.status, reqInfo.review_stage);
-      const hasStatusUpdate = status !== undefined && status !== null && String(status).trim() !== '';
+      const hasStatusUpdate = authUser.isAdmin && status !== undefined && status !== null && String(status).trim() !== '';
       const mappedStatus = hasStatusUpdate
         ? mapLeaveStatusToDb(status)
         : mapLeaveStatusToDb(prevDisplayStatus);
@@ -4938,6 +5007,9 @@ export async function onRequest(context) {
       const reqInfo = await findLeaveRequest(env.DB, leaveId);
       let trashId = null;
       if (reqInfo) {
+        if (!authUser.isAdmin && Number(reqInfo.user_id) !== Number(authUser.userId)) {
+          return jsonResponse({ success: false, message: 'ไม่มีสิทธิ์ลบคำขอลาของผู้อื่น' }, 403);
+        }
         await ensureTrashTable(env.DB);
         const fullLeaveMeta = await env.DB.prepare(`
           SELECT
@@ -5200,6 +5272,9 @@ export async function onRequest(context) {
       if (!reqInfo) {
         return jsonResponse({ error: 'ไม่พบคำขอลางานที่ระบุ' }, 404);
       }
+      if (!authUser.isAdmin && Number(reqInfo.user_id) !== Number(authUser.userId)) {
+        return jsonResponse({ success: false, message: 'ไม่มีสิทธิ์ยกเลิกคำขอลาของผู้อื่น' }, 403);
+      }
 
       // ตรวจสอบวันลาวันสุดท้าย: ยกเลิกได้ถึงวันที่ลาวันสุดท้าย (เช่น ลา 25-28 ยกเลิกได้ถึงวันที่ 28)
       const lastLeaveDate = reqInfo.end_date || reqInfo.start_date;
@@ -5246,6 +5321,9 @@ export async function onRequest(context) {
       const reqInfo = await findLeaveRequest(env.DB, leaveId);
       if (!reqInfo) {
         return jsonResponse({ error: 'ไม่พบคำขอลางานที่ต้องการยกเลิก' }, 404);
+      }
+      if (!authUser.isAdmin && Number(reqInfo.user_id) !== Number(authUser.userId)) {
+        return jsonResponse({ success: false, message: 'ไม่มีสิทธิ์ยื่นขอยกเลิกคำขอลาของผู้อื่น' }, 403);
       }
 
       // ตรวจสอบวันลาวันสุดท้าย: ขอยกเลิกได้ถึงวันที่ลาวันสุดท้าย (เช่น ลา 25-28 ยกเลิกได้ถึงวันที่ 28)

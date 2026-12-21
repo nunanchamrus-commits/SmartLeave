@@ -1198,6 +1198,19 @@ export function LeaveProvider({ children }) {
         }
       }
     } catch (err) {
+      if (err?.status === 401 && sessionStorage.getItem('smartleave_auth') === 'true') {
+        sessionStorage.removeItem('smartleave_auth');
+        sessionStorage.removeItem('smartleave_pdpa');
+        sessionStorage.removeItem('smartleave_user');
+        localStorage.removeItem('smartleave_auth');
+        localStorage.removeItem('smartleave_user');
+        localStorage.removeItem('smartleave_token');
+        setCurrentUser(null);
+        setIsAuthenticated(false);
+        setIsPdpaAccepted(false);
+        showToast('เซสชันหมดอายุ กรุณาเข้าสู่ระบบใหม่อีกครั้ง', 'error');
+        return;
+      }
       console.log('[D1 Live Sync Note]: Running in local offline state');
     } finally {
       isFetchingRef.current = false;

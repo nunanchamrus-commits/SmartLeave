@@ -307,12 +307,17 @@ INSERT OR IGNORE INTO departments (department_id, code, name_th, name_en) VALUES
 (5, 'DEP-OPS', 'ฝ่ายปฏิบัติการ', 'Operations');
 
 INSERT OR IGNORE INTO leave_types (leave_type_id, code, name_th, name_en, default_days_per_year, is_paid, requires_attachment, min_days_notice, color_hex) VALUES
-(1, 'vacation', 'ลาพักร้อน (ประจำปี)', 'Annual Vacation Leave', 10.0, 1, 0, 3, '#16a34a'),
-(2, 'sick', 'ลาป่วย', 'Sick Leave', 30.0, 1, 1, 0, '#ef4444'),
-(3, 'personal', 'ลากิจจำเป็น', 'Personal Business Leave', 5.0, 1, 0, 1, '#0d9488'),
-(4, 'maternity', 'ลาคลอดบุตร', 'Maternity Leave', 98.0, 1, 1, 15, '#ec4899'),
-(5, 'ordination', 'ลาอุปสมบท / ประกอบพิธีทางศาสนา', 'Religious / Ordination Leave', 15.0, 1, 1, 30, '#8b5cf6'),
-(6, 'military', 'ลารับราชการทหาร', 'Military Service Leave', 60.0, 1, 1, 15, '#64748b');
+(1, 'vacation', 'ลาพักผ่อน (ประจำปี)', 'Annual Vacation Leave', 10.0, 1, 0, 3, '#155A32'),
+(2, 'sick', 'ลาป่วย', 'Sick Leave', 60.0, 1, 1, 0, '#ef4444'),
+(3, 'personal', 'ลากิจส่วนตัว', 'Personal Business Leave', 45.0, 1, 0, 1, '#0d9488'),
+(4, 'maternity', 'ลาคลอดบุตร', 'Maternity Leave', 90.0, 1, 1, 15, '#ec4899'),
+(5, 'ordination', 'ลาอุปสมบทหรือลาไปประกอบพิธีฮัจย์', 'Religious / Ordination / Hajj Leave', 120.0, 1, 1, 30, '#8b5cf6'),
+(6, 'military', 'ลาเข้ารับการตรวจเลือกหรือเข้ารับการเตรียมพล', 'Military Service Leave', 60.0, 1, 1, 15, '#64748b'),
+(7, 'paternity', 'ลาไปช่วยเหลือภริยาที่คลอดบุตร', 'Paternity Leave', 15.0, 1, 1, 0, '#0ea5e9'),
+(8, 'study', 'ลาไปศึกษา ฝึกอบรม หรือดูงาน', 'Study / Training Leave', 1460.0, 1, 1, 30, '#7c3aed'),
+(9, 'international', 'ลาไปปฏิบัติงานในองค์กรระหว่างประเทศ', 'International Organization Leave', 1460.0, 1, 1, 30, '#2563eb'),
+(10, 'spouse', 'ลาติดตามคู่สมรส', 'Spouse Accompanying Leave', 730.0, 0, 1, 30, '#fb7185'),
+(11, 'rehab', 'ลาไปฟื้นฟูสมรรถภาพด้านอาชีพ', 'Vocational Rehabilitation Leave', 365.0, 1, 1, 0, '#0d9488');
 
 INSERT OR IGNORE INTO pdpa_policies (policy_id, version, title, content_html, is_active, effective_date) VALUES
 (1, 'v1.0', 'นโยบายความเป็นส่วนตัวและสิทธิของเจ้าของข้อมูล (Privacy Notice)', 

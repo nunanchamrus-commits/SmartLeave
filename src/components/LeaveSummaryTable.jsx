@@ -118,7 +118,7 @@ export default function LeaveSummaryTable({ requests = null }) {
       if (r.status === 'อนุมัติ' || r.status === 'approved') approved++;
       else if (r.status === 'ไม่อนุมัติ' || r.status === 'rejected') rejected++;
       else if (r.status === 'อยู่ระหว่างตรวจสอบ' || r.status === 'checking') checking++;
-      else if (r.status === 'ยกเลิกวันลา' || r.status === 'ยกเลิกการลา' || r.cancelStatus === 'approved') cancelled++;
+      else if (r.status === 'ยกเลิกวันลา' || r.status === 'ยกเลิกการลา') cancelled++;
       else pending++;
     });
 
@@ -167,7 +167,7 @@ export default function LeaveSummaryTable({ requests = null }) {
         } else if (statusFilter === 'rejected') {
           if (r.status !== 'ไม่อนุมัติ' && r.status !== 'rejected') return false;
         } else if (statusFilter === 'cancelled') {
-          if (r.status !== 'ยกเลิกวันลา' && r.status !== 'ยกเลิกการลา' && r.cancelStatus !== 'approved') return false;
+          if (r.status !== 'ยกเลิกวันลา' && r.status !== 'ยกเลิกการลา') return false;
         } else if (r.status !== statusFilter) {
           return false;
         }
