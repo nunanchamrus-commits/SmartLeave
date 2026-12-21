@@ -160,6 +160,7 @@ function extractThaiNameFields(user) {
 
 export default function SettingsView() {
   const { currentUser, updateUserProfile, resetToDefault, showToast, changeUserPassword } = useLeave();
+  const isAdminOrApprover = currentUser?.role === 'admin' || currentUser?.role === 'approver';
 
   const initialTh = extractThaiNameFields(currentUser);
   const initialEn = extractEnglishNameFields(currentUser);
@@ -504,12 +505,11 @@ export default function SettingsView() {
 
     const payload = {
       ...formData,
-      yearsOfService: Math.max(0, Number(formData.yearsOfService) || 0),
+      title: formData.title,
+      position: formData.title,
       prefix: chosenPrefix,
       firstName: cleanFn,
       lastName: cleanLn,
-      title: formData.title,
-      position: formData.title,
       id: currentUser?.id,
       raw_id: currentUser?.raw_id,
       userId: currentUser?.raw_id || currentUser?.userId,
@@ -518,6 +518,20 @@ export default function SettingsView() {
       email: cleanEmail,
       name: fullThaiName || formData.name,
     };
+
+    if (isAdminOrApprover) {
+      payload.yearsOfService = Math.max(0, Number(formData.yearsOfService) || 0);
+    } else {
+      delete payload.gender;
+      delete payload.employmentType;
+      delete payload.yearsOfService;
+      delete payload.years_of_service;
+      delete payload.hireDate;
+      delete payload.hire_date;
+      delete payload.role;
+      delete payload.roleId;
+      delete payload.role_id;
+    }
 
     if (updateUserProfile) {
       setIsSavingProfile(true);
@@ -953,13 +967,13 @@ export default function SettingsView() {
                           let newGender = formData.gender;
                           let newPrefixEn = formData.prefixEn;
                           if (choice === 'นาย') {
-                            newGender = 'ชาย';
+                            if (isAdminOrApprover) newGender = 'ชาย';
                             newPrefixEn = 'Mr.';
                           } else if (choice === 'นาง') {
-                            newGender = 'หญิง';
+                            if (isAdminOrApprover) newGender = 'หญิง';
                             newPrefixEn = 'Mrs.';
                           } else if (choice === 'นางสาว') {
-                            newGender = 'หญิง';
+                            if (isAdminOrApprover) newGender = 'หญิง';
                             newPrefixEn = 'Miss';
                           }
                           const newFullName = `${newPrefix}${formData.firstName || ''} ${formData.lastName || ''}`.trim();
@@ -1055,6 +1069,9 @@ export default function SettingsView() {
               <div>
                 <label className="block font-semibold text-slate-700 mb-1">
                   เพศ (Gender) <span className="text-rose-500">*</span>
+                  {!isAdminOrApprover && (
+                    <span className="ml-2 text-[11px] font-normal text-slate-400">(แก้ไขได้โดยผู้ดูแลระบบเท่านั้น)</span>
+                  )}
                 </label>
                 <div className="flex items-center space-x-2">
                   {[
@@ -1064,8 +1081,13 @@ export default function SettingsView() {
                     <button
                       key={g.value}
                       type="button"
-                      onClick={() => updateFormField({ ...formData, gender: g.value })}
-                      className={`flex-1 py-2.5 px-2 rounded-xl text-xs font-semibold border transition-all text-center cursor-pointer ${formData.gender === g.value
+                      disabled={!isAdminOrApprover}
+                      onClick={() => {
+                        if (isAdminOrApprover) updateFormField({ ...formData, gender: g.value });
+                      }}
+                      className={`flex-1 py-2.5 px-2 rounded-xl text-xs font-semibold border transition-all text-center ${
+                        !isAdminOrApprover ? 'cursor-not-allowed opacity-70' : 'cursor-pointer'
+                      } ${formData.gender === g.value
                         ? 'bg-[#2F855A] text-white border-[#2F855A] shadow-xs'
                         : 'bg-slate-50 text-slate-600 border-slate-200 hover:bg-slate-100'
                         }`}
@@ -1148,11 +1170,19 @@ export default function SettingsView() {
                 <div>
                   <label className="block font-semibold text-slate-700 mb-1">
                     ประเภทการจ้างงาน
+                    {!isAdminOrApprover && (
+                      <span className="ml-1.5 text-[11px] font-normal text-slate-400">(แก้ไขได้โดยผู้ดูแลระบบเท่านั้น)</span>
+                    )}
                   </label>
                   <select
                     value={formData.employmentType}
-                    onChange={(e) => setFormData({ ...formData, employmentType: e.target.value })}
-                    className="w-full px-3.5 py-2.5 bg-slate-50 border border-slate-200 rounded-xl outline-none focus:bg-white focus:ring-2 focus:ring-emerald-500/20 focus:border-emerald-600 text-slate-800 transition-all cursor-pointer"
+                    disabled={!isAdminOrApprover}
+                    onChange={(e) => {
+                      if (isAdminOrApprover) setFormData({ ...formData, employmentType: e.target.value });
+                    }}
+                    className={`w-full px-3.5 py-2.5 bg-slate-50 border border-slate-200 rounded-xl outline-none focus:bg-white focus:ring-2 focus:ring-emerald-500/20 focus:border-emerald-600 text-slate-800 transition-all ${
+                      !isAdminOrApprover ? 'cursor-not-allowed opacity-70' : 'cursor-pointer'
+                    }`}
                   >
                     <option value="ข้าราชการ">ข้าราชการ</option>
                     <option value="ลูกจ้างประจำ">ลูกจ้างประจำ</option>
@@ -1163,6 +1193,9 @@ export default function SettingsView() {
                 <div>
                   <label className="block font-semibold text-slate-700 mb-1">
                     อายุงาน (ปี)
+                    {!isAdminOrApprover && (
+                      <span className="ml-1.5 text-[11px] font-normal text-slate-400">(แก้ไขได้โดยผู้ดูแลระบบเท่านั้น)</span>
+                    )}
                   </label>
                   <div className="relative">
                     <Clock className="w-4 h-4 text-slate-400 absolute left-3.5 top-3 pointer-events-none" />
@@ -1171,9 +1204,14 @@ export default function SettingsView() {
                       min="0"
                       max="60"
                       step="1"
+                      disabled={!isAdminOrApprover}
                       value={formData.yearsOfService}
-                      onChange={(e) => setFormData({ ...formData, yearsOfService: e.target.value })}
-                      className="w-full pl-10 pr-10 py-2.5 bg-slate-50 border border-slate-200 rounded-xl outline-none focus:bg-white focus:ring-2 focus:ring-emerald-500/20 focus:border-emerald-600 text-slate-800 transition-all"
+                      onChange={(e) => {
+                        if (isAdminOrApprover) setFormData({ ...formData, yearsOfService: e.target.value });
+                      }}
+                      className={`w-full pl-10 pr-10 py-2.5 bg-slate-50 border border-slate-200 rounded-xl outline-none focus:bg-white focus:ring-2 focus:ring-emerald-500/20 focus:border-emerald-600 text-slate-800 transition-all ${
+                        !isAdminOrApprover ? 'cursor-not-allowed opacity-70' : ''
+                      }`}
                       placeholder="เช่น 0, 5, 12"
                     />
                     <span className="absolute right-3.5 top-3 text-xs text-slate-400 pointer-events-none">ปี</span>

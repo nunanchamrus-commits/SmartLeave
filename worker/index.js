@@ -2471,6 +2471,28 @@ async function verifyAuthToken(token, env) {
   }
 }
 
+function isValidIsoDate(str) {
+  if (typeof str !== 'string') return false;
+  const trimmed = str.trim();
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(trimmed)) return false;
+  const [y, m, d] = trimmed.split('-').map(Number);
+  if (m < 1 || m > 12 || d < 1 || d > 31) return false;
+  const dt = new Date(Date.UTC(y, m - 1, d));
+  return dt.getUTCFullYear() === y && dt.getUTCMonth() === m - 1 && dt.getUTCDate() === d;
+}
+
+function isSafeAttachmentUrl(url) {
+  if (url === null || url === undefined) return true;
+  if (typeof url !== 'string') return false;
+  const trimmed = url.trim();
+  if (trimmed === '') return true;
+  const lower = trimmed.toLowerCase();
+  if (lower.startsWith('https://') || lower.startsWith('http://')) return true;
+  if (lower.startsWith('data:application/pdf;base64,')) return true;
+  if (/^data:image\/(png|jpeg|jpg|webp|gif);base64,/i.test(trimmed)) return true;
+  return false;
+}
+
 async function getAuthUser(request, env) {
   const authHeader = request.headers.get('Authorization') || '';
   const token = authHeader.replace(/^Bearer\s+/i, '').trim();
@@ -2660,7 +2682,8 @@ export async function onRequest(context) {
       (path === '/employees' && method === 'POST') ||
       (path.match(/^\/employees\/([^/]+)$/) && (method === 'PUT' || method === 'POST' || method === 'DELETE')) ||
       (path.match(/^\/employees\/([^/]+)\/quotas$/) && (method === 'PUT' || method === 'POST')) ||
-      (path.match(/^\/leaves\/([^/]+)\/(status|approve|reject|cancel-approve|cancel-reject)$/) && method === 'POST') ||
+      (path.match(/^\/leaves\/([^/]+)$/) && (method === 'PUT' || method === 'PATCH' || method === 'DELETE')) ||
+      (path.match(/^\/leaves\/([^/]+)\/(status|approve|reject|cancel|cancel-approve|cancel-reject)$/) && method === 'POST') ||
       (path === '/settings/holidays' && method === 'POST') ||
       (path === '/settings/pdf-layouts' && method === 'POST') ||
       path === '/settings/email-config' ||
@@ -3145,20 +3168,6 @@ export async function onRequest(context) {
       });
 
       if (!matchingOtpRow) {
-        // ไม่ตรงกับ OTP ใดๆ ของอีเมลนี้เลย -> ตรวจสอบว่าผู้ใช้เผลอกรอก OTP ของอีเมลอื่นที่สร้างไว้หรือไม่
-        const otherEmailRow = await env.DB.prepare(
-          `SELECT email FROM password_reset_otps 
-           WHERE (TRIM(CAST(otp_code AS TEXT)) = ? OR otp_code = ?) 
-           ORDER BY rowid DESC LIMIT 1`
-        ).bind(cleanOtp, Number(cleanOtp) || 0).first().catch(() => null);
-
-        if (otherEmailRow && otherEmailRow.email && otherEmailRow.email.trim().toLowerCase() !== cleanEmail) {
-          return jsonResponse({
-            success: false,
-            message: `รหัส OTP นี้ถูกสร้างขึ้นสำหรับอีเมล "${otherEmailRow.email}" แต่คุณกำลังยืนยันด้วยอีเมล "${cleanEmail}" (อีเมลไม่ตรงกัน)`,
-          }, 400);
-        }
-
         return jsonResponse({
           success: false,
           message: 'รหัส OTP 6 หลักไม่ถูกต้อง กรุณาตรวจสอบรหัสล่าสุดจากอีเมลของคุณอีกครั้ง',
@@ -3261,21 +3270,26 @@ export async function onRequest(context) {
       const hashedNewPassword = await hashPassword(newPassword.trim());
 
       let updateResult = null;
-      if (userId) {
-        const cleanId = String(userId).replace(/^usr-/, '');
-        if (/^\d+$/.test(cleanId)) {
-          updateResult = await env.DB.prepare("UPDATE users SET password_hash = ?, updated_at = datetime('now', 'localtime') WHERE user_id = ?")
-            .bind(hashedNewPassword, Number(cleanId)).run().catch(() => null);
+      if (isAdminReset && !otp) {
+        if (userId) {
+          const cleanId = String(userId).replace(/^usr-/, '');
+          if (/^\d+$/.test(cleanId)) {
+            updateResult = await env.DB.prepare("UPDATE users SET password_hash = ?, updated_at = datetime('now', 'localtime') WHERE user_id = ?")
+              .bind(hashedNewPassword, Number(cleanId)).run().catch(() => null);
+          }
+          if (!updateResult || updateResult.meta?.changes === 0) {
+            updateResult = await env.DB.prepare("UPDATE users SET password_hash = ?, updated_at = datetime('now', 'localtime') WHERE employee_code = ?")
+              .bind(hashedNewPassword, String(userId).trim()).run().catch(() => null);
+          }
         }
-        if (!updateResult || updateResult.meta?.changes === 0) {
-          updateResult = await env.DB.prepare("UPDATE users SET password_hash = ?, updated_at = datetime('now', 'localtime') WHERE employee_code = ?")
-            .bind(hashedNewPassword, String(userId).trim()).run().catch(() => null);
+        if ((!updateResult || updateResult.meta?.changes === 0) && email) {
+          updateResult = await env.DB.prepare("UPDATE users SET password_hash = ?, updated_at = datetime('now', 'localtime') WHERE LOWER(TRIM(email)) = ?")
+            .bind(hashedNewPassword, String(email).trim().toLowerCase()).run().catch(() => null);
         }
-      }
-
-      if ((!updateResult || updateResult.meta?.changes === 0) && email) {
-        updateResult = await env.DB.prepare("UPDATE users SET password_hash = ?, updated_at = datetime('now', 'localtime') WHERE LOWER(email) = LOWER(?)")
-          .bind(hashedNewPassword, email.trim()).run().catch(() => null);
+      } else {
+        // บังคับความปลอดภัย: เมื่อรีเซ็ตด้วย OTP ต้องเปลี่ยนรหัสผ่านเฉพาะบัญชีที่มีอีเมลตรงกับ OTP เท่านั้น (ไม่สนใจ body.userId)
+        updateResult = await env.DB.prepare("UPDATE users SET password_hash = ?, updated_at = datetime('now', 'localtime') WHERE LOWER(TRIM(email)) = ?")
+          .bind(hashedNewPassword, String(email).trim().toLowerCase()).run().catch(() => null);
       }
 
       if (!updateResult || updateResult.meta?.changes === 0) {
@@ -3657,6 +3671,22 @@ export async function onRequest(context) {
       const empType = employmentType || 'ข้าราชการ';
       const rawRegHireDate = body.hireDate ?? body.hire_date;
       const userHireDate = (typeof rawRegHireDate === 'string' && rawRegHireDate.trim()) ? rawRegHireDate.trim() : null;
+
+      // ตรวจสอบความถูกต้องของข้อมูลสมัครสมาชิก
+      if (typeof password !== 'string' || password.trim().length < 8) {
+        return jsonResponse({ success: false, message: 'รหัสผ่านต้องมีความยาวอย่างน้อย 8 ตัวอักษร' }, 400);
+      }
+      const rawRegEmail = typeof email === 'string' ? email.trim() : '';
+      if (!rawRegEmail || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(rawRegEmail)) {
+        return jsonResponse({ success: false, message: 'กรุณาระบุรูปแบบอีเมลให้ถูกต้อง' }, 400);
+      }
+      if (!firstName && !rawThai && !firstNameEn && !englishName) {
+        return jsonResponse({ success: false, message: 'กรุณาระบุชื่อผู้ใช้งาน' }, 400);
+      }
+      if (userHireDate && !isValidIsoDate(userHireDate)) {
+        return jsonResponse({ success: false, message: 'รูปแบบวันที่เริ่มงานไม่ถูกต้อง (ต้องเป็น YYYY-MM-DD)' }, 400);
+      }
+
       const userYearsOfService = resolveUserYearsOfService(userHireDate, yearsOfService ?? years_of_service ?? 0);
       const jobPosition = resolvePositionValue(title, position, 'เจ้าหน้าที่สหกรณ์');
       const avatarUrl = 'https://i.pinimg.com/736x/f5/47/d8/f547d800625af9056d62efe8969aeea0.jpg';
@@ -3669,7 +3699,7 @@ export async function onRequest(context) {
         finalEmpCode = `EMP-${Date.now().toString().slice(-4)}${Math.floor(10 + Math.random() * 90)}`;
       }
 
-      const regEmail = (email && email.trim()) ? email.trim() : `${finalEmpCode.toLowerCase()}@smartleave.com`;
+      const regEmail = rawRegEmail;
 
       // ตรวจสอบความซ้ำซ้อนของอีเมลในฐานข้อมูล
       const existingEmail = await env.DB.prepare('SELECT user_id, email FROM users WHERE LOWER(email) = LOWER(?)')
@@ -3843,8 +3873,22 @@ export async function onRequest(context) {
         const displayStatus = mapDbRowToDisplayStatus(row.dbStatus, row.reviewStage);
         const { dbStatus, reviewStage, ...rest } = row;
         const cancelDatesArr = parseCancelDatesList(rest.cancelDates, rest.cancelStartDate, rest.cancelEndDate);
+        const isOwnOrAdmin = authUser.isAdmin || Number(rest.user_id ?? rest.userId) === Number(authUser.userId);
         return {
           ...rest,
+          ...(isOwnOrAdmin
+            ? {}
+            : {
+                reason: '',
+                note: '',
+                attachmentUrl: '',
+                attachmentName: '',
+                attachment: '',
+                cancelReason: '',
+                cancelRemark: '',
+                cancelAttachmentUrl: '',
+                cancelAttachmentName: '',
+              }),
           cancelDates: cancelDatesArr,
           cancelDateRange: formatCancelDatesBEWorker(cancelDatesArr, rest.cancelStartDate, rest.cancelEndDate, rest.cancelDays),
           dateRange: formatThaiDateRangeBE(rest.startDate, rest.endDate, rest.days) || rest.dateRange,
@@ -4022,6 +4066,39 @@ export async function onRequest(context) {
             extraFields[`${code}Used`] = fallbackUsed;
             extraFields[`${code}Rem`] = Math.max(0, meta.defaultLimit - fallbackUsed);
           }
+        }
+
+        const isOwnOrAdmin = authUser.isAdmin || Number(row.raw_id) === Number(authUser.userId);
+        if (!isOwnOrAdmin) {
+          const maskedExtra = {};
+          for (const code of Object.keys(EXTRA_QUOTA_DEFAULTS)) {
+            maskedExtra[`${code}Limit`] = 0;
+            maskedExtra[`${code}Used`] = 0;
+            maskedExtra[`${code}Rem`] = 0;
+          }
+          return {
+            ...row,
+            ...maskedExtra,
+            phone: '',
+            email: '',
+            hireDate: '',
+            yearsOfService: 0,
+            vacationLimit: 0,
+            vacationUsed: 0,
+            vacationRem: 0,
+            personalLimit: 0,
+            personalUsed: 0,
+            personalRem: 0,
+            sickLimit: 0,
+            sickUsed: 0,
+            sickRem: 0,
+            maternityLimit: 0,
+            maternityUsed: 0,
+            maternityRem: 0,
+            prefix: pfx,
+            firstName: cleanFn,
+            name: cleanName,
+          };
         }
 
         return {
@@ -4484,7 +4561,13 @@ export async function onRequest(context) {
         user = await env.DB.prepare('SELECT user_id FROM users WHERE LOWER(employee_code) = LOWER(?) OR LOWER(email) = LOWER(?) LIMIT 1')
           .bind(qEmpId || '', qEmail || '').first().catch(() => null);
       }
-      if (!user) {
+
+      if (!authUser.isAdmin) {
+        if ((qUserId || qEmpId || qEmail) && (!user || Number(user.user_id) !== Number(authUser.userId))) {
+          return jsonResponse({ success: false, message: 'ไม่มีสิทธิ์ดูโควตาวันลาของผู้อื่น' }, 403);
+        }
+        user = { user_id: authUser.userId };
+      } else if (!user) {
         return jsonResponse([]);
       }
       const userId = user.user_id;
@@ -4680,6 +4763,16 @@ export async function onRequest(context) {
       const idMatch = path.match(/^\/notifications\/([^/]+)\/read$/);
       const notifId = idMatch[1];
       const cleanNumId = notifId.replace(/^notif-admin-/, '').replace(/^notif-user-/, '').replace(/^notif-/, '');
+      if (!authUser.isAdmin) {
+        const targetIdStr = /^\d+$/.test(notifId) ? notifId : (/^\d+$/.test(cleanNumId) ? cleanNumId : '');
+        if (!targetIdStr) {
+          return jsonResponse({ success: false, message: 'รหัสการแจ้งเตือนไม่ถูกต้อง' }, 400);
+        }
+        await env.DB.prepare(
+          "UPDATE notifications SET is_read = 1 WHERE notification_id = ? AND user_id = ? AND (target_role IS NULL OR target_role != 'admin')"
+        ).bind(Number(targetIdStr), authUser.userId).run().catch(() => { });
+        return jsonResponse({ success: true });
+      }
       if (/^\d+$/.test(notifId)) {
         await env.DB.prepare('UPDATE notifications SET is_read = 1 WHERE notification_id = ?').bind(Number(notifId)).run().catch(() => { });
       } else if (/^\d+$/.test(cleanNumId)) {
@@ -4759,7 +4852,10 @@ export async function onRequest(context) {
       const safeStart = startDate ? String(startDate).trim() : todayStr;
       const safeEnd = endDate ? String(endDate).trim() : safeStart;
 
-      // ตรวจสอบช่วงวันที่และจำนวนวันลาอย่างเข้มงวด
+      // ตรวจสอบรูปแบบวันที่ ช่วงวันที่ และจำนวนวันลาอย่างเข้มงวด
+      if (!isValidIsoDate(safeStart) || !isValidIsoDate(safeEnd)) {
+        return jsonResponse({ success: false, message: 'รูปแบบวันที่ไม่ถูกต้อง (ต้องเป็น YYYY-MM-DD)' }, 400);
+      }
       if (safeEnd < safeStart) {
         return jsonResponse({ success: false, message: 'วันที่สิ้นสุดต้องไม่น้อยกว่าวันที่เริ่มต้น' }, 400);
       }
@@ -4780,12 +4876,14 @@ export async function onRequest(context) {
         }
       }
 
-      // ตรวจสอบสิทธิ์ตามเพศ
+      // ตรวจสอบสิทธิ์ตามเพศ (ยึด gender ที่ระบุใน DB เป็นหลัก)
+      const rawTargetGender = String(targetUser.gender || '').trim().toLowerCase();
       const targetIsMale =
-        targetUser.gender === 'ชาย' ||
-        String(targetUser.gender || '').toLowerCase() === 'male' ||
-        String(targetUser.prefix || '').includes('นาย') ||
-        /\bMr\./i.test(String(targetUser.english_name || ''));
+        rawTargetGender === 'ชาย' || rawTargetGender === 'male'
+          ? true
+          : (rawTargetGender === 'หญิง' || rawTargetGender === 'female'
+            ? false
+            : (String(targetUser.prefix || '').includes('นาย') || /\bMr\./i.test(String(targetUser.english_name || ''))));
       if (normalizedTypeCode === 'maternity' && targetIsMale) {
         return jsonResponse({ success: false, message: 'ลาคลอดบุตรใช้ได้เฉพาะเจ้าหน้าที่หญิงเท่านั้น' }, 400);
       }
@@ -4824,6 +4922,23 @@ export async function onRequest(context) {
             message: `วันลาคงเหลือไม่เพียงพอ (ขอลา ${safeDays} วัน แต่คงเหลือ ${remainingQuota} วัน)`,
           }, 400);
         }
+
+        // ตรวจสอบรวมคำขอลาที่รออนุมัติ (pending) ในปีงบประมาณเดียวกัน เพื่อป้องกันการยื่นเกินโควตา
+        const pendingRowsRes = await env.DB.prepare(
+          "SELECT start_date, total_days FROM leave_requests WHERE user_id = ? AND leave_type_id = ? AND status = 'pending'"
+        ).bind(userId, typeId).all().catch(() => ({ results: [] }));
+        let existingPendingDays = 0;
+        for (const pRow of (pendingRowsRes?.results || [])) {
+          if (extractFiscalYear(pRow.start_date) === reqFiscalYear) {
+            existingPendingDays += Number(pRow.total_days || 0);
+          }
+        }
+        if (safeDays + existingPendingDays > remainingQuota) {
+          return jsonResponse({
+            success: false,
+            message: `วันลาคงเหลือไม่เพียงพอเมื่อรวมคำขอที่รอพิจารณา (ขอลา ${safeDays} วัน + รอพิจารณา ${existingPendingDays} วัน แต่คงเหลือ ${remainingQuota} วัน)`,
+          }, 400);
+        }
       }
 
       const safeReason = reason !== undefined && reason !== null ? String(reason) : '';
@@ -4838,6 +4953,10 @@ export async function onRequest(context) {
       const safeAttachmentName = (typeof attachmentName === 'string' && attachmentName.trim())
         ? attachmentName.trim()
         : ((typeof attachment === 'string' && !attachment.startsWith('data:')) ? attachment.trim() : null);
+
+      if (!isSafeAttachmentUrl(safeAttachmentUrl)) {
+        return jsonResponse({ success: false, message: 'รูปแบบไฟล์แนบหรือ URL ไม่ปลอดภัยหรือไม่รองรับ' }, 400);
+      }
 
       if (normalizedTypeCode === 'sick' && safeDays >= 3 && !safeAttachmentUrl && !safeAttachmentName) {
         return jsonResponse({ success: false, message: 'หากลาป่วย3วันขึ้นไปต้องแนบใบรับรองแพทย์' }, 400);
@@ -5068,8 +5187,72 @@ export async function onRequest(context) {
       if (!Number.isFinite(parsedDays) || parsedDays <= 0) {
         return jsonResponse({ success: false, message: 'จำนวนวันลาต้องมากกว่า 0 วัน' }, 400);
       }
+      if (!isValidIsoDate(safeStart) || !isValidIsoDate(safeEnd)) {
+        return jsonResponse({ success: false, message: 'รูปแบบวันที่ไม่ถูกต้อง (ต้องเป็น YYYY-MM-DD)' }, 400);
+      }
       if (safeEnd < safeStart) {
         return jsonResponse({ success: false, message: 'วันที่สิ้นสุดต้องไม่น้อยกว่าวันที่เริ่มต้น' }, 400);
+      }
+
+      // ตรวจสอบกฎประเภทการลา (ครึ่งวัน / เพศ / ช่วงวันทับซ้อน)
+      const ltRowForEdit = await env.DB.prepare('SELECT code FROM leave_types WHERE leave_type_id = ? LIMIT 1')
+        .bind(typeId).first().catch(() => null);
+      const nextTypeCode = String(typeKey || ltRowForEdit?.code || 'vacation').toLowerCase();
+
+      if (!['vacation', 'personal', 'sick'].includes(nextTypeCode)) {
+        if (parsedDays < 1 || parsedDays % 1 !== 0) {
+          return jsonResponse({
+            success: false,
+            message: 'ประเภทการลานี้ไม่สามารถลาครึ่งวันได้ ต้องเป็นจำนวนเต็มวันเท่านั้น (อนุญาตเฉพาะลาพักผ่อน ลากิจ ลาป่วย)',
+          }, 400);
+        }
+      }
+
+      const editTargetUser = await env.DB.prepare(
+        'SELECT gender, prefix, english_name FROM users WHERE user_id = ? LIMIT 1'
+      ).bind(reqInfo.user_id).first().catch(() => null);
+      if (editTargetUser) {
+        const rawEditGender = String(editTargetUser.gender || '').trim().toLowerCase();
+        const targetIsMale =
+          rawEditGender === 'ชาย' || rawEditGender === 'male'
+            ? true
+            : (rawEditGender === 'หญิง' || rawEditGender === 'female'
+              ? false
+              : (String(editTargetUser.prefix || '').includes('นาย') || /\bMr\./i.test(String(editTargetUser.english_name || ''))));
+        if (nextTypeCode === 'maternity' && targetIsMale) {
+          return jsonResponse({ success: false, message: 'ลาคลอดบุตรใช้ได้เฉพาะเจ้าหน้าที่หญิงเท่านั้น' }, 400);
+        }
+        if (['paternity', 'ordination', 'military'].includes(nextTypeCode) && !targetIsMale) {
+          return jsonResponse({ success: false, message: 'ประเภทการลานี้ใช้ได้เฉพาะเจ้าหน้าที่ชายเท่านั้น' }, 400);
+        }
+      }
+
+      const editOverlapRes = await env.DB.prepare(`
+        SELECT request_id, request_no, start_date, end_date, total_days, status
+        FROM leave_requests
+        WHERE user_id = ?
+          AND request_id != ?
+          AND status NOT IN ('rejected', 'cancelled')
+          AND start_date <= ?
+          AND end_date >= ?
+      `).bind(reqInfo.user_id, reqInfo.request_id, safeEnd, safeStart).all().catch(() => ({ results: [] }));
+      const editOverlapRows = editOverlapRes?.results || [];
+      if (editOverlapRows.length > 0) {
+        const isSameSingleHalfDay =
+          safeStart === safeEnd &&
+          Number(parsedDays) === 0.5 &&
+          editOverlapRows.length === 1 &&
+          editOverlapRows[0].start_date === safeStart &&
+          editOverlapRows[0].end_date === safeEnd &&
+          Number(editOverlapRows[0].total_days) <= 0.5;
+        if (!isSameSingleHalfDay) {
+          const dup = editOverlapRows[0];
+          const dupRange = formatThaiDateRangeBE(dup.start_date, dup.end_date, dup.total_days);
+          return jsonResponse({
+            success: false,
+            message: `ช่วงวันที่เลือกทับซ้อนกับคำขอลาเดิม (${dup.request_no || `#${dup.request_id}`} วันที่ ${dupRange})`,
+          }, 400);
+        }
       }
       const safeReason =
         reason !== undefined && reason !== null
@@ -5102,6 +5285,10 @@ export async function onRequest(context) {
       else if (attachment !== undefined && typeof attachment === 'string' && attachment.startsWith('data:')) nextAttachmentUrl = attachment.trim();
       if (attachmentName !== undefined) nextAttachmentName = (typeof attachmentName === 'string' && attachmentName.trim()) ? attachmentName.trim() : null;
       else if (attachment !== undefined && typeof attachment === 'string' && !attachment.startsWith('data:')) nextAttachmentName = attachment.trim();
+
+      if (!isSafeAttachmentUrl(nextAttachmentUrl)) {
+        return jsonResponse({ success: false, message: 'รูปแบบไฟล์แนบหรือ URL ไม่ปลอดภัยหรือไม่รองรับ' }, 400);
+      }
 
       await env.DB.prepare(`
         UPDATE leave_requests
@@ -5468,6 +5655,9 @@ export async function onRequest(context) {
       }
 
       const prevDisplayStatus = mapDbRowToDisplayStatus(reqInfo.status, reqInfo.review_stage);
+      if (reqInfo.status === 'cancelled' || prevDisplayStatus === 'ยกเลิกวันลา') {
+        return jsonResponse({ success: false, message: 'คำขอนี้ถูกยกเลิกไปแล้ว' }, 400);
+      }
       const wasApproved = prevDisplayStatus === 'อนุมัติ';
 
       await env.DB.prepare(`
@@ -5508,6 +5698,19 @@ export async function onRequest(context) {
         return jsonResponse({ success: false, message: 'ไม่มีสิทธิ์ยื่นขอยกเลิกคำขอลาของผู้อื่น' }, 403);
       }
 
+      if (reqInfo.status === 'cancelled') {
+        return jsonResponse({ success: false, message: 'ไม่สามารถยื่นขอยกเลิกคำขอที่ถูกยกเลิกไปแล้ว' }, 400);
+      }
+      if (reqInfo.status === 'rejected') {
+        return jsonResponse({ success: false, message: 'ไม่สามารถยื่นขอยกเลิกคำขอที่ไม่ได้รับอนุมัติ' }, 400);
+      }
+      if (reqInfo.cancel_status === 'pending') {
+        return jsonResponse({ success: false, message: 'คำขอนี้มีคำขอยกเลิกที่อยู่ระหว่างรอพิจารณาอยู่แล้ว' }, 400);
+      }
+      if (!isSafeAttachmentUrl(cancelAttachmentUrl)) {
+        return jsonResponse({ success: false, message: 'รูปแบบไฟล์แนบหรือ URL ไม่ปลอดภัยหรือไม่รองรับ' }, 400);
+      }
+
       // ตรวจสอบวันลาวันสุดท้าย: ขอยกเลิกได้ถึงวันที่ลาวันสุดท้าย (เช่น ลา 25-28 ยกเลิกได้ถึงวันที่ 28)
       const lastLeaveDate = reqInfo.end_date || reqInfo.start_date;
       const todayThai = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Bangkok' }).format(new Date());
@@ -5517,12 +5720,27 @@ export async function onRequest(context) {
         }, 400);
       }
 
+      if (body.cancelStartDate && (!isValidIsoDate(String(body.cancelStartDate)) || String(body.cancelStartDate).trim() < reqInfo.start_date || String(body.cancelStartDate).trim() > reqInfo.end_date)) {
+        return jsonResponse({ success: false, message: 'วันที่เริ่มต้นที่ขอยกเลิกไม่อยู่ในช่วงวันที่ลาของคำขอนี้ หรือรูปแบบวันที่ไม่ถูกต้อง' }, 400);
+      }
+      if (body.cancelEndDate && (!isValidIsoDate(String(body.cancelEndDate)) || String(body.cancelEndDate).trim() < reqInfo.start_date || String(body.cancelEndDate).trim() > reqInfo.end_date)) {
+        return jsonResponse({ success: false, message: 'วันที่สิ้นสุดที่ขอยกเลิกไม่อยู่ในช่วงวันที่ลาของคำขอนี้ หรือรูปแบบวันที่ไม่ถูกต้อง' }, 400);
+      }
+
       const origDays = Number(reqInfo.total_days || 1);
       const rawDates = parseCancelDatesList(body.cancelDates, body.cancelStartDate || reqInfo.start_date, body.cancelEndDate || reqInfo.end_date);
+      for (const cd of rawDates) {
+        if (!isValidIsoDate(cd) || cd < reqInfo.start_date || cd > reqInfo.end_date) {
+          return jsonResponse({ success: false, message: 'วันที่ขอยกเลิกไม่อยู่ในช่วงวันที่ลาของคำขอนี้ หรือรูปแบบวันที่ไม่ถูกต้อง' }, 400);
+        }
+      }
       const safeCancelStart = rawDates.length > 0 ? rawDates[0] : (body.cancelStartDate || reqInfo.start_date);
       const safeCancelEnd = rawDates.length > 0 ? rawDates[rawDates.length - 1] : (body.cancelEndDate || reqInfo.end_date);
       const parsedCancelDays = Number(body.cancelDays);
-      const safeCancelDays = Number.isFinite(parsedCancelDays) && parsedCancelDays > 0
+      if (body.cancelDays !== undefined && body.cancelDays !== null && (!Number.isFinite(parsedCancelDays) || parsedCancelDays <= 0 || parsedCancelDays > origDays)) {
+        return jsonResponse({ success: false, message: 'จำนวนวันที่ขอยกเลิกไม่ถูกต้อง' }, 400);
+      }
+      const safeCancelDays = body.cancelDays !== undefined && body.cancelDays !== null && Number.isFinite(parsedCancelDays) && parsedCancelDays > 0
         ? Math.min(origDays, parsedCancelDays)
         : (origDays === 0.5 ? 0.5 : (rawDates.length > 0 ? Math.min(origDays, rawDates.length) : origDays));
       const cancelDatesJson = rawDates.length > 0 ? JSON.stringify(rawDates) : null;
@@ -5611,6 +5829,9 @@ export async function onRequest(context) {
       const reqInfo = await findLeaveRequest(env.DB, leaveId);
       if (!reqInfo) {
         return jsonResponse({ error: 'ไม่พบคำขอลางานที่ระบุ' }, 404);
+      }
+      if (reqInfo.cancel_status !== 'pending' || reqInfo.status === 'cancelled') {
+        return jsonResponse({ success: false, message: 'คำขอนี้ไม่ได้อยู่ในสถานะรอพิจารณาการยกเลิก หรือดำเนินการไปแล้ว' }, 400);
       }
 
       const prevDisplayStatus = mapDbRowToDisplayStatus(reqInfo.status, reqInfo.review_stage);
@@ -5723,6 +5944,9 @@ export async function onRequest(context) {
       if (!reqInfo) {
         return jsonResponse({ error: 'ไม่พบคำขอลางานที่ระบุ' }, 404);
       }
+      if (reqInfo.cancel_status !== 'pending') {
+        return jsonResponse({ success: false, message: 'คำขอนี้ไม่ได้อยู่ในสถานะรอพิจารณาการยกเลิก หรือดำเนินการไปแล้ว' }, 400);
+      }
 
       await env.DB.prepare(`
         UPDATE leave_requests
@@ -5782,6 +6006,24 @@ export async function onRequest(context) {
         if (u) targetUserId = u.user_id;
       }
 
+      if (!authUser.isAdmin) {
+        const hasOtherIdentifier = Boolean(userId || email || employeeId);
+        if (hasOtherIdentifier) {
+          if (targetUserId && Number(targetUserId) !== Number(authUser.userId)) {
+            return jsonResponse({ success: false, message: 'ไม่มีสิทธิ์บันทึกความยินยอม PDPA แทนผู้อื่น' }, 403);
+          }
+          if (userId && !targetUserId) {
+            return jsonResponse({ success: false, message: 'ไม่มีสิทธิ์บันทึกความยินยอม PDPA แทนผู้อื่น' }, 403);
+          }
+          if (email && String(email).trim().toLowerCase() !== String(authUser.email || '').trim().toLowerCase()) {
+            return jsonResponse({ success: false, message: 'ไม่มีสิทธิ์บันทึกความยินยอม PDPA แทนผู้อื่น' }, 403);
+          }
+          if (employeeId && String(employeeId).trim().toLowerCase() !== String(authUser.employeeCode || '').trim().toLowerCase()) {
+            return jsonResponse({ success: false, message: 'ไม่มีสิทธิ์บันทึกความยินยอม PDPA แทนผู้อื่น' }, 403);
+          }
+        }
+      }
+
       await ensureTableColumns(env.DB, 'pdpa_consents', SCHEMA_COLUMNS.pdpa_consents).catch(() => { });
       await env.DB.prepare(`
         CREATE TABLE IF NOT EXISTS pdpa_audit_logs (
@@ -5796,7 +6038,7 @@ export async function onRequest(context) {
         )
       `).run().catch(() => { });
 
-      const effectiveUserId = targetUserId || authUser?.userId || null;
+      const effectiveUserId = authUser.isAdmin ? (targetUserId || authUser?.userId || null) : authUser.userId;
       if (effectiveUserId) {
         const existingConsent = await env.DB.prepare(
           'SELECT consent_id FROM pdpa_consents WHERE user_id = ? LIMIT 1'
@@ -5852,7 +6094,10 @@ export async function onRequest(context) {
 
       const rawThaiName = (typeof name === 'string' && name.trim()) || (typeof fullName === 'string' && fullName.trim()) || '';
       if (firstName || lastName) {
-        prefix = (typeof prefix === 'string' && prefix.trim()) ? prefix.trim() : (rawThaiName ? parseThaiName(rawThaiName, gender).prefix : (gender === 'หญิง' ? 'นางสาว' : 'นาย'));
+        // คงคำนำหน้าเดิมในฐานข้อมูลหากไม่ได้ส่ง prefix หรือ gender มาด้วย (ป้องกันการเขียนทับเป็น 'นาย')
+        prefix = (typeof prefix === 'string' && prefix.trim())
+          ? prefix.trim()
+          : (rawThaiName ? parseThaiName(rawThaiName, gender).prefix : (gender === 'หญิง' ? 'นางสาว' : (gender === 'ชาย' ? 'นาย' : null)));
         firstName = (typeof firstName === 'string') ? firstName.trim() : '';
         lastName = (typeof lastName === 'string') ? lastName.trim() : '';
         if (prefix && firstName.startsWith(prefix)) {
@@ -5862,7 +6107,7 @@ export async function onRequest(context) {
         }
       } else if (rawThaiName) {
         const parsedTh = parseThaiName(rawThaiName, gender);
-        prefix = parsedTh.prefix;
+        prefix = parsedTh.prefix || null;
         firstName = parsedTh.firstName;
         lastName = parsedTh.lastName;
         if (prefix && firstName.startsWith(prefix)) {
@@ -5871,8 +6116,8 @@ export async function onRequest(context) {
           }
         }
       }
-      if (!prefix) {
-        prefix = gender === 'หญิง' ? 'นางสาว' : (gender === 'ชาย' ? 'นาย' : '');
+      if (!prefix && gender) {
+        prefix = gender === 'หญิง' ? 'นางสาว' : (gender === 'ชาย' ? 'นาย' : null);
       }
 
       // จัดการแยกชื่อภาษาอังกฤษ (prefix_en, first_name_en, last_name_en)
@@ -5944,12 +6189,19 @@ export async function onRequest(context) {
 
       // ตรวจสอบความถูกต้องและไม่ซ้ำของอีเมลใหม่
       let updateEmail = (typeof email === 'string' && email.trim()) ? email.trim().toLowerCase() : null;
+      if (updateEmail && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(updateEmail)) {
+        return jsonResponse({ success: false, message: 'รูปแบบอีเมลไม่ถูกต้อง' }, 400);
+      }
       if (updateEmail && updateEmail !== user.email?.toLowerCase()) {
         const dupUser = await env.DB.prepare('SELECT user_id FROM users WHERE LOWER(email) = ? AND user_id != ?')
           .bind(updateEmail, targetUserId).first().catch(() => null);
         if (dupUser) {
           return jsonResponse({ success: false, message: 'อีเมลนี้ถูกใช้งานโดยบัญชีอื่นในระบบแล้ว' }, 400);
         }
+      }
+
+      if (avatar !== undefined && avatar !== null && !isSafeAttachmentUrl(avatar)) {
+        return jsonResponse({ success: false, message: 'รูปแบบรูปภาพโปรไฟล์หรือ URL ไม่ปลอดภัยหรือไม่รองรับ' }, 400);
       }
 
       try {
@@ -5962,9 +6214,36 @@ export async function onRequest(context) {
         const nextProfileHireDate = (typeof rawProfileHire === 'string' && rawProfileHire.trim())
           ? rawProfileHire.trim()
           : (rawProfileHire === '' ? null : (user.hire_date ?? null));
+        if (nextProfileHireDate && !isValidIsoDate(nextProfileHireDate)) {
+          return jsonResponse({ success: false, message: 'รูปแบบวันที่เริ่มงานไม่ถูกต้อง (ต้องเป็น YYYY-MM-DD)' }, 400);
+        }
         const effectiveProfileYears = rawProfileHire !== undefined
           ? resolveUserYearsOfService(nextProfileHireDate, parsedProfileYears ?? user.years_of_service ?? 0)
           : parsedProfileYears;
+
+        // ป้องกันผู้ใช้ทั่วไปเปลี่ยนแปลงประเภทบุคลากร อายุงาน วันเริ่มงาน เพศ หรือสิทธิ์ผู้ใช้งานด้วยตนเอง
+        if (!authUser.isAdmin) {
+          const curEmpType = String(user.employment_type || 'ข้าราชการ').trim();
+          const curGender = String(user.gender || (user.prefix?.includes('นาง') ? 'หญิง' : 'ชาย')).trim();
+          const curHireDate = String(user.hire_date || '').trim();
+          const curEffectiveYears = resolveUserYearsOfService(user.hire_date, user.years_of_service ?? 0);
+
+          const triedChangeEmpType = employmentType !== undefined && String(employmentType).trim() !== '' && String(employmentType).trim() !== curEmpType;
+          const triedChangeGender = body.gender !== undefined && String(body.gender).trim() !== '' && String(body.gender).trim() !== curGender;
+          const triedChangeHireDate = rawProfileHire !== undefined && String(rawProfileHire || '').trim() !== curHireDate;
+          const triedChangeYears = parsedProfileYears !== null && parsedProfileYears !== curEffectiveYears;
+          const triedChangeRole =
+            (body.role !== undefined && String(body.role).trim().toLowerCase() !== 'employee') ||
+            body.roleId !== undefined ||
+            body.role_id !== undefined;
+
+          if (triedChangeEmpType || triedChangeGender || triedChangeHireDate || triedChangeYears || triedChangeRole) {
+            return jsonResponse({
+              success: false,
+              message: 'ไม่มีสิทธิ์เปลี่ยนแปลงประเภทบุคลากร อายุงาน วันเริ่มงาน เพศ หรือสิทธิ์ผู้ใช้งานด้วยตนเอง กรุณาติดต่อผู้ดูแลระบบ',
+            }, 403);
+          }
+        }
 
         // บันทึกและแทนที่ข้อมูลส่วนตัวลงในตาราง users ในฐานข้อมูล D1
         await env.DB.prepare(`
@@ -5995,10 +6274,10 @@ export async function onRequest(context) {
           firstNameEn || null,
           lastNameEn || null,
           fullEnglishName || null,
-          gender || null,
-          employmentType || null,
-          nextProfileHireDate,
-          effectiveProfileYears,
+          authUser.isAdmin ? (gender || null) : null,
+          authUser.isAdmin ? (employmentType || null) : null,
+          authUser.isAdmin ? nextProfileHireDate : (user.hire_date ?? null),
+          authUser.isAdmin ? effectiveProfileYears : null,
           updateEmail || null,
           phone || null,
           nextPosition,
@@ -6007,8 +6286,8 @@ export async function onRequest(context) {
           targetUserId
         ).run();
 
-        // อัปเดตโควตาลาพักผ่อนใน employee_leave_quotas อัตโนมัติเมื่อมีการอัปเดตวันเริ่มงาน อายุงาน หรือประเภทบุคลากร
-        if (effectiveProfileYears !== null || employmentType || rawProfileHire !== undefined) {
+        // อัปเดตโควตาลาพักผ่อนใน employee_leave_quotas อัตโนมัติ (เฉพาะเมื่อผู้ดูแลระบบเป็นผู้แก้ไข)
+        if (authUser.isAdmin && (effectiveProfileYears !== null || employmentType || rawProfileHire !== undefined)) {
           const nextEmpType = employmentType || user.employment_type || 'ข้าราชการ';
           const nextYears = effectiveProfileYears !== null ? effectiveProfileYears : Number(user.years_of_service ?? 0);
           const nextVacLimit = getVacationQuotaByRule(nextEmpType, nextYears);
@@ -6048,6 +6327,7 @@ export async function onRequest(context) {
             englishName: freshUser.english_name,
             gender: freshUser.gender,
             employmentType: freshUser.employment_type,
+            hireDate: freshUser.hire_date || '',
             yearsOfService: Number(freshUser.years_of_service ?? 0),
             email: freshUser.email,
             phone: freshUser.phone,

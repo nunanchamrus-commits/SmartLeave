@@ -220,9 +220,6 @@ export default function CalendarView() {
       return true;
     }
     if (req.cancelStatus === 'approved') {
-      if (req.cancelDays && req.days && Number(req.cancelDays) >= Number(req.days)) {
-        return true;
-      }
       if (dayStr) {
         if (Array.isArray(req.cancelDates) && req.cancelDates.includes(dayStr)) {
           return true;

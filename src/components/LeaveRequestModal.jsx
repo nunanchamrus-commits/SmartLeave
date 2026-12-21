@@ -212,10 +212,8 @@ export default function LeaveRequestModal() {
   const getInitialStartDate = () => {
     const today = getTodayISO();
     try {
-      const year = new Date().getFullYear();
-      const hMap = getHolidaysMap(year, customHolidays || []);
-      if (!hMap[today] && !isWeekendISO(today)) return today;
-      // หากวันนี้เป็นวันหยุดหรือเสาร์-อาทิตย์ ให้เลื่อนไปวันทำการถัดไป
+      if (!isDateHoliday(today) && !isWeekendISO(today)) return today;
+      // หากวันนี้เป็นวันหยุดหรือเสาร์-อาทิตย์ ให้เลื่อนไปวันทำการถัดไป (รองรับข้ามปี เช่น 31 ธ.ค. -> 1 ม.ค.)
       const d = new Date();
       for (let i = 1; i <= 30; i++) {
         d.setDate(d.getDate() + 1);
@@ -223,7 +221,7 @@ export default function LeaveRequestModal() {
         const m = String(d.getMonth() + 1).padStart(2, '0');
         const day = String(d.getDate()).padStart(2, '0');
         const iso = `${y}-${m}-${day}`;
-        if (!hMap[iso] && !isWeekendISO(iso)) return iso;
+        if (!isDateHoliday(iso) && !isWeekendISO(iso)) return iso;
       }
     } catch {}
     return today;

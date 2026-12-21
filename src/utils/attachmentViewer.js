@@ -59,6 +59,29 @@ export function dataUrlToBlob(dataUrl) {
 }
 
 /**
+ * Validates that an attachment URL uses a safe protocol/MIME scheme (blocks javascript:, vbscript:, data:text/html, data:image/svg+xml).
+ */
+export function isSafeAttachmentUrl(url) {
+  if (!url || typeof url !== 'string') return false;
+  const trimmed = url.trim();
+  if (!trimmed) return false;
+  const lower = trimmed.toLowerCase();
+  if (lower.startsWith('https://') || lower.startsWith('http://') || lower.startsWith('blob:')) {
+    return true;
+  }
+  if (trimmed.startsWith('/') && !trimmed.startsWith('//')) {
+    return true;
+  }
+  if (lower.startsWith('data:application/pdf;')) {
+    return true;
+  }
+  if (/^data:image\/(png|jpeg|jpg|webp|gif);/i.test(trimmed)) {
+    return true;
+  }
+  return false;
+}
+
+/**
  * Returns { objectUrl, shouldRevoke } suitable for <iframe src>, <img src>, or window.open.
  */
 export function createViewableUrl(url) {
@@ -66,11 +89,15 @@ export function createViewableUrl(url) {
     return { objectUrl: '', shouldRevoke: false };
   }
   const trimmed = url.trim();
+  if (!isSafeAttachmentUrl(trimmed)) {
+    return { objectUrl: '', shouldRevoke: false };
+  }
   if (trimmed.startsWith('data:')) {
     const blob = dataUrlToBlob(trimmed);
     if (blob) {
       return { objectUrl: URL.createObjectURL(blob), shouldRevoke: true };
     }
+    return { objectUrl: '', shouldRevoke: false };
   }
   return { objectUrl: trimmed, shouldRevoke: false };
 }
