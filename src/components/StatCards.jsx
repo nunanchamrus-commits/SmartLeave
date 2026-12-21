@@ -93,69 +93,75 @@ export default function StatCards() {
     quotas.sick?.limit === 'เท่าที่ป่วยจริง' ||
     quotas.sick?.limit === 999;
 
+  const safeNum = (val, fallback) =>
+    val !== undefined && val !== null && val !== '' && Number.isFinite(Number(val))
+      ? Number(val)
+      : fallback;
+  const safePct = (used, limit) => (limit > 0 ? Math.min(100, Math.round((used / limit) * 100)) : 0);
+
   // คำนวณวันลาพักผ่อน
-  const vacLimit = Number(quotas.vacation?.limit) || 10;
-  const vacRemaining = Number(quotas.vacation?.remaining) ?? 10;
-  const vacUsed = Math.max(0, Number(quotas.vacation?.used) ?? (vacLimit - vacRemaining));
-  const vacUsedPercent = Math.min(100, Math.round((vacUsed / vacLimit) * 100));
+  const vacLimit = safeNum(quotas.vacation?.limit, 10);
+  const vacRemaining = safeNum(quotas.vacation?.remaining, vacLimit);
+  const vacUsed = Math.max(0, safeNum(quotas.vacation?.used, vacLimit - vacRemaining));
+  const vacUsedPercent = safePct(vacUsed, vacLimit);
   const vacRuleNote =
     quotas.vacation?.ruleLabel ||
     `ประจำปี 10 วัน • สะสมรวมไม่เกิน ${vacLimit} วัน`;
 
   // คำนวณวันลากิจ
   const perDefaultLimit = currentUser?.employmentType === 'พนักงานราชการ' ? 10 : 45;
-  const perLimit = Number(quotas.personal?.limit) || perDefaultLimit;
-  const perRemaining = Number(quotas.personal?.remaining) ?? perDefaultLimit;
-  const perUsed = Math.max(0, Number(quotas.personal?.used) ?? (perLimit - perRemaining));
-  const perUsedPercent = Math.min(100, Math.round((perUsed / perLimit) * 100));
+  const perLimit = safeNum(quotas.personal?.limit, perDefaultLimit);
+  const perRemaining = safeNum(quotas.personal?.remaining, perLimit);
+  const perUsed = Math.max(0, safeNum(quotas.personal?.used, perLimit - perRemaining));
+  const perUsedPercent = safePct(perUsed, perLimit);
 
   // คำนวณวันลาป่วย
-  const sickLimit = Number(quotas.sick?.limit) || 60;
-  const sickRemaining = Number(quotas.sick?.remaining) ?? 60;
-  const sickUsed = Math.max(0, Number(quotas.sick?.used) || 0);
-  const sickUsedPercent = isSickActual ? 0 : Math.min(100, Math.round((sickUsed / sickLimit) * 100));
+  const sickLimit = safeNum(quotas.sick?.limit, 60);
+  const sickRemaining = safeNum(quotas.sick?.remaining, sickLimit);
+  const sickUsed = Math.max(0, safeNum(quotas.sick?.used, 0));
+  const sickUsedPercent = isSickActual ? 0 : safePct(sickUsed, sickLimit);
 
   // คำนวณวันลาไปช่วยเหลือภริยาที่คลอดบุตร (ชาย)
-  const patLimit = Number(quotas.paternity?.limit) || 15;
-  const patRemaining = Number(quotas.paternity?.remaining) ?? 15;
-  const patUsed = Math.max(0, Number(quotas.paternity?.used) ?? (patLimit - patRemaining));
-  const patUsedPercent = Math.min(100, Math.round((patUsed / patLimit) * 100));
+  const patLimit = safeNum(quotas.paternity?.limit, 15);
+  const patRemaining = safeNum(quotas.paternity?.remaining, patLimit);
+  const patUsed = Math.max(0, safeNum(quotas.paternity?.used, patLimit - patRemaining));
+  const patUsedPercent = safePct(patUsed, patLimit);
 
   // คำนวณวันลาอุปสมบทหรือลาไปประกอบพิธีฮัจย์ (ชาย)
-  const ordLimit = Number(quotas.ordination?.limit) || 120;
-  const ordRemaining = Number(quotas.ordination?.remaining) ?? 120;
-  const ordUsed = Math.max(0, Number(quotas.ordination?.used) ?? (ordLimit - ordRemaining));
-  const ordUsedPercent = Math.min(100, Math.round((ordUsed / ordLimit) * 100));
+  const ordLimit = safeNum(quotas.ordination?.limit, 120);
+  const ordRemaining = safeNum(quotas.ordination?.remaining, ordLimit);
+  const ordUsed = Math.max(0, safeNum(quotas.ordination?.used, ordLimit - ordRemaining));
+  const ordUsedPercent = safePct(ordUsed, ordLimit);
 
   // คำนวณวันลาเข้ารับการตรวจเลือกหรือเข้ารับการเตรียมพล (ชาย)
-  const milLimit = Number(quotas.military?.limit) || 7;
-  const milRemaining = Number(quotas.military?.remaining) ?? 7;
-  const milUsed = Math.max(0, Number(quotas.military?.used) ?? (milLimit - milRemaining));
-  const milUsedPercent = Math.min(100, Math.round((milUsed / milLimit) * 100));
+  const milLimit = safeNum(quotas.military?.limit, 7);
+  const milRemaining = safeNum(quotas.military?.remaining, milLimit);
+  const milUsed = Math.max(0, safeNum(quotas.military?.used, milLimit - milRemaining));
+  const milUsedPercent = safePct(milUsed, milLimit);
 
   // คำนวณวันลาไปศึกษา ฝึกอบรม หรือดูงาน (ชาย-หญิง)
-  const stuLimit = Number(quotas.study?.limit) || 1460;
-  const stuRemaining = Number(quotas.study?.remaining) ?? 1460;
-  const stuUsed = Math.max(0, Number(quotas.study?.used) ?? (stuLimit - stuRemaining));
-  const stuUsedPercent = Math.min(100, Math.round((stuUsed / stuLimit) * 100));
+  const stuLimit = safeNum(quotas.study?.limit, 1460);
+  const stuRemaining = safeNum(quotas.study?.remaining, stuLimit);
+  const stuUsed = Math.max(0, safeNum(quotas.study?.used, stuLimit - stuRemaining));
+  const stuUsedPercent = safePct(stuUsed, stuLimit);
 
   // คำนวณวันลาไปปฏิบัติงานในองค์กรระหว่างประเทศ (ชาย-หญิง)
-  const intLimit = Number(quotas.international?.limit) || 1460;
-  const intRemaining = Number(quotas.international?.remaining) ?? 1460;
-  const intUsed = Math.max(0, Number(quotas.international?.used) ?? (intLimit - intRemaining));
-  const intUsedPercent = Math.min(100, Math.round((intUsed / intLimit) * 100));
+  const intLimit = safeNum(quotas.international?.limit, 1460);
+  const intRemaining = safeNum(quotas.international?.remaining, intLimit);
+  const intUsed = Math.max(0, safeNum(quotas.international?.used, intLimit - intRemaining));
+  const intUsedPercent = safePct(intUsed, intLimit);
 
   // คำนวณวันลาติดตามคู่สมรส (ชาย-หญิง)
-  const spoLimit = Number(quotas.spouse?.limit) || 730;
-  const spoRemaining = Number(quotas.spouse?.remaining) ?? 730;
-  const spoUsed = Math.max(0, Number(quotas.spouse?.used) ?? (spoLimit - spoRemaining));
-  const spoUsedPercent = Math.min(100, Math.round((spoUsed / spoLimit) * 100));
+  const spoLimit = safeNum(quotas.spouse?.limit, 730);
+  const spoRemaining = safeNum(quotas.spouse?.remaining, spoLimit);
+  const spoUsed = Math.max(0, safeNum(quotas.spouse?.used, spoLimit - spoRemaining));
+  const spoUsedPercent = safePct(spoUsed, spoLimit);
 
   // คำนวณวันลาไปฟื้นฟูสมรรถภาพด้านอาชีพ (ชาย-หญิง)
-  const rehLimit = Number(quotas.rehab?.limit) || 365;
-  const rehRemaining = Number(quotas.rehab?.remaining) ?? 365;
-  const rehUsed = Math.max(0, Number(quotas.rehab?.used) ?? (rehLimit - rehRemaining));
-  const rehUsedPercent = Math.min(100, Math.round((rehUsed / rehLimit) * 100));
+  const rehLimit = safeNum(quotas.rehab?.limit, 365);
+  const rehRemaining = safeNum(quotas.rehab?.remaining, rehLimit);
+  const rehUsed = Math.max(0, safeNum(quotas.rehab?.used, rehLimit - rehRemaining));
+  const rehUsedPercent = safePct(rehUsed, rehLimit);
 
   const cards = [
     {
@@ -237,10 +243,10 @@ export default function StatCards() {
 
   // สิทธิ์ลาเฉพาะผู้หญิง: ลาคลอดบุตร
   if (isFemale) {
-    const matLimit = Number(quotas.maternity?.limit) || 90;
-    const matRemaining = Number(quotas.maternity?.remaining) ?? 90;
-    const matUsed = Math.max(0, Number(quotas.maternity?.used) ?? (matLimit - matRemaining));
-    const matUsedPercent = Math.min(100, Math.round((matUsed / matLimit) * 100));
+    const matLimit = safeNum(quotas.maternity?.limit, 90);
+    const matRemaining = safeNum(quotas.maternity?.remaining, matLimit);
+    const matUsed = Math.max(0, safeNum(quotas.maternity?.used, matLimit - matRemaining));
+    const matUsedPercent = safePct(matUsed, matLimit);
 
     cards.push({
       id: 'maternity',
@@ -339,8 +345,8 @@ export default function StatCards() {
     id: 'study',
     category: 'special',
     title: 'ลาไปศึกษา ฝึกอบรม หรือดูงาน',
-    remainingText: stuRemaining === 1460 ? '4 ปี' : `${stuRemaining} วัน`,
-    limitText: '4 ปี (1,460 วัน)',
+    remainingText: stuRemaining === 1460 ? '4 ปี' : `${stuRemaining.toLocaleString()} วัน`,
+    limitText: stuLimit === 1460 ? '4 ปี (1,460 วัน)' : `${stuLimit.toLocaleString()} วัน`,
     usedText: `${stuUsed} วัน`,
     usedPercent: stuUsedPercent,
     isUnlimited: false,
@@ -361,8 +367,8 @@ export default function StatCards() {
     id: 'international',
     category: 'special',
     title: 'ลาไปปฏิบัติงานในองค์กรระหว่างประเทศ',
-    remainingText: intRemaining === 1460 ? '4 ปี' : `${intRemaining} วัน`,
-    limitText: '4 ปี (1,460 วัน)',
+    remainingText: intRemaining === 1460 ? '4 ปี' : `${intRemaining.toLocaleString()} วัน`,
+    limitText: intLimit === 1460 ? '4 ปี (1,460 วัน)' : `${intLimit.toLocaleString()} วัน`,
     usedText: `${intUsed} วัน`,
     usedPercent: intUsedPercent,
     isUnlimited: false,
@@ -383,8 +389,8 @@ export default function StatCards() {
     id: 'spouse',
     category: 'special',
     title: 'ลาติดตามคู่สมรส',
-    remainingText: spoRemaining === 730 ? '2 ปี' : `${spoRemaining} วัน`,
-    limitText: '2 ปี (730 วัน)',
+    remainingText: spoRemaining === 730 ? '2 ปี' : `${spoRemaining.toLocaleString()} วัน`,
+    limitText: spoLimit === 730 ? '2 ปี (730 วัน)' : `${spoLimit.toLocaleString()} วัน`,
     usedText: `${spoUsed} วัน`,
     usedPercent: spoUsedPercent,
     isUnlimited: false,
@@ -405,8 +411,8 @@ export default function StatCards() {
     id: 'rehab',
     category: 'special',
     title: 'ลาไปฟื้นฟูสมรรถภาพด้านอาชีพ',
-    remainingText: rehRemaining === 365 ? '12 เดือน' : `${rehRemaining} วัน`,
-    limitText: '12 เดือน (365 วัน)',
+    remainingText: rehRemaining === 365 ? '12 เดือน' : `${rehRemaining.toLocaleString()} วัน`,
+    limitText: rehLimit === 365 ? '12 เดือน (365 วัน)' : `${rehLimit.toLocaleString()} วัน`,
     usedText: `${rehUsed} วัน`,
     usedPercent: rehUsedPercent,
     isUnlimited: false,

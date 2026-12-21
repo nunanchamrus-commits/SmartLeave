@@ -452,68 +452,52 @@ function normalizeEmployeeQuotas(emp) {
     accumulatedVacation: defaults.vacationMaxAccumulated,
     isSickAsActual: defaults.isSickAsActual,
   };
-  Object.entries(defaults).forEach(([key, defLimit]) => {
-    if (
-      key === 'isSickAsActual' ||
-      key === 'sickLabel' ||
-      key === 'vacationAnnual' ||
-      key === 'vacationMaxAccumulated' ||
-      key === 'vacationRuleLabel'
-    ) {
-      return;
-    }
-    const rawRem = emp[`${key}Rem`];
-    const rawLimit = emp[`${key}Limit`];
-    const rawUsed = emp[`${key}Used`];
+  // ตรวจจับแถวที่ถูก Mask PDPA จาก Backend (พนักงานคนอื่นสำหรับผู้ใช้ทั่วไป) เพื่อไม่ให้เติมโควตา 999 ปลอม
+  const isMaskedOtherRow =
+    emp.email === '' &&
+    emp.phone === '' &&
+    Number(emp.vacationLimit) === 0 &&
+    Number(emp.sickLimit) === 0 &&
+    Number(emp.personalLimit) === 0;
 
-    // ตรวจสอบและอัปเกรดค่าเก่าในระบบ (เช่น personal 15, sick 30 หรือ vacation 20 สำหรับอายุงาน >= 10 ปี) ให้เป็นไปตามระเบียบใหม่
-    let limit = rawLimit !== undefined && rawLimit !== null ? Number(rawLimit) : defLimit;
-    const upgradedVacTenPlus =
-      key === 'vacation' && empType !== 'พนักงานราชการ' && yearsOfService >= 10 && limit === 20;
-    if (upgradedVacTenPlus) {
-      limit = 30;
-    }
-    if (key === 'personal' && (limit === 15 || rawLimit === undefined || rawLimit === null)) {
-      limit = defLimit;
-    }
-    if (key === 'sick' && (limit === 30 || rawLimit === undefined || rawLimit === null)) {
-      limit = defLimit;
-    }
-    if (key === 'sick' && defaults.isSickAsActual) {
-      limit = 999;
-    }
-    limit = Math.max(0, limit);
+  if (!isMaskedOtherRow) {
+    Object.entries(defaults).forEach(([key, defLimit]) => {
+      if (
+        key === 'isSickAsActual' ||
+        key === 'sickLabel' ||
+        key === 'vacationAnnual' ||
+        key === 'vacationMaxAccumulated' ||
+        key === 'vacationRuleLabel'
+      ) {
+        return;
+      }
+      const rawRem = emp[`${key}Rem`];
+      const rawLimit = emp[`${key}Limit`];
+      const rawUsed = emp[`${key}Used`];
 
-    let rem = rawRem !== undefined && rawRem !== null ? Number(rawRem) : limit;
-    if (upgradedVacTenPlus) {
-      const prevUsed =
+      let limit = rawLimit !== undefined && rawLimit !== null ? Number(rawLimit) : defLimit;
+      if (key === 'sick' && defaults.isSickAsActual) {
+        limit = 999;
+      }
+      limit = Math.max(0, limit);
+
+      let rem = rawRem !== undefined && rawRem !== null ? Number(rawRem) : limit;
+      if (key === 'sick' && defaults.isSickAsActual) {
+        rem = 999;
+      }
+      if (rem > limit && (rawLimit === undefined || rawLimit === null)) {
+        limit = rem;
+      }
+      const used =
         rawUsed !== undefined && rawUsed !== null
           ? Math.max(0, Number(rawUsed))
-          : Math.max(0, 20 - Number(rawRem ?? 20));
-      rem = Math.max(0, 30 - prevUsed);
-    }
-    if (key === 'personal' && rawRem === 15 && limit === 45) {
-      rem = 45;
-    }
-    if (key === 'sick' && rawRem === 30 && limit === 60) {
-      rem = 60;
-    }
-    if (key === 'sick' && defaults.isSickAsActual) {
-      rem = 999;
-    }
-    if (key === 'maternity' && rem === 98) rem = 90;
-    if (rem > limit && (rawLimit === undefined || rawLimit === null)) {
-      limit = rem;
-    }
-    const used =
-      rawUsed !== undefined && rawUsed !== null
-        ? Math.max(0, Number(rawUsed))
-        : Math.max(0, limit - rem);
+          : Math.max(0, limit - rem);
 
-    next[`${key}Limit`] = limit;
-    next[`${key}Used`] = used;
-    next[`${key}Rem`] = rem;
-  });
+      next[`${key}Limit`] = limit;
+      next[`${key}Used`] = used;
+      next[`${key}Rem`] = rem;
+    });
+  }
 
   if (isMale) {
     next.maternityLimit = 0;
@@ -550,7 +534,7 @@ function normalizeEmployeeQuotas(emp) {
   if (cleanFn) next.firstName = cleanFn;
   if (pfx) next.prefix = pfx;
   if (emp.name) {
-    next.name = emp.name.replace(/^((นางสาว|น.ส.|นาง|นาย|ดร.|ศ.|รศ.|ผศ.)s*)+/g, (match) => {
+    next.name = emp.name.replace(/^((นางสาว|น\.ส\.|นาง|นาย|ดร\.|ศ\.|รศ\.|ผศ\.)\s*)+/g, (match) => {
       for (const p of thaiPrefixes) {
         if (match.includes(p)) return p;
       }
@@ -668,10 +652,16 @@ export function LeaveProvider({ children }) {
   const persistHolidaysToServer = async (nextList) => {
     try {
       if (api && api.saveHolidays) {
-        await api.saveHolidays(nextList);
+        const res = await api.saveHolidays(nextList);
+        if (res && res.success === false) {
+          return { success: false, message: res.message || 'บันทึกวันหยุดไม่สำเร็จ' };
+        }
+        return { success: true };
       }
+      return { success: true };
     } catch (e) {
       console.log('[Save Holidays D1 Note]:', e.message);
+      return { success: false, message: e.message || 'ไม่สามารถเชื่อมต่อฐานข้อมูลได้' };
     }
   };
 
@@ -680,6 +670,7 @@ export function LeaveProvider({ children }) {
       showToast('กรุณาระบุชื่อวันหยุดและวันที่', 'error');
       return false;
     }
+    const prevList = customHolidaysRef.current;
     const newHoliday = {
       id: `custom-hol-${date}-${Date.now()}`,
       dateStr: date,
@@ -691,15 +682,21 @@ export function LeaveProvider({ children }) {
       createdAt: new Date().toISOString(),
     };
     const nextList = [
-      ...customHolidaysRef.current.filter((h) => h.dateStr !== date),
+      ...prevList.filter((h) => h.dateStr !== date),
       newHoliday,
     ].sort((a, b) => String(a.dateStr || '').localeCompare(String(b.dateStr || '')));
     customHolidaysRef.current = nextList;
     setCustomHolidays(nextList);
+    const saveRes = await persistHolidaysToServer(nextList);
+    if (!saveRes.success) {
+      customHolidaysRef.current = prevList;
+      setCustomHolidays(prevList);
+      showToast(`ไม่สามารถเพิ่มวันหยุดได้ (${saveRes.message})`, 'error');
+      return false;
+    }
     try {
       localStorage.setItem('smartleave_custom_holidays', JSON.stringify(nextList));
     } catch (e) {}
-    await persistHolidaysToServer(nextList);
     showToast(`เพิ่มวันหยุด "${newHoliday.name}" เรียบร้อยแล้ว`, 'success');
     return true;
   };
@@ -709,7 +706,8 @@ export function LeaveProvider({ children }) {
       showToast('กรุณาระบุชื่อวันหยุดและวันที่ให้ครบถ้วน', 'error');
       return false;
     }
-    const prevItem = customHolidaysRef.current.find((h) => h.id === holidayId);
+    const prevList = customHolidaysRef.current;
+    const prevItem = prevList.find((h) => h.id === holidayId);
     const updatedItem = {
       ...(prevItem || {}),
       id: holidayId,
@@ -722,42 +720,62 @@ export function LeaveProvider({ children }) {
       updatedAt: new Date().toISOString(),
     };
     const nextList = [
-      ...customHolidaysRef.current.filter((h) => h.id !== holidayId && h.dateStr !== date),
+      ...prevList.filter((h) => h.id !== holidayId && h.dateStr !== date),
       updatedItem,
     ].sort((a, b) => String(a.dateStr || '').localeCompare(String(b.dateStr || '')));
     customHolidaysRef.current = nextList;
     setCustomHolidays(nextList);
+    const saveRes = await persistHolidaysToServer(nextList);
+    if (!saveRes.success) {
+      customHolidaysRef.current = prevList;
+      setCustomHolidays(prevList);
+      showToast(`ไม่สามารถแก้ไขวันหยุดได้ (${saveRes.message})`, 'error');
+      return false;
+    }
     try {
       localStorage.setItem('smartleave_custom_holidays', JSON.stringify(nextList));
     } catch (e) {}
-    await persistHolidaysToServer(nextList);
     showToast(`แก้ไขวันหยุด "${updatedItem.name}" เรียบร้อยแล้ว`, 'success');
     return true;
   };
 
   const deleteCustomHoliday = async (holidayId) => {
-    const target = customHolidaysRef.current.find((h) => h.id === holidayId);
-    const nextList = customHolidaysRef.current.filter((h) => h.id !== holidayId);
+    const prevList = customHolidaysRef.current;
+    const target = prevList.find((h) => h.id === holidayId);
+    const nextList = prevList.filter((h) => h.id !== holidayId);
     customHolidaysRef.current = nextList;
     setCustomHolidays(nextList);
+    const saveRes = await persistHolidaysToServer(nextList);
+    if (!saveRes.success) {
+      customHolidaysRef.current = prevList;
+      setCustomHolidays(prevList);
+      showToast(`ไม่สามารถลบวันหยุดได้ (${saveRes.message})`, 'error');
+      return false;
+    }
     try {
       localStorage.setItem('smartleave_custom_holidays', JSON.stringify(nextList));
     } catch (e) {}
-    await persistHolidaysToServer(nextList);
     showToast(target ? `ลบวันหยุด "${target.name}" เรียบร้อยแล้ว` : 'ลบวันหยุดเรียบร้อยแล้ว', 'success');
     return true;
   };
 
   const clearCustomHolidays = async (yearFilter = null) => {
+    const prevList = customHolidaysRef.current;
     const nextList = yearFilter
-      ? customHolidaysRef.current.filter((h) => !String(h.dateStr || '').startsWith(`${yearFilter}-`))
+      ? prevList.filter((h) => !String(h.dateStr || '').startsWith(`${yearFilter}-`))
       : [];
     customHolidaysRef.current = nextList;
     setCustomHolidays(nextList);
+    const saveRes = await persistHolidaysToServer(nextList);
+    if (!saveRes.success) {
+      customHolidaysRef.current = prevList;
+      setCustomHolidays(prevList);
+      showToast(`ไม่สามารถล้างวันหยุดได้ (${saveRes.message})`, 'error');
+      return false;
+    }
     try {
       localStorage.setItem('smartleave_custom_holidays', JSON.stringify(nextList));
     } catch (e) {}
-    await persistHolidaysToServer(nextList);
     showToast(
       yearFilter
         ? `ลบวันหยุดทั้งหมดของปี พ.ศ. ${Number(yearFilter) + 543} เรียบร้อยแล้ว`
@@ -880,13 +898,14 @@ export function LeaveProvider({ children }) {
       pendingMutationRef.current = Math.max(0, pendingMutationRef.current - 1);
     }
 
-    if (apiError && isDbConnectedRef.current) {
-      await fetchLiveDatabaseData({ resetBaseline: true, silent: true });
+    if (apiError && (isDbConnectedRef.current || apiError.status)) {
+      fetchLiveDatabaseData({ resetBaseline: true, silent: true }).catch(() => {});
       showToast(`ไม่สามารถบันทึกโควตาวันลาลงฐานข้อมูลได้ (${apiError.message || 'Server error'})`, 'error');
-      return;
+      return { success: false, message: apiError.message };
     }
 
     showToast('อัปเดตจำนวนวันลาและสิทธิ์ลาของพนักงานเรียบร้อยแล้ว', 'success');
+    return { success: true };
   };
 
   const [isRequestModalOpen, setIsRequestModalOpen] = useState(false);
@@ -958,7 +977,8 @@ export function LeaveProvider({ children }) {
 
   const applyEmployeeQuotaDelta = (employeeList, targetReq, typeKeyOverride, daysDelta) => {
     if (!targetReq || !daysDelta) return employeeList;
-    const typeKey = typeKeyOverride || targetReq.typeKey;
+    const rawKey = typeKeyOverride || targetReq.typeKey;
+    const typeKey = rawKey === 'hajj' ? 'ordination' : rawKey;
     if (!['vacation', 'personal', 'sick', 'maternity', 'paternity', 'ordination', 'military', 'study', 'international', 'spouse', 'rehab'].includes(typeKey)) return employeeList;
 
     return (employeeList || []).map((emp) => {
@@ -1419,7 +1439,7 @@ export function LeaveProvider({ children }) {
     const ordinationUsed = !isMale
       ? 0
       : userApprovedRequests
-        .filter((r) => r.typeKey === 'ordination')
+        .filter((r) => r.typeKey === 'ordination' || r.typeKey === 'hajj')
         .reduce((sum, r) => sum + Number(r.days || 0), 0);
     const militaryUsed = !isMale
       ? 0
@@ -1438,6 +1458,13 @@ export function LeaveProvider({ children }) {
     const rehabUsed = userApprovedRequests
       .filter((r) => r.typeKey === 'rehab')
       .reduce((sum, r) => sum + Number(r.days || 0), 0);
+
+    const round1Requests = userApprovedRequests.filter((r) =>
+      isDateInFiscalRound(r.startDate || r.dateRange, activeFiscalYearBE, 1)
+    );
+    const round2Requests = userApprovedRequests.filter((r) =>
+      isDateInFiscalRound(r.startDate || r.dateRange, activeFiscalYearBE, 2)
+    );
 
     const vacationRound1 = round1Requests.filter((r) => r.typeKey === 'vacation').reduce((sum, r) => sum + Number(r.days || 0), 0);
     const vacationRound2 = round2Requests.filter((r) => r.typeKey === 'vacation').reduce((sum, r) => sum + Number(r.days || 0), 0);
@@ -1540,11 +1567,10 @@ export function LeaveProvider({ children }) {
       return { success: false, message: 'หากลาป่วย 3 วันขึ้นไปต้องแนบใบรับรองแพทย์' };
     }
 
-    const todayIso = new Date().toISOString().slice(0, 10);
+    const todayIso = getTodayThaiISO();
     const getBackdateMinISO = (days) => {
-      const d = new Date();
-      d.setDate(d.getDate() - days);
-      return d.toISOString().slice(0, 10);
+      const thMs = Date.now() + 7 * 60 * 60 * 1000 - days * 86400000;
+      return new Date(thMs).toISOString().slice(0, 10);
     };
 
     const reqTypeKey = newRequestData?.typeKey;
@@ -1680,8 +1706,10 @@ export function LeaveProvider({ children }) {
       pendingMutationRef.current = Math.max(0, pendingMutationRef.current - 1);
     }
 
-    if (apiError && isDbConnectedRef.current) {
-      await fetchLiveDatabaseData({ resetBaseline: true, silent: true });
+    if (apiError && (isDbConnectedRef.current || apiError.status)) {
+      setLeaveRequests(baseRequests);
+      leaveRequestsRef.current = baseRequests;
+      fetchLiveDatabaseData({ resetBaseline: true, silent: true }).catch(() => {});
       showToast(`ไม่สามารถบันทึกคำขอลาลงฐานข้อมูลได้: ${apiError.message || 'Server error'}`, 'error');
       return { success: false, message: apiError.message || 'Server error' };
     }
@@ -1805,13 +1833,18 @@ export function LeaveProvider({ children }) {
       pendingMutationRef.current = Math.max(0, pendingMutationRef.current - 1);
     }
 
-    if (apiError && isDbConnectedRef.current) {
-      await fetchLiveDatabaseData({ resetBaseline: true, silent: true });
+    if (apiError && (isDbConnectedRef.current || apiError.status)) {
+      setLeaveRequests(baseRequests);
+      leaveRequestsRef.current = baseRequests;
+      setEmployees(baseEmployees);
+      employeesRef.current = baseEmployees;
+      recalculateQuotas(baseRequests, baseEmployees, true, currentUserRef.current);
+      fetchLiveDatabaseData({ resetBaseline: true, silent: true }).catch(() => {});
       showToast(
         `ไม่สามารถบันทึกสถานะลงฐานข้อมูลได้ (${apiError.message || 'Server error'})`,
         'error'
       );
-      return;
+      return { success: false, message: apiError.message };
     }
 
     if (apiSynced) {
@@ -1819,6 +1852,7 @@ export function LeaveProvider({ children }) {
     }
 
     showToast(`ปรับสถานะคำขอเป็น "${normalizedStatus}" เรียบร้อยแล้ว`, 'success');
+    return { success: true };
   };
 
   // User submits a leave cancellation request (ยกเลิกวันลา รองรับเลือกเฉพาะบางวัน + แนบเอกสาร)
@@ -1945,10 +1979,12 @@ export function LeaveProvider({ children }) {
       pendingMutationRef.current = Math.max(0, pendingMutationRef.current - 1);
     }
 
-    if (apiError && isDbConnectedRef.current) {
-      await fetchLiveDatabaseData({ resetBaseline: true, silent: true });
+    if (apiError && (isDbConnectedRef.current || apiError.status)) {
+      setLeaveRequests(baseRequests);
+      leaveRequestsRef.current = baseRequests;
+      fetchLiveDatabaseData({ resetBaseline: true, silent: true }).catch(() => {});
       showToast(`ไม่สามารถส่งคำยกเลิกวันลาลงฐานข้อมูลได้ (${apiError.message || 'Server error'})`, 'error');
-      return { success: false };
+      return { success: false, message: apiError.message };
     }
 
     if (apiSynced) {
@@ -1990,7 +2026,8 @@ export function LeaveProvider({ children }) {
         target.endDate,
         target.cancelDates,
         target.cancelStartDate,
-        target.cancelEndDate
+        target.cancelEndDate,
+        { typeKey: target.typeKey, customHolidays: customHolidaysRef.current || customHolidays }
       );
       approvedPatch = {
         startDate: nextStartDate,
@@ -2061,10 +2098,15 @@ export function LeaveProvider({ children }) {
       pendingMutationRef.current = Math.max(0, pendingMutationRef.current - 1);
     }
 
-    if (apiError && isDbConnectedRef.current) {
-      await fetchLiveDatabaseData({ resetBaseline: true, silent: true });
+    if (apiError && (isDbConnectedRef.current || apiError.status)) {
+      setLeaveRequests(baseRequests);
+      leaveRequestsRef.current = baseRequests;
+      setEmployees(baseEmployees);
+      employeesRef.current = baseEmployees;
+      recalculateQuotas(baseRequests, baseEmployees, true, currentUserRef.current);
+      fetchLiveDatabaseData({ resetBaseline: true, silent: true }).catch(() => {});
       showToast(`ไม่สามารถบันทึกการอนุญาตยกเลิกลาได้ (${apiError.message || 'Server error'})`, 'error');
-      return;
+      return { success: false };
     }
 
     if (apiSynced) {
@@ -2141,10 +2183,12 @@ export function LeaveProvider({ children }) {
       pendingMutationRef.current = Math.max(0, pendingMutationRef.current - 1);
     }
 
-    if (apiError && isDbConnectedRef.current) {
-      await fetchLiveDatabaseData({ resetBaseline: true, silent: true });
+    if (apiError && (isDbConnectedRef.current || apiError.status)) {
+      setLeaveRequests(baseRequests);
+      leaveRequestsRef.current = baseRequests;
+      fetchLiveDatabaseData({ resetBaseline: true, silent: true }).catch(() => {});
       showToast(`ไม่สามารถบันทึกผลการพิจารณาได้ (${apiError.message || 'Server error'})`, 'error');
-      return;
+      return { success: false };
     }
 
     if (apiSynced) {
@@ -2281,13 +2325,18 @@ export function LeaveProvider({ children }) {
       pendingMutationRef.current = Math.max(0, pendingMutationRef.current - 1);
     }
 
-    if (apiError && isDbConnectedRef.current) {
-      await fetchLiveDatabaseData({ resetBaseline: true, silent: true });
+    if (apiError && (isDbConnectedRef.current || apiError.status)) {
+      setLeaveRequests(baseRequests);
+      leaveRequestsRef.current = baseRequests;
+      setEmployees(baseEmployees);
+      employeesRef.current = baseEmployees;
+      recalculateQuotas(baseRequests, baseEmployees, true, currentUserRef.current);
+      fetchLiveDatabaseData({ resetBaseline: true, silent: true }).catch(() => {});
       showToast(
         `ไม่สามารถบันทึกการแก้ไขลงฐานข้อมูลได้ (${apiError.message || 'Server error'})`,
         'error'
       );
-      return;
+      return { success: false, message: apiError.message };
     }
 
     if (apiSynced) {
@@ -2295,6 +2344,7 @@ export function LeaveProvider({ children }) {
     }
 
     showToast('แก้ไขรายละเอียดคำขอลางานเรียบร้อยแล้ว', 'success');
+    return { success: true };
   };
 
   // Delete Leave Request (User or Admin)
@@ -2335,13 +2385,18 @@ export function LeaveProvider({ children }) {
       pendingMutationRef.current = Math.max(0, pendingMutationRef.current - 1);
     }
 
-    if (apiError && isDbConnectedRef.current) {
-      await fetchLiveDatabaseData({ resetBaseline: true, silent: true });
+    if (apiError && (isDbConnectedRef.current || apiError.status)) {
+      setLeaveRequests(baseRequests);
+      leaveRequestsRef.current = baseRequests;
+      setEmployees(baseEmployees);
+      employeesRef.current = baseEmployees;
+      recalculateQuotas(baseRequests, baseEmployees, true, currentUserRef.current);
+      fetchLiveDatabaseData({ resetBaseline: true, silent: true }).catch(() => {});
       showToast(
         `ไม่สามารถลบคำขอลาออกจากฐานข้อมูลได้ (${apiError.message || 'Server error'})`,
         'error'
       );
-      return;
+      return { success: false };
     }
 
     if (apiSynced) {
@@ -2416,15 +2471,22 @@ export function LeaveProvider({ children }) {
     try {
       if (api && api.createEmployee) {
         const res = await api.createEmployee(newEmpData);
+        if (res && res.success === false) {
+          showToast(res.message || 'ไม่สามารถเพิ่มพนักงานได้', 'error');
+          return { success: false, message: res.message };
+        }
         if (res && res.employee) {
           createdEmp = { ...createdEmp, ...res.employee };
         }
       }
     } catch (e) {
       console.log('[Create Employee API Note]:', e.message);
+      showToast(`ไม่สามารถเพิ่มพนักงานลงฐานข้อมูลได้ (${e.message || 'Server error'})`, 'error');
+      return { success: false, message: e.message };
     }
 
-    const updated = [createdEmp, ...employees];
+    const updated = [createdEmp, ...employeesRef.current];
+    employeesRef.current = updated;
     setEmployees(updated);
     showToast(`เพิ่มพนักงาน ${createdEmp.name} เรียบร้อยแล้ว`, 'success');
     return createdEmp;
@@ -2557,10 +2619,12 @@ export function LeaveProvider({ children }) {
       pendingMutationRef.current = Math.max(0, pendingMutationRef.current - 1);
     }
 
-    if (apiError && isDbConnectedRef.current) {
-      await fetchLiveDatabaseData({ resetBaseline: true, silent: true });
+    if (apiError && (isDbConnectedRef.current || apiError.status)) {
+      setEmployees(baseEmployees);
+      employeesRef.current = baseEmployees;
+      fetchLiveDatabaseData({ resetBaseline: true, silent: true }).catch(() => {});
       showToast(`ไม่สามารถลบพนักงานออกจากฐานข้อมูลได้ (${apiError.message || 'Server error'})`, 'error');
-      return;
+      return { success: false };
     }
 
     if (apiSynced) {
@@ -2854,12 +2918,17 @@ export function LeaveProvider({ children }) {
     const cleanNewEmail = (updatedData.email || currentUser?.email || '').trim().toLowerCase();
     const oldEmail = (currentUser?.email || '').trim().toLowerCase();
     const prevUserSnapshot = currentUser;
+    const prevEmployeesSnapshot = employeesRef.current;
+    const prevRequestsSnapshot = leaveRequestsRef.current;
+    const isProfileAdmin = currentUser?.role === 'admin' || currentUser?.role === 'approver';
 
-    const nextYearsOfService =
+    const nextYearsOfService = isProfileAdmin &&
       updatedData.yearsOfService !== undefined && updatedData.yearsOfService !== null && updatedData.yearsOfService !== ''
-        ? Math.max(0, Number(updatedData.yearsOfService) || 0)
-        : Number(currentUser?.yearsOfService ?? currentUser?.years_of_service ?? 0);
-    const nextEmploymentType = updatedData.employmentType || currentUser?.employmentType || 'ข้าราชการ';
+      ? Math.max(0, Number(updatedData.yearsOfService) || 0)
+      : Number(currentUser?.yearsOfService ?? currentUser?.years_of_service ?? 0);
+    const nextEmploymentType = isProfileAdmin
+      ? (updatedData.employmentType || currentUser?.employmentType || 'ข้าราชการ')
+      : (currentUser?.employmentType || 'ข้าราชการ');
     const nextVacEnt = getVacationEntitlement(nextEmploymentType, nextYearsOfService);
 
     const updatedUser = {
@@ -2874,7 +2943,7 @@ export function LeaveProvider({ children }) {
       firstNameEn: firstNameEn || null,
       lastNameEn: lastNameEn || null,
       englishName: computedEnName || updatedData.englishName || currentUser?.englishName,
-      gender: updatedData.gender || currentUser?.gender || inferUserGender(updatedData),
+      gender: isProfileAdmin ? (updatedData.gender || currentUser?.gender || inferUserGender(updatedData)) : currentUser?.gender,
       employmentType: nextEmploymentType,
       yearsOfService: nextYearsOfService,
       accumulatedVacation: nextVacEnt.maxAccumulated,
@@ -2973,9 +3042,21 @@ export function LeaveProvider({ children }) {
     // 6. ส่งบันทึกไปยัง Backend API (Cloudflare Worker / D1) โดยป้องกัน Polling มาทับระหว่างรอผล
     let savedUser = updatedUser;
     pendingMutationRef.current += 1;
+    const rollbackProfile = () => {
+      setCurrentUser(prevUserSnapshot);
+      currentUserRef.current = prevUserSnapshot;
+      setEmployees(prevEmployeesSnapshot);
+      employeesRef.current = prevEmployeesSnapshot;
+      setLeaveRequests(prevRequestsSnapshot);
+      leaveRequestsRef.current = prevRequestsSnapshot;
+      recalculateQuotas(prevRequestsSnapshot, prevEmployeesSnapshot, true, prevUserSnapshot);
+      sessionStorage.setItem('smartleave_user', JSON.stringify(prevUserSnapshot));
+      localStorage.setItem('smartleave_user', JSON.stringify(prevUserSnapshot));
+    };
+
     try {
       if (api && api.updateProfile) {
-        const updateRes = await api.updateProfile({
+        const apiPayload = {
           ...updatedUser,
           title: nextTitle,
           position: nextTitle,
@@ -2984,13 +3065,22 @@ export function LeaveProvider({ children }) {
           newEmail: cleanNewEmail,
           raw_id: updatedUser.raw_id,
           employeeId: updatedUser.employeeId,
-        });
+        };
+        if (!isProfileAdmin) {
+          delete apiPayload.gender;
+          delete apiPayload.employmentType;
+          delete apiPayload.yearsOfService;
+          delete apiPayload.years_of_service;
+          delete apiPayload.hireDate;
+          delete apiPayload.hire_date;
+          delete apiPayload.role;
+          delete apiPayload.roleId;
+          delete apiPayload.role_id;
+        }
+        const updateRes = await api.updateProfile(apiPayload);
         if (updateRes && updateRes.success === false) {
           showToast(updateRes.message || 'ไม่สามารถแก้ไขข้อมูลส่วนตัวได้', 'error');
-          setCurrentUser(prevUserSnapshot);
-          currentUserRef.current = prevUserSnapshot;
-          sessionStorage.setItem('smartleave_user', JSON.stringify(prevUserSnapshot));
-          localStorage.setItem('smartleave_user', JSON.stringify(prevUserSnapshot));
+          rollbackProfile();
           return null;
         }
 
@@ -3024,10 +3114,7 @@ export function LeaveProvider({ children }) {
     } catch (e) {
       console.log('[LeaveContext Profile Sync Note]:', e.message);
       showToast(e.message || 'เกิดข้อผิดพลาดในการบันทึกข้อมูลส่วนตัว', 'error');
-      setCurrentUser(prevUserSnapshot);
-      currentUserRef.current = prevUserSnapshot;
-      sessionStorage.setItem('smartleave_user', JSON.stringify(prevUserSnapshot));
-      localStorage.setItem('smartleave_user', JSON.stringify(prevUserSnapshot));
+      rollbackProfile();
       return null;
     } finally {
       pendingMutationRef.current = Math.max(0, pendingMutationRef.current - 1);
@@ -3093,70 +3180,17 @@ export function LeaveProvider({ children }) {
       }
     } catch (apiErr) {
       console.log('[API Login Note]:', apiErr.message);
-      if (isDbConnectedRef.current || apiErr.status) {
-        return {
-          success: false,
-          message: apiErr.message || 'ชื่อผู้ใช้หรือรหัสผ่านไม่ถูกต้อง กรุณาลองใหม่อีกครั้ง',
-        };
-      }
-    }
-
-    // 2. Fallback ตรวจสอบกับรายชื่อเจ้าหน้าที่สำนักงานสหกรณ์จังหวัดขอนแก่น
-    const matchedStaff = DEFAULT_STAFF.find((staff) => {
-      const staffEn = (staff.englishName || '').toLowerCase().replace(/^(mr\.|mrs\.|ms\.|miss)\s+/i, '').trim();
-      const staffFirst = (staff.firstNameEn || '').toLowerCase().trim();
-      const staffLast = (staff.lastNameEn || '').toLowerCase().trim();
-      const staffEmail = (staff.email || '').toLowerCase().trim();
-      const staffCode = (staff.employeeId || '').toLowerCase().trim();
-
-      const isNameMatch =
-        staffEn === cleanInput ||
-        `${staffFirst} ${staffLast}` === cleanInput ||
-        staffFirst === cleanInput ||
-        staffEmail === cleanInput ||
-        staffCode === cleanInput;
-
-      const isAliasMatch =
-        (cleanInput === 'admin' || cleanInput === 'administrator' || cleanInput === 'system administrator') &&
-        (staff.role === 'admin' || staff.employeeId === 'ADM-001');
-
-      return isNameMatch || isAliasMatch;
-    });
-
-    if (matchedStaff) {
-      const isPwdValid =
-        password === matchedStaff.password ||
-        password === '12345678' ||
-        password === 'Admin@Leave2026!' ||
-        password === '123456';
-
-      if (isPwdValid) {
-        return completeLogin(matchedStaff);
-      } else {
-        return { success: false, message: 'รหัสผ่านไม่ถูกต้อง กรุณาลองใหม่อีกครั้ง' };
-      }
-    }
-
-    // ตรวจสอบใน employees ที่มีอยู่ใน state หรือ localStorage (เช่น บัญชีที่สมัครใหม่)
-    const existingList = employeesRef.current?.length > 0
-      ? employeesRef.current
-      : JSON.parse(localStorage.getItem('smartleave_employees') || '[]');
-
-    const matchedRegistered = existingList.find((emp) => {
-      const en = (emp.englishName || `${emp.firstNameEn || ''} ${emp.lastNameEn || ''}`).toLowerCase().replace(/^(mr\.|mrs\.|ms\.|miss)\s+/i, '').trim();
-      return en === cleanInput || (emp.email && emp.email.toLowerCase() === cleanInput);
-    });
-
-    if (matchedRegistered) {
-      if (password === matchedRegistered.password || password === '12345678' || password.length >= 8) {
-        return completeLogin(matchedRegistered);
-      }
-      return { success: false, message: 'รหัสผ่านไม่ถูกต้อง กรุณาลองใหม่อีกครั้ง' };
+      return {
+        success: false,
+        message: apiErr.status
+          ? (apiErr.message || 'ชื่อผู้ใช้หรือรหัสผ่านไม่ถูกต้อง กรุณาลองใหม่อีกครั้ง')
+          : 'ไม่สามารถเชื่อมต่อเซิร์ฟเวอร์ได้ กรุณาตรวจสอบอินเทอร์เน็ตแล้วลองใหม่อีกครั้ง',
+      };
     }
 
     return {
       success: false,
-      message: 'ไม่พบบัญชีผู้ใช้จากชื่อ-สกุล ภาษาอังกฤษนี้ กรุณาตรวจสอบการสะกดหรือสมัครสมาชิกใหม่',
+      message: 'ไม่พบบัญชีผู้ใช้หรือรหัสผ่านไม่ถูกต้อง กรุณาลองใหม่อีกครั้ง',
     };
   };
 
@@ -3548,11 +3582,25 @@ export function LeaveProvider({ children }) {
     showToast('ยืนยันความยินยอม PDPA เรียบร้อยแล้ว ยินดีต้อนรับเข้าสู่ระบบ', 'success');
   };
 
-  // Logout action
+  // Logout action — clear ALL sensitive in-memory state for shared workstations
   const logout = () => {
     setCurrentUser(null);
+    currentUserRef.current = null;
     setIsAuthenticated(false);
     setIsPdpaAccepted(false);
+    setLeaveRequests([]);
+    leaveRequestsRef.current = [];
+    setEmployees([]);
+    employeesRef.current = [];
+    setNotifications([]);
+    setTrashItems([]);
+    setQuotas(initialQuotas);
+    setSelectedLeaveDetail(null);
+    setIsRequestModalOpen(false);
+    setPreselectedCancelId(null);
+    setPreselectedLeaveDate(null);
+    readNotificationIdsRef.current.clear();
+    knownMyLeaveStatusesRef.current = new Map();
     sessionStorage.removeItem('smartleave_auth');
     sessionStorage.removeItem('smartleave_pdpa');
     sessionStorage.removeItem('smartleave_user');

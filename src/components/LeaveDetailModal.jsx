@@ -105,17 +105,22 @@ export default function LeaveDetailModal() {
   const readOnly = Boolean(req.__readOnly);
   const isAdminRole = currentUser?.role === 'approver' || currentUser?.role === 'admin';
   const isApprover = !readOnly && isAdminRole;
-  const isOwner =
-    currentUser?.employeeId === req.employeeId ||
-    currentUser?.id === req.userId ||
-    (currentUser?.raw_id && req.userId && Number(currentUser.raw_id) === Number(req.userId)) ||
-    currentUser?.email === req.employeeEmail ||
-    currentUser?.name === req.employeeName;
+  const isOwner = Boolean(
+    currentUser && (
+      (currentUser.employeeId && req.employeeId && String(currentUser.employeeId) === String(req.employeeId)) ||
+      (currentUser.raw_id && req.userId && Number(currentUser.raw_id) === Number(req.userId)) ||
+      (currentUser.email && req.employeeEmail && currentUser.email.toLowerCase() === req.employeeEmail.toLowerCase()) ||
+      (currentUser.name && req.employeeName && currentUser.name.trim() === req.employeeName.trim())
+    )
+  );
 
   const canEdit = isApprover || isOwner;
 
   const reqEmp = (employees || []).find(
-    (e) => e.id === req.userId || e.id === req.employeeId || e.name === req.employeeName
+    (e) =>
+      (e.raw_id && req.userId && Number(e.raw_id) === Number(req.userId)) ||
+      (e.employeeId && req.employeeId && String(e.employeeId).toLowerCase() === String(req.employeeId).toLowerCase()) ||
+      (e.name && req.employeeName && e.name.trim() === req.employeeName.trim())
   );
   const isReqMale =
     reqEmp?.gender === 'ชาย' ||
@@ -211,8 +216,8 @@ export default function LeaveDetailModal() {
       return;
     }
 
-    // ตรวจสอบวันหยุดเฉพาะประเภทที่นับเฉพาะวันทำการ (ลาป่วย, ลากิจ, ลาช่วยเหลือภริยาฯ, ลาพักผ่อน)
-    if (isWorkingDaysLeaveType(editForm.typeKey)) {
+    // ตรวจสอบวันหยุดเฉพาะประเภทที่นับเฉพาะวันทำการ (ยกเว้น Admin แก้ไขได้)
+    if (!isAdminRole && isWorkingDaysLeaveType(editForm.typeKey)) {
       if (editForm.startDate) {
         const year = parseInt(editForm.startDate.slice(0, 4), 10);
         const hMap = getHolidaysMap(year, customHolidays || []);
@@ -276,7 +281,8 @@ export default function LeaveDetailModal() {
     setIsSavingEdit(true);
     try {
       if (updateLeaveRequest) {
-        await updateLeaveRequest(req.id, payload);
+        const res = await updateLeaveRequest(req.id, payload);
+        if (res && res.success === false) return;
       }
       setIsEditing(false);
     } finally {
@@ -607,12 +613,14 @@ export default function LeaveDetailModal() {
                 </div>
               </div>
 
-              {/* Reason (ไม่แสดงสำหรับลาพักผ่อนหากไม่ได้ระบุ) */}
+              {/* Reason (ไม่แสดงสำหรับลาพักผ่อนหากไม่ได้ระบุ / ซ่อนตาม PDPA สำหรับใบลาคนอื่น) */}
               {(req.typeKey !== 'vacation' || req.reason) && (
                 <div className="p-3.5 bg-slate-50 rounded-2xl border border-slate-100">
                   <span className="text-xs text-slate-400 font-medium block mb-1">เหตุผลการลา</span>
                   <p className="text-slate-800 text-xs sm:text-sm font-normal leading-relaxed">
-                    {req.reason || 'ไม่ได้ระบุเหตุผล'}
+                    {!isOwner && !isAdminRole && !req.reason
+                      ? 'สงวนสิทธิ์ตามนโยบายคุ้มครองข้อมูลส่วนบุคคล (PDPA)'
+                      : (req.reason || 'ไม่ได้ระบุเหตุผล')}
                   </p>
                 </div>
               )}
@@ -933,7 +941,7 @@ export default function LeaveDetailModal() {
         {/* Footer */}
         <div className="flex flex-wrap items-center justify-between gap-3 px-6 py-3.5 bg-slate-50 border-t border-slate-100">
           <div className="flex flex-wrap items-center gap-2">
-            {!isEditing && (
+            {!isEditing && (isOwner || isAdminRole) && (
               <button
                 onClick={handleDownloadPdf}
                 disabled={isExportingPdf}
@@ -961,7 +969,7 @@ export default function LeaveDetailModal() {
               </button>
             )}
 
-            {!isEditing && (req.cancelStatus || req.status === 'ยกเลิกวันลา' || req.cancelDays > 0) && (
+            {!isEditing && (isOwner || isAdminRole) && (req.cancelStatus || req.status === 'ยกเลิกวันลา' || req.cancelDays > 0) && (
               <button
                 onClick={handleDownloadCancelPdf}
                 disabled={isExportingCancelPdf}

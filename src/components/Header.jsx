@@ -355,8 +355,8 @@ export default function Header({ onMenuClick, desktopSidebarOpen = true, onToggl
               title="คลิกเพื่อดูรูปโปรไฟล์เต็มและข้อมูล"
             >
               <img
-                src={currentUser.avatar}
-                alt={currentUser.name}
+                src={currentUser?.avatar || 'https://i.pinimg.com/736x/f5/47/d8/f547d800625af9056d62efe8969aeea0.jpg'}
+                alt={currentUser?.name || 'โปรไฟล์'}
                 className="w-10 h-10 rounded-full object-cover ring-2 ring-emerald-500/30 group-hover:ring-emerald-600 shadow-sm transition-all group-hover:scale-105 cursor-pointer"
               />
               <span className="absolute -bottom-0.5 -right-0.5 w-4 h-4 rounded-full bg-[#2F855A] text-white flex items-center justify-center opacity-0 group-hover:opacity-100 transition-opacity shadow-xs">
@@ -374,7 +374,7 @@ export default function Header({ onMenuClick, desktopSidebarOpen = true, onToggl
                   {getDisplayNameWithoutPrefix(currentUser)}
                 </div>
                 <div className="text-xs text-slate-400 font-normal">
-                  {currentUser.title}
+                  {currentUser?.title || ''}
                 </div>
               </div>
               <ChevronDown className="w-4 h-4 text-slate-400 ml-0.5" />
@@ -395,15 +395,15 @@ export default function Header({ onMenuClick, desktopSidebarOpen = true, onToggl
                   title="ดูรูปโปรไฟล์เต็ม"
                 >
                   <img
-                    src={currentUser.avatar}
-                    alt={currentUser.name}
+                    src={currentUser?.avatar || 'https://i.pinimg.com/736x/f5/47/d8/f547d800625af9056d62efe8969aeea0.jpg'}
+                    alt={currentUser?.name || 'โปรไฟล์'}
                     className="w-11 h-11 rounded-full object-cover ring-2 ring-emerald-500/30 group-hover:ring-emerald-600 transition-all"
                   />
                 </button>
                 <div className="min-w-0">
                   <p className="text-xs text-slate-400 font-medium">เข้าสู่ระบบในชื่อ</p>
                   <p className="text-sm font-semibold text-slate-800 mt-0.5 truncate">{getDisplayNameWithoutPrefix(currentUser)}</p>
-                  <p className="text-xs text-emerald-700 font-medium truncate">{currentUser.department}</p>
+                  <p className="text-xs text-emerald-700 font-medium truncate">{currentUser?.department || ''}</p>
                 </div>
               </div>
 
@@ -496,8 +496,8 @@ export default function Header({ onMenuClick, desktopSidebarOpen = true, onToggl
             <div className="md:col-span-5 flex flex-col items-center space-y-3">
               <div className="w-full aspect-square max-w-[260px] rounded-2xl overflow-hidden bg-slate-100 border-2 border-emerald-100 shadow-md flex items-center justify-center">
                 <img
-                  src={currentUser.avatar}
-                  alt={currentUser.name}
+                  src={currentUser?.avatar || 'https://i.pinimg.com/736x/f5/47/d8/f547d800625af9056d62efe8969aeea0.jpg'}
+                  alt={currentUser?.name || 'โปรไฟล์'}
                   className="w-full h-full object-contain bg-slate-900/5"
                 />
               </div>
@@ -519,7 +519,7 @@ export default function Header({ onMenuClick, desktopSidebarOpen = true, onToggl
                 <h4 className="text-lg sm:text-xl font-bold text-slate-900 font-prompt">
                   {getDisplayNameWithoutPrefix(currentUser) || '-'}
                 </h4>
-                {currentUser.englishName && (
+                {currentUser?.englishName && (
                   <p className="text-xs sm:text-sm text-slate-500 mt-0.5">{currentUser.englishName}</p>
                 )}
               </div>
@@ -529,7 +529,7 @@ export default function Header({ onMenuClick, desktopSidebarOpen = true, onToggl
                   <Briefcase className="w-4 h-4 text-emerald-600 flex-shrink-0 mt-0.5" />
                   <div>
                     <span className="text-[11px] text-slate-400 block">ตำแหน่งงาน</span>
-                    <span className="font-semibold text-slate-800">{currentUser.title || '-'}</span>
+                    <span className="font-semibold text-slate-800">{currentUser?.title || '-'}</span>
                   </div>
                 </div>
 
@@ -537,7 +537,7 @@ export default function Header({ onMenuClick, desktopSidebarOpen = true, onToggl
                   <Building className="w-4 h-4 text-emerald-600 flex-shrink-0 mt-0.5" />
                   <div>
                     <span className="text-[11px] text-slate-400 block">ฝ่าย / กลุ่มงาน</span>
-                    <span className="font-semibold text-slate-800">{currentUser.department || '-'}</span>
+                    <span className="font-semibold text-slate-800">{currentUser?.department || '-'}</span>
                   </div>
                 </div>
 
@@ -545,13 +545,13 @@ export default function Header({ onMenuClick, desktopSidebarOpen = true, onToggl
                   <div className="p-2.5 rounded-xl bg-slate-50 border border-slate-100">
                     <span className="text-[11px] text-slate-400 block">ประเภทบุคลากร</span>
                     <span className="font-semibold text-slate-800 text-xs">
-                      {currentUser.employmentType || 'ข้าราชการ'}
+                      {currentUser?.employmentType || 'ข้าราชการ'}
                     </span>
                   </div>
                   <div className="p-2.5 rounded-xl bg-slate-50 border border-slate-100">
                     <span className="text-[11px] text-slate-400 block">เพศ</span>
                     <span className="font-semibold text-slate-800 text-xs">
-                      {currentUser.gender || '-'}
+                      {currentUser?.gender || '-'}
                     </span>
                   </div>
                 </div>
@@ -560,7 +560,7 @@ export default function Header({ onMenuClick, desktopSidebarOpen = true, onToggl
                   <Mail className="w-4 h-4 text-emerald-600 flex-shrink-0 mt-0.5" />
                   <div className="min-w-0">
                     <span className="text-[11px] text-slate-400 block">อีเมล</span>
-                    <span className="font-medium text-slate-700 break-all">{currentUser.email || '-'}</span>
+                    <span className="font-medium text-slate-700 break-all">{currentUser?.email || '-'}</span>
                   </div>
                 </div>
 
@@ -568,7 +568,7 @@ export default function Header({ onMenuClick, desktopSidebarOpen = true, onToggl
                   <Phone className="w-4 h-4 text-emerald-600 flex-shrink-0 mt-0.5" />
                   <div>
                     <span className="text-[11px] text-slate-400 block">เบอร์โทรศัพท์</span>
-                    <span className="font-medium text-slate-700">{currentUser.phone || '-'}</span>
+                    <span className="font-medium text-slate-700">{currentUser?.phone || '-'}</span>
                   </div>
                 </div>
               </div>

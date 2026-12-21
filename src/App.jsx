@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useMemo } from 'react';
-import { CheckCircle2, AlertCircle } from 'lucide-react';
+import { CheckCircle2, AlertCircle, Info, AlertTriangle } from 'lucide-react';
 import { LeaveProvider, useLeave } from './context/LeaveContext';
 import Sidebar from './components/Sidebar';
 import Header from './components/Header';
@@ -36,7 +36,7 @@ function MainLayout() {
       case 'dashboard':
         return isAdmin ? <AdminDashboardView /> : <DashboardView />;
       case 'employees':
-        return <AdminEmployeesView />;
+        return isAdmin ? <AdminEmployeesView /> : <DashboardView />;
       case 'history':
         return <LeaveHistoryView />;
       case 'calendar':
@@ -44,13 +44,13 @@ function MainLayout() {
       case 'holidays':
         return isAdmin ? <AdminHolidaysView /> : <CalendarView />;
       case 'approver':
-        return <ApproverView />;
+        return isAdmin ? <ApproverView /> : <DashboardView />;
       case 'cancel-approvals':
-        return <AdminCancelApprovalsView />;
+        return isAdmin ? <AdminCancelApprovalsView /> : <DashboardView />;
       case 'leave-summary':
-        return <LeaveSummaryView />;
+        return isAdmin ? <LeaveSummaryView /> : <DashboardView />;
       case 'reports':
-        return <ReportsView />;
+        return isAdmin ? <ReportsView /> : <DashboardView />;
       case 'pdf-layout':
         return isAdmin ? <PdfLayoutEditorView /> : <DashboardView />;
       case 'line-oa':
@@ -164,11 +164,19 @@ function AppContent() {
             className={`flex items-center space-x-2.5 px-4 py-3 rounded-2xl shadow-xl border text-xs sm:text-sm font-semibold ${
               toast.type === 'error'
                 ? 'bg-red-50 text-red-700 border-red-200'
-                : 'bg-[#2E6F4E] text-white border-emerald-800/50'
+                : toast.type === 'warning'
+                  ? 'bg-amber-50 text-amber-800 border-amber-200'
+                  : toast.type === 'info'
+                    ? 'bg-sky-50 text-sky-800 border-sky-200'
+                    : 'bg-[#2E6F4E] text-white border-emerald-800/50'
             }`}
           >
             {toast.type === 'error' ? (
               <AlertCircle className="w-4 h-4 text-red-500 flex-shrink-0" />
+            ) : toast.type === 'warning' ? (
+              <AlertTriangle className="w-4 h-4 text-amber-500 flex-shrink-0" />
+            ) : toast.type === 'info' ? (
+              <Info className="w-4 h-4 text-sky-500 flex-shrink-0" />
             ) : (
               <CheckCircle2 className="w-4 h-4 text-emerald-300 flex-shrink-0" />
             )}

@@ -118,9 +118,10 @@ export default function ReportsView() {
   ];
 
   const typeStats = typeDefinitions.map((def) => {
-    const matching = approvedLeaveRequests.filter(
-      (r) => (r.typeKey || 'vacation') === def.key
-    );
+    const matching = approvedLeaveRequests.filter((r) => {
+      const tk = r.typeKey || 'vacation';
+      return tk === def.key || (def.key === 'ordination' && tk === 'hajj');
+    });
     const totalDays = matching.reduce((sum, r) => sum + Number(r.days || 1), 0);
     return {
       ...def,
@@ -393,7 +394,7 @@ export default function ReportsView() {
               </p>
             </div>
             <span className="text-xs px-2.5 py-1 bg-emerald-50 border border-emerald-200 rounded-lg text-emerald-800 font-medium">
-              4 ประเภท
+              {typeDefinitions.length} ประเภท
             </span>
           </div>
 

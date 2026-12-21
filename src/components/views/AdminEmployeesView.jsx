@@ -34,7 +34,9 @@ import ValidationAlertModal from '../ValidationAlertModal';
 import ThaiDatePicker from '../ThaiDatePicker';
 import {
   getCurrentFiscalYearBE,
+  isDateInFiscalYear,
   isDateInFiscalRound,
+  getTodayThaiISO,
   formatThaiDateBE,
   calculateServiceFromHireDate,
   resolveEffectiveYearsOfService,
@@ -247,8 +249,12 @@ export default function AdminEmployeesView() {
     const defaultPersonal = empType === 'พนักงานราชการ' ? 10 : 45;
     const defaultSick = isSickAsActual ? 999 : 60;
 
+    const fiscalYearBE = getCurrentFiscalYearBE();
     const approvedLeaves = (leaveRequests || []).filter(
-      (r) => r.status === 'อนุมัติ' && matchesEmployee(r, emp)
+      (r) =>
+        r.status === 'อนุมัติ' &&
+        matchesEmployee(r, emp) &&
+        isDateInFiscalYear(r.startDate || r.dateRange, fiscalYearBE)
     );
     const byTypeCount = {
       vacation: approvedLeaves.filter((r) => r.typeKey === 'vacation').length,
@@ -256,7 +262,7 @@ export default function AdminEmployeesView() {
       sick: approvedLeaves.filter((r) => r.typeKey === 'sick').length,
       maternity: isMale ? 0 : approvedLeaves.filter((r) => r.typeKey === 'maternity').length,
       paternity: !isMale ? 0 : approvedLeaves.filter((r) => r.typeKey === 'paternity').length,
-      ordination: !isMale ? 0 : approvedLeaves.filter((r) => r.typeKey === 'ordination').length,
+      ordination: !isMale ? 0 : approvedLeaves.filter((r) => r.typeKey === 'ordination' || r.typeKey === 'hajj').length,
       military: !isMale ? 0 : approvedLeaves.filter((r) => r.typeKey === 'military').length,
       study: approvedLeaves.filter((r) => r.typeKey === 'study').length,
       international: approvedLeaves.filter((r) => r.typeKey === 'international').length,
@@ -264,26 +270,18 @@ export default function AdminEmployeesView() {
       rehab: approvedLeaves.filter((r) => r.typeKey === 'rehab').length,
     };
 
-    let vacationLimit = Number(emp.vacationLimit ?? vacEntitlement.maxTotal);
-    const vacUpgradedTenPlus = empType !== 'พนักงานราชการ' && yearsOfService >= 10 && vacationLimit === 20;
-    if (vacUpgradedTenPlus) vacationLimit = 30;
+    const vacationLimit = Number(emp.vacationLimit ?? vacEntitlement.maxTotal);
     const vacationUsed = Number(
-      emp.vacationUsed ?? Math.max(0, (vacUpgradedTenPlus ? 20 : vacationLimit) - Number(emp.vacationRem ?? vacationLimit))
+      emp.vacationUsed ?? Math.max(0, vacationLimit - Number(emp.vacationRem ?? vacationLimit))
     );
-    const vacationRem = vacUpgradedTenPlus
-      ? Math.max(0, 30 - vacationUsed)
-      : Number(emp.vacationRem ?? vacationLimit);
+    const vacationRem = Number(emp.vacationRem ?? Math.max(0, vacationLimit - vacationUsed));
 
-    let personalLimit = Number(emp.personalLimit ?? defaultPersonal);
-    if (personalLimit === 15) personalLimit = defaultPersonal;
-    let personalRem = Number(emp.personalRem ?? personalLimit);
-    if (personalRem === 15 && personalLimit === 45) personalRem = 45;
+    const personalLimit = Number(emp.personalLimit ?? defaultPersonal);
+    const personalRem = Number(emp.personalRem ?? personalLimit);
     const personalUsed = Number(emp.personalUsed ?? Math.max(0, personalLimit - personalRem));
 
-    let sickLimit = isSickAsActual ? 999 : Number(emp.sickLimit ?? defaultSick);
-    if (sickLimit === 30) sickLimit = defaultSick;
-    let sickRem = isSickAsActual ? 999 : Number(emp.sickRem ?? sickLimit);
-    if (sickRem === 30 && sickLimit === 60) sickRem = 60;
+    const sickLimit = isSickAsActual ? 999 : Number(emp.sickLimit ?? defaultSick);
+    const sickRem = isSickAsActual ? 999 : Number(emp.sickRem ?? sickLimit);
     const sickUsed = Number(emp.sickUsed ?? (isSickAsActual ? 0 : Math.max(0, sickLimit - sickRem)));
 
     const maternityLimit = isMale ? 0 : Number(emp.maternityLimit ?? 90);
@@ -592,11 +590,13 @@ export default function AdminEmployeesView() {
       ? `${editForm.prefixEn ? editForm.prefixEn + ' ' : ''}${editForm.firstNameEn} ${editForm.lastNameEn || ''}`.trim()
       : editForm.englishName;
 
-    const isMale = editForm.gender === 'ชาย' || isMaleEmployee({ ...editingEmp, ...editForm, name: fullThaiName, englishName: fullEnglishName });
+    const isMale = editForm.gender === 'ชาย';
 
     const effectiveEditYears = editForm.hireDate
       ? (calculateServiceFromHireDate(editForm.hireDate)?.years ?? 0)
       : Math.max(0, Number(editForm.yearsOfService) || 0);
+
+    const safeQuotaVal = (v) => (v === '' || v === null || v === undefined || Number.isNaN(Number(v)) ? 0 : Math.max(0, Number(v)));
 
     const payload = {
       ...editingEmp,
@@ -605,23 +605,44 @@ export default function AdminEmployeesView() {
       position: editForm.title,
       email: editForm.email ? editForm.email.trim().toLowerCase() : '',
       oldEmail: editingEmp.email,
-      gender: isMale ? 'ชาย' : editForm.gender,
+      gender: editForm.gender || (isMale ? 'ชาย' : 'หญิง'),
       hireDate: editForm.hireDate || '',
       yearsOfService: effectiveEditYears,
       name: fullThaiName,
       englishName: fullEnglishName,
-      vacationLimit: Math.max(0, Number(editForm.vacationLimit || 0)),
-      vacationUsed: Math.max(0, Number(editForm.vacationUsed || 0)),
-      vacationRem: Math.max(0, Number(editForm.vacationRem || 0)),
-      personalLimit: Math.max(0, Number(editForm.personalLimit || 0)),
-      personalUsed: Math.max(0, Number(editForm.personalUsed || 0)),
-      personalRem: Math.max(0, Number(editForm.personalRem || 0)),
-      sickLimit: Math.max(0, Number(editForm.sickLimit || 0)),
-      sickUsed: Math.max(0, Number(editForm.sickUsed || 0)),
-      sickRem: Math.max(0, Number(editForm.sickRem || 0)),
-      maternityLimit: isMale ? 0 : Math.max(0, Number(editForm.maternityLimit || 0)),
-      maternityUsed: isMale ? 0 : Math.max(0, Number(editForm.maternityUsed || 0)),
-      maternityRem: isMale ? 0 : Math.max(0, Number(editForm.maternityRem || 0)),
+      vacationLimit: safeQuotaVal(editForm.vacationLimit),
+      vacationUsed: safeQuotaVal(editForm.vacationUsed),
+      vacationRem: safeQuotaVal(editForm.vacationRem),
+      personalLimit: safeQuotaVal(editForm.personalLimit),
+      personalUsed: safeQuotaVal(editForm.personalUsed),
+      personalRem: safeQuotaVal(editForm.personalRem),
+      sickLimit: safeQuotaVal(editForm.sickLimit),
+      sickUsed: safeQuotaVal(editForm.sickUsed),
+      sickRem: safeQuotaVal(editForm.sickRem),
+      maternityLimit: isMale ? 0 : safeQuotaVal(editForm.maternityLimit),
+      maternityUsed: isMale ? 0 : safeQuotaVal(editForm.maternityUsed),
+      maternityRem: isMale ? 0 : safeQuotaVal(editForm.maternityRem),
+      paternityLimit: !isMale ? 0 : safeQuotaVal(editForm.paternityLimit),
+      paternityUsed: !isMale ? 0 : safeQuotaVal(editForm.paternityUsed),
+      paternityRem: !isMale ? 0 : safeQuotaVal(editForm.paternityRem),
+      ordinationLimit: !isMale ? 0 : safeQuotaVal(editForm.ordinationLimit),
+      ordinationUsed: !isMale ? 0 : safeQuotaVal(editForm.ordinationUsed),
+      ordinationRem: !isMale ? 0 : safeQuotaVal(editForm.ordinationRem),
+      militaryLimit: !isMale ? 0 : safeQuotaVal(editForm.militaryLimit),
+      militaryUsed: !isMale ? 0 : safeQuotaVal(editForm.militaryUsed),
+      militaryRem: !isMale ? 0 : safeQuotaVal(editForm.militaryRem),
+      studyLimit: safeQuotaVal(editForm.studyLimit),
+      studyUsed: safeQuotaVal(editForm.studyUsed),
+      studyRem: safeQuotaVal(editForm.studyRem),
+      internationalLimit: safeQuotaVal(editForm.internationalLimit),
+      internationalUsed: safeQuotaVal(editForm.internationalUsed),
+      internationalRem: safeQuotaVal(editForm.internationalRem),
+      spouseLimit: safeQuotaVal(editForm.spouseLimit),
+      spouseUsed: safeQuotaVal(editForm.spouseUsed),
+      spouseRem: safeQuotaVal(editForm.spouseRem),
+      rehabLimit: safeQuotaVal(editForm.rehabLimit),
+      rehabUsed: safeQuotaVal(editForm.rehabUsed),
+      rehabRem: safeQuotaVal(editForm.rehabRem),
     };
 
     if (editForm.newPassword && editForm.newPassword.trim()) {
@@ -679,6 +700,17 @@ export default function AdminEmployeesView() {
       });
       return;
     }
+    if (addForm.password.trim().length < 8) {
+      const msg = 'รหัสผ่านเริ่มต้นต้องมีความยาวอย่างน้อย 8 ตัวอักษร';
+      if (showToast) showToast(msg, 'error');
+      setValidationAlert({
+        isOpen: true,
+        title: 'รหัสผ่านไม่ถูกต้อง',
+        message: msg,
+        items: [],
+      });
+      return;
+    }
 
     let cleanAddFn = addForm.firstName.trim();
     let pfx = addForm.prefix || '';
@@ -701,6 +733,8 @@ export default function AdminEmployeesView() {
       ? (calculateServiceFromHireDate(addForm.hireDate)?.years ?? 0)
       : Math.max(0, Number(addForm.yearsOfService) || 0);
     const addVacDefault = getVacationEntitlement(addForm.employmentType, addYears).maxTotal;
+    const parseLimitOrDefault = (val, def) => (val !== '' && val !== null && val !== undefined && Number.isFinite(Number(val)) ? Math.max(0, Number(val)) : def);
+    const addMatLim = isMale ? 0 : parseLimitOrDefault(addForm.maternityLimit, 90);
     const payload = {
       ...addForm,
       gender: isMale ? 'ชาย' : addForm.gender,
@@ -708,17 +742,30 @@ export default function AdminEmployeesView() {
       yearsOfService: addYears,
       name: fullThaiName,
       englishName: fullEnglishName,
-      vacationLimit: Math.max(0, Number(addForm.vacationLimit || addVacDefault)),
-      personalLimit: Math.max(0, Number(addForm.personalLimit || (isGovEmp ? 10 : 45))),
-      sickLimit: isGovEmp ? 999 : Math.max(0, Number(addForm.sickLimit || 60)),
-      maternityLimit: isMale ? 0 : Math.max(0, Number(addForm.maternityLimit || 90)),
+      vacationLimit: parseLimitOrDefault(addForm.vacationLimit, addVacDefault),
+      personalLimit: parseLimitOrDefault(addForm.personalLimit, isGovEmp ? 10 : 45),
+      sickLimit: isGovEmp ? 999 : parseLimitOrDefault(addForm.sickLimit, 60),
+      maternityLimit: addMatLim,
       maternityUsed: 0,
-      maternityRem: isMale ? 0 : Math.max(0, Number(addForm.maternityLimit || 90)),
+      maternityRem: addMatLim,
     };
 
     if (addEmployee) {
-      await addEmployee(payload);
+      const addRes = await addEmployee(payload);
+      if (addRes && addRes.success === false) return;
     }
+    setAddForm((p) => ({
+      ...p,
+      firstName: '',
+      lastName: '',
+      firstNameEn: '',
+      lastNameEn: '',
+      email: '',
+      phone: '',
+      password: '',
+      hireDate: '',
+      yearsOfService: 0,
+    }));
     setShowAddModal(false);
   };
 
@@ -816,7 +863,7 @@ export default function AdminEmployeesView() {
   ];
 
   const editingStats = editingEmp ? getEmployeeLeaveStats(editingEmp) : null;
-  const isEditingMale = (editForm.gender === 'ชาย') || (editingEmp && isMaleEmployee(editingEmp));
+  const isEditingMale = editForm.gender === 'ชาย';
   const editMaternityRem = isEditingMale ? 0 : Number(editForm.maternityRem || 0);
   const editMaternityLimit = isEditingMale ? 0 : Number(editForm.maternityLimit || 0);
   const editMaternityUsed = isEditingMale ? 0 : Number(editForm.maternityUsed || 0);
@@ -1421,8 +1468,26 @@ export default function AdminEmployeesView() {
                               ...p,
                               gender: newGender,
                               ...(newGender === 'ชาย'
-                                ? { maternityLimit: 0, maternityUsed: 0, maternityRem: 0 }
-                                : (Number(p.maternityLimit) === 0 ? { maternityLimit: 90, maternityUsed: 0, maternityRem: 90 } : {}))
+                                ? {
+                                    maternityLimit: 0,
+                                    maternityUsed: 0,
+                                    maternityRem: 0,
+                                    ...(Number(p.paternityLimit) === 0 ? { paternityLimit: 15, paternityUsed: 0, paternityRem: 15 } : {}),
+                                    ...(Number(p.ordinationLimit) === 0 ? { ordinationLimit: 120, ordinationUsed: 0, ordinationRem: 120 } : {}),
+                                    ...(Number(p.militaryLimit) === 0 ? { militaryLimit: 7, militaryUsed: 0, militaryRem: 7 } : {}),
+                                  }
+                                : {
+                                    ...(Number(p.maternityLimit) === 0 ? { maternityLimit: 90, maternityUsed: 0, maternityRem: 90 } : {}),
+                                    paternityLimit: 0,
+                                    paternityUsed: 0,
+                                    paternityRem: 0,
+                                    ordinationLimit: 0,
+                                    ordinationUsed: 0,
+                                    ordinationRem: 0,
+                                    militaryLimit: 0,
+                                    militaryUsed: 0,
+                                    militaryRem: 0,
+                                  })
                             }));
                           }}
                           className="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl text-slate-700 font-medium focus:ring-2 focus:ring-emerald-500/20 focus:border-emerald-600 outline-none"
@@ -1496,7 +1561,7 @@ export default function AdminEmployeesView() {
                           disableWeekends={false}
                           yearRangePast={60}
                           yearRangeFuture={1}
-                          max={new Date().toISOString().slice(0, 10)}
+                          max={getTodayThaiISO()}
                           placeholder="เลือกวัน/เดือน/ปี เริ่มงาน"
                           onChange={(isoVal) => {
                             const calc = calculateServiceFromHireDate(isoVal);
@@ -1714,7 +1779,7 @@ export default function AdminEmployeesView() {
                     </div>
 
                     {LEAVE_QUOTA_TYPES.filter((lt) => {
-                      const isMale = editForm.gender === 'ชาย' || isMaleEmployee(editingEmp);
+                      const isMale = editForm.gender === 'ชาย';
                       if (lt.key === 'maternity' && isMale) return false;
                       if ((lt.key === 'paternity' || lt.key === 'ordination' || lt.key === 'military') && !isMale) return false;
                       return true;
@@ -2002,7 +2067,7 @@ export default function AdminEmployeesView() {
                       disableWeekends={false}
                       yearRangePast={60}
                       yearRangeFuture={1}
-                      max={new Date().toISOString().slice(0, 10)}
+                      max={getTodayThaiISO()}
                       placeholder="เลือกวัน/เดือน/ปี เริ่มงาน"
                       onChange={(isoVal) => {
                         const calc = calculateServiceFromHireDate(isoVal);
@@ -2126,6 +2191,21 @@ export default function AdminEmployeesView() {
                     className="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl text-slate-700 font-medium focus:ring-2 focus:ring-emerald-500/20 focus:border-emerald-600 outline-none"
                   />
                 </div>
+              </div>
+
+              {/* รหัสผ่านเริ่มต้น */}
+              <div>
+                <label className="block font-bold text-slate-700 mb-1 flex items-center space-x-1.5">
+                  <KeyRound className="w-3.5 h-3.5 text-slate-400" />
+                  <span>รหัสผ่านเริ่มต้น (อย่างน้อย 8 ตัวอักษร)</span>
+                </label>
+                <input
+                  type="password"
+                  placeholder="กำหนดรหัสผ่านอย่างน้อย 8 ตัวอักษร"
+                  value={addForm.password || ''}
+                  onChange={(e) => setAddForm((p) => ({ ...p, password: e.target.value }))}
+                  className="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-xl text-slate-700 font-medium focus:ring-2 focus:ring-emerald-500/20 focus:border-emerald-600 outline-none"
+                />
               </div>
 
               {/* กำหนดโควตาวันลาเริ่มต้น */}

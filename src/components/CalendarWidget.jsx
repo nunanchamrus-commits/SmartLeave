@@ -1,9 +1,11 @@
 import React, { useState, useEffect } from 'react';
 import { Calendar as CalendarIcon, ChevronLeft, ChevronRight, Clock, RotateCcw } from 'lucide-react';
 import { useLeave } from '../context/LeaveContext';
+import { getHolidaysMap } from '../data/holidays';
+import { isWorkingDaysLeaveType, isWeekendISO } from '../utils/thaiDate';
 
 export default function CalendarWidget() {
-  const { setSelectedLeaveDetail, leaveRequests, currentUser, isAdmin, doesLeaveBelongToUser } = useLeave();
+  const { setSelectedLeaveDetail, leaveRequests, currentUser, isAdmin, doesLeaveBelongToUser, customHolidays } = useLeave();
   const [selectedDayEvent, setSelectedDayEvent] = useState(null);
 
   // Real-time current clock
@@ -67,9 +69,6 @@ export default function CalendarWidget() {
 
     // 3. คำขอยกเลิกที่ได้รับการอนุมัติแล้ว (approved cancellation)
     if (req.cancelStatus === 'approved') {
-      if (req.cancelDays && req.daysCount && Number(req.cancelDays) >= Number(req.daysCount)) {
-        return true;
-      }
       if (dayStr) {
         if (Array.isArray(req.cancelDates) && req.cancelDates.includes(dayStr)) {
           return true;
@@ -98,6 +97,12 @@ export default function CalendarWidget() {
       const endStr = String(req.endDate).slice(0, 10);
       const inRange = dayStr >= startStr && dayStr <= endStr;
       if (!inRange) return false;
+
+      if (isWorkingDaysLeaveType(req.typeKey)) {
+        if (isWeekendISO(dayStr)) return false;
+        const hMap = getHolidaysMap(displayYear, customHolidays || []);
+        if (hMap[dayStr]) return false;
+      }
 
       // แสดงเฉพาะรายการที่แอดมินอนุมัติแล้วเท่านั้น (ถ้ายังไม่อนุมัติ / ไม่อนุมัติ / ยกเลิก ไม่ต้องขึ้นโชว์ในปฏิทิน)
       const statusStr = String(req.status || '').trim().toLowerCase();

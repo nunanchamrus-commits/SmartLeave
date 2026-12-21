@@ -452,6 +452,94 @@ async function resolveSubstituteUserId(db, rawSub) {
   return byFullName ? byFullName.user_id : null;
 }
 
+function escapeHtmlWorker(val) {
+  return String(val ?? '')
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;');
+}
+
+function isWorkingDaysTypeWorker(code) {
+  return ['vacation', 'personal', 'sick', 'paternity'].includes(String(code || '').trim().toLowerCase());
+}
+
+function isWeekendIsoWorker(isoDate) {
+  const m = String(isoDate || '').trim().match(/^(\d{4})-(\d{2})-(\d{2})/);
+  if (!m) return false;
+  const dt = new Date(Date.UTC(parseInt(m[1], 10), parseInt(m[2], 10) - 1, parseInt(m[3], 10)));
+  const dow = dt.getUTCDay();
+  return dow === 0 || dow === 6;
+}
+
+async function loadCustomHolidaySetWorker(db) {
+  const set = new Set();
+  if (!db) return set;
+  try {
+    const row = await db.prepare(
+      "SELECT setting_value FROM system_settings WHERE setting_key = 'custom_holidays_v1'"
+    ).first().catch(() => null);
+    if (row && row.setting_value) {
+      const list = JSON.parse(row.setting_value);
+      if (Array.isArray(list)) {
+        for (const h of list) {
+          if (h && typeof h.dateStr === 'string' && /^\d{4}-\d{2}-\d{2}/.test(h.dateStr.trim())) {
+            set.add(h.dateStr.trim().slice(0, 10));
+          }
+        }
+      }
+    }
+  } catch (e) { }
+  return set;
+}
+
+function countLeaveDaysWorker(typeCode, startIso, endIso, holidaySet = new Set()) {
+  const sm = String(startIso || '').trim().match(/^(\d{4})-(\d{2})-(\d{2})/);
+  const em = String(endIso || '').trim().match(/^(\d{4})-(\d{2})-(\d{2})/);
+  if (!sm || !em) return 0;
+  const startUtc = Date.UTC(parseInt(sm[1], 10), parseInt(sm[2], 10) - 1, parseInt(sm[3], 10));
+  const endUtc = Date.UTC(parseInt(em[1], 10), parseInt(em[2], 10) - 1, parseInt(em[3], 10));
+  if (endUtc < startUtc) return 0;
+  if (!isWorkingDaysTypeWorker(typeCode)) {
+    return Math.round((endUtc - startUtc) / 86400000) + 1;
+  }
+  let count = 0;
+  const cur = new Date(startUtc);
+  let guard = 0;
+  while (cur.getTime() <= endUtc && guard < 2000) {
+    const iso = `${cur.getUTCFullYear()}-${String(cur.getUTCMonth() + 1).padStart(2, '0')}-${String(cur.getUTCDate()).padStart(2, '0')}`;
+    const dow = cur.getUTCDay();
+    if (dow !== 0 && dow !== 6 && !holidaySet.has(iso)) {
+      count += 1;
+    }
+    cur.setUTCDate(cur.getUTCDate() + 1);
+    guard += 1;
+  }
+  return count;
+}
+
+async function verifyLineSignature(rawBody, signatureHeader, channelSecret) {
+  if (!channelSecret || !signatureHeader) return false;
+  try {
+    const key = await crypto.subtle.importKey(
+      'raw',
+      new TextEncoder().encode(String(channelSecret)),
+      { name: 'HMAC', hash: 'SHA-256' },
+      false,
+      ['sign']
+    );
+    const sigBuf = await crypto.subtle.sign('HMAC', key, new TextEncoder().encode(String(rawBody || '')));
+    const bytes = new Uint8Array(sigBuf);
+    let binary = '';
+    for (let i = 0; i < bytes.length; i++) binary += String.fromCharCode(bytes[i]);
+    const expectedB64 = btoa(binary);
+    return constantTimeEqual(String(signatureHeader).trim(), expectedB64);
+  } catch {
+    return false;
+  }
+}
+
 async function adjustUserLeaveQuota(db, userId, leaveTypeId, fiscalYear, deltaDays) {
   if (!userId || !leaveTypeId || !deltaDays) return;
   const delta = Number(deltaDays);
@@ -460,11 +548,12 @@ async function adjustUserLeaveQuota(db, userId, leaveTypeId, fiscalYear, deltaDa
   const typeIdNum = Number(leaveTypeId);
 
   const u = await db.prepare(
-    'SELECT employment_type, years_of_service, gender, prefix FROM users WHERE user_id = ? LIMIT 1'
+    'SELECT employment_type, hire_date, years_of_service, gender, prefix FROM users WHERE user_id = ? LIMIT 1'
   ).bind(userId).first().catch(() => null);
   const empType = String(u?.employment_type || 'ข้าราชการ').trim();
   const isGovEmp = empType === 'พนักงานราชการ';
   const isMale = Boolean(u && (u.gender === 'ชาย' || (u.prefix && u.prefix.includes('นาย'))));
+  const effYears = resolveUserYearsOfService(u?.hire_date, u?.years_of_service ?? 0);
 
   const existing = await db.prepare(`
     SELECT quota_id, total_quota, used_days, remaining_days
@@ -475,11 +564,8 @@ async function adjustUserLeaveQuota(db, userId, leaveTypeId, fiscalYear, deltaDa
 
   if (existing) {
     let totalQuota = Number(existing.total_quota ?? 0);
-    if (typeIdNum === 3 && totalQuota === 15.0) {
-      totalQuota = isGovEmp ? 10.0 : 45.0;
-    } else if (typeIdNum === 2) {
-      if (isGovEmp) totalQuota = 999.0;
-      else if (totalQuota === 30.0) totalQuota = 60.0;
+    if (typeIdNum === 2 && isGovEmp) {
+      totalQuota = 999.0;
     }
     const nextUsed = Math.max(0, Number(existing.used_days ?? 0) + delta);
     const nextRem = typeIdNum === 2 && isGovEmp ? 999.0 : Math.max(0, totalQuota - nextUsed);
@@ -496,7 +582,7 @@ async function adjustUserLeaveQuota(db, userId, leaveTypeId, fiscalYear, deltaDa
 
   let defaultTotal = 10.0;
   if (typeIdNum === 1) {
-    defaultTotal = getVacationQuotaByRule(empType, u?.years_of_service ?? 0);
+    defaultTotal = getVacationQuotaByRule(empType, effYears);
   } else if (typeIdNum === 2) {
     defaultTotal = isGovEmp ? 999.0 : 60.0;
   } else if (typeIdNum === 3) {
@@ -791,7 +877,7 @@ async function sendOtpEmailWithGoogleScript({ scriptUrl, toEmail, otpCode, userN
     };
   }
 
-  const greeting = userName ? `เรียน คุณ${userName}` : 'เรียน ผู้ใช้งานระบบ SmartLeave';
+  const greeting = userName ? `เรียน คุณ${escapeHtmlWorker(userName)}` : 'เรียน ผู้ใช้งานระบบ SmartLeave';
 
   const htmlContent = `<!DOCTYPE html>
 <html lang="th">
@@ -822,7 +908,7 @@ async function sendOtpEmailWithGoogleScript({ scriptUrl, toEmail, otpCode, userN
               
               <div style="background: #f0fdf4; border: 2px dashed #16a34a; border-radius: 16px; padding: 24px; text-align: center; margin: 28px 0;">
                 <span style="font-family: 'Courier New', Courier, monospace; font-size: 38px; font-weight: 800; letter-spacing: 10px; color: #155A32; display: inline-block;">
-                  ${otpCode}
+                  ${escapeHtmlWorker(otpCode)}
                 </span>
                 <p style="margin: 12px 0 0 0; font-size: 12px; color: #15803d; font-weight: 600;">
                   ⏱️ รหัสนี้มีอายุการใช้งาน 5 นาที
@@ -901,7 +987,7 @@ async function sendOtpEmailWithResend({ apiKey, toEmail, otpCode, userName, from
   }
 
   const sender = fromEmail && fromEmail.trim() ? fromEmail.trim() : 'SmartLeave <onboarding@resend.dev>';
-  const greeting = userName ? `เรียน คุณ${userName}` : 'เรียน ผู้ใช้งานระบบ SmartLeave';
+  const greeting = userName ? `เรียน คุณ${escapeHtmlWorker(userName)}` : 'เรียน ผู้ใช้งานระบบ SmartLeave';
 
   const htmlContent = `<!DOCTYPE html>
 <html lang="th">
@@ -932,7 +1018,7 @@ async function sendOtpEmailWithResend({ apiKey, toEmail, otpCode, userName, from
               
               <div style="background: #f0fdf4; border: 2px dashed #16a34a; border-radius: 16px; padding: 24px; text-align: center; margin: 28px 0;">
                 <span style="font-family: 'Courier New', Courier, monospace; font-size: 38px; font-weight: 800; letter-spacing: 10px; color: #155A32; display: inline-block;">
-                  ${otpCode}
+                  ${escapeHtmlWorker(otpCode)}
                 </span>
                 <p style="margin: 12px 0 0 0; font-size: 12px; color: #15803d; font-weight: 600;">
                   ⏱️ รหัสนี้มีอายุการใช้งาน 5 นาที
@@ -1108,6 +1194,15 @@ async function sendSmartLeaveEmail({ env, toEmail, toName, subject, htmlContent,
 // -----------------------------------------------------------------------------
 
 function getNewLeaveAdminEmailHtml({ reqNo, requesterName, typeName, dateRangeText, totalDays, reason, substituteName, submitDateTime, actionUrl }) {
+  const safeReqNo = escapeHtmlWorker(reqNo);
+  const safeRequesterName = escapeHtmlWorker(requesterName);
+  const safeTypeName = escapeHtmlWorker(typeName);
+  const safeDateRangeText = escapeHtmlWorker(dateRangeText);
+  const safeTotalDays = escapeHtmlWorker(totalDays);
+  const safeReason = escapeHtmlWorker(reason);
+  const safeSubstituteName = escapeHtmlWorker(substituteName);
+  const safeSubmitDateTime = escapeHtmlWorker(submitDateTime);
+  const safeActionUrl = escapeHtmlWorker(actionUrl);
   return `<!DOCTYPE html>
 <html lang="th">
 <head>
@@ -1141,40 +1236,40 @@ function getNewLeaveAdminEmailHtml({ reqNo, requesterName, typeName, dateRangeTe
               <table role="presentation" width="100%" style="background-color: #f8fafc; border-radius: 12px; border: 1px solid #e2e8f0; margin-bottom: 24px; border-collapse: separate; border-spacing: 0;">
                 <tr>
                   <td style="padding: 12px 16px; font-size: 13px; color: #64748b; width: 35%; border-bottom: 1px solid #e2e8f0;">เลขที่คำขอ</td>
-                  <td style="padding: 12px 16px; font-size: 13px; font-weight: 600; color: #0f172a; border-bottom: 1px solid #e2e8f0;">${reqNo}</td>
+                  <td style="padding: 12px 16px; font-size: 13px; font-weight: 600; color: #0f172a; border-bottom: 1px solid #e2e8f0;">${safeReqNo}</td>
                 </tr>
                 <tr>
                   <td style="padding: 12px 16px; font-size: 13px; color: #64748b; border-bottom: 1px solid #e2e8f0;">ผู้ยื่นคำขอ</td>
-                  <td style="padding: 12px 16px; font-size: 13px; font-weight: 600; color: #0f172a; border-bottom: 1px solid #e2e8f0;">${requesterName}</td>
+                  <td style="padding: 12px 16px; font-size: 13px; font-weight: 600; color: #0f172a; border-bottom: 1px solid #e2e8f0;">${safeRequesterName}</td>
                 </tr>
                 <tr>
                   <td style="padding: 12px 16px; font-size: 13px; color: #64748b; border-bottom: 1px solid #e2e8f0;">ประเภทการลา</td>
-                  <td style="padding: 12px 16px; font-size: 13px; font-weight: 600; color: #15803d; border-bottom: 1px solid #e2e8f0;">${typeName}</td>
+                  <td style="padding: 12px 16px; font-size: 13px; font-weight: 600; color: #15803d; border-bottom: 1px solid #e2e8f0;">${safeTypeName}</td>
                 </tr>
                 <tr>
                   <td style="padding: 12px 16px; font-size: 13px; color: #64748b; border-bottom: 1px solid #e2e8f0;">ช่วงวันที่ลา</td>
-                  <td style="padding: 12px 16px; font-size: 13px; font-weight: 600; color: #0f172a; border-bottom: 1px solid #e2e8f0;">${dateRangeText}</td>
+                  <td style="padding: 12px 16px; font-size: 13px; font-weight: 600; color: #0f172a; border-bottom: 1px solid #e2e8f0;">${safeDateRangeText}</td>
                 </tr>
                 <tr>
                   <td style="padding: 12px 16px; font-size: 13px; color: #64748b; border-bottom: 1px solid #e2e8f0;">จำนวนวันลา</td>
-                  <td style="padding: 12px 16px; font-size: 13px; font-weight: 600; color: #0f172a; border-bottom: 1px solid #e2e8f0;">${totalDays} วัน</td>
+                  <td style="padding: 12px 16px; font-size: 13px; font-weight: 600; color: #0f172a; border-bottom: 1px solid #e2e8f0;">${safeTotalDays} วัน</td>
                 </tr>
                 ${reason ? `<tr>
                   <td style="padding: 12px 16px; font-size: 13px; color: #64748b; border-bottom: 1px solid #e2e8f0;">เหตุผลการลา</td>
-                  <td style="padding: 12px 16px; font-size: 13px; color: #334155; border-bottom: 1px solid #e2e8f0;">${reason}</td>
+                  <td style="padding: 12px 16px; font-size: 13px; color: #334155; border-bottom: 1px solid #e2e8f0;">${safeReason}</td>
                 </tr>` : ''}
                 ${substituteName ? `<tr>
                   <td style="padding: 12px 16px; font-size: 13px; color: #64748b; border-bottom: 1px solid #e2e8f0;">ผู้ปฏิบัติงานแทน</td>
-                  <td style="padding: 12px 16px; font-size: 13px; color: #334155; border-bottom: 1px solid #e2e8f0;">${substituteName}</td>
+                  <td style="padding: 12px 16px; font-size: 13px; color: #334155; border-bottom: 1px solid #e2e8f0;">${safeSubstituteName}</td>
                 </tr>` : ''}
                 <tr>
                   <td style="padding: 12px 16px; font-size: 13px; color: #64748b;">วันที่ยื่นคำขอ</td>
-                  <td style="padding: 12px 16px; font-size: 13px; color: #475569;">${submitDateTime}</td>
+                  <td style="padding: 12px 16px; font-size: 13px; color: #475569;">${safeSubmitDateTime}</td>
                 </tr>
               </table>
 
               <div style="text-align: center; margin: 28px 0 16px 0;">
-                <a href="${actionUrl}" target="_blank" style="display: inline-block; background-color: #15803d; color: #ffffff; text-decoration: none; font-size: 14px; font-weight: 600; padding: 12px 28px; border-radius: 10px; box-shadow: 0 4px 6px rgba(21, 128, 61, 0.2);">
+                <a href="${safeActionUrl}" target="_blank" style="display: inline-block; background-color: #15803d; color: #ffffff; text-decoration: none; font-size: 14px; font-weight: 600; padding: 12px 28px; border-radius: 10px; box-shadow: 0 4px 6px rgba(21, 128, 61, 0.2);">
                   เข้าสู่ระบบเพื่อพิจารณาคำขอลา &rarr;
                 </a>
               </div>
@@ -1193,6 +1288,14 @@ function getNewLeaveAdminEmailHtml({ reqNo, requesterName, typeName, dateRangeTe
 }
 
 function getApprovedEmailHtml({ userName, reqNo, typeName, dateRangeText, totalDays, remark, decisionDateTime, actionUrl }) {
+  const safeUserName = escapeHtmlWorker(userName);
+  const safeReqNo = escapeHtmlWorker(reqNo);
+  const safeTypeName = escapeHtmlWorker(typeName);
+  const safeDateRangeText = escapeHtmlWorker(dateRangeText);
+  const safeTotalDays = escapeHtmlWorker(totalDays);
+  const safeRemark = escapeHtmlWorker(remark);
+  const safeDecisionDateTime = escapeHtmlWorker(decisionDateTime);
+  const safeActionUrl = escapeHtmlWorker(actionUrl);
   return `<!DOCTYPE html>
 <html lang="th">
 <head>
@@ -1217,7 +1320,7 @@ function getApprovedEmailHtml({ userName, reqNo, typeName, dateRangeText, totalD
                 ✅ ได้รับการอนุมัติเรียบร้อยแล้ว
               </div>
               <h2 style="margin: 0 0 8px 0; font-size: 18px; font-weight: 700; color: #0f172a;">
-                เรียน คุณ${userName}
+                เรียน คุณ${safeUserName}
               </h2>
               <p style="margin: 0 0 20px 0; font-size: 14px; line-height: 1.6; color: #475569;">
                 คำขอลาของท่านได้รับการ <strong style="color: #15803d;">อนุมัติ</strong> เรียบร้อยแล้ว โดยมีรายละเอียดดังนี้:
@@ -1226,32 +1329,32 @@ function getApprovedEmailHtml({ userName, reqNo, typeName, dateRangeText, totalD
               <table role="presentation" width="100%" style="background-color: #f8fafc; border-radius: 12px; border: 1px solid #e2e8f0; margin-bottom: 24px; border-collapse: separate; border-spacing: 0;">
                 <tr>
                   <td style="padding: 12px 16px; font-size: 13px; color: #64748b; width: 35%; border-bottom: 1px solid #e2e8f0;">เลขที่คำขอ</td>
-                  <td style="padding: 12px 16px; font-size: 13px; font-weight: 600; color: #0f172a; border-bottom: 1px solid #e2e8f0;">${reqNo}</td>
+                  <td style="padding: 12px 16px; font-size: 13px; font-weight: 600; color: #0f172a; border-bottom: 1px solid #e2e8f0;">${safeReqNo}</td>
                 </tr>
                 <tr>
                   <td style="padding: 12px 16px; font-size: 13px; color: #64748b; border-bottom: 1px solid #e2e8f0;">ประเภทการลา</td>
-                  <td style="padding: 12px 16px; font-size: 13px; font-weight: 600; color: #15803d; border-bottom: 1px solid #e2e8f0;">${typeName}</td>
+                  <td style="padding: 12px 16px; font-size: 13px; font-weight: 600; color: #15803d; border-bottom: 1px solid #e2e8f0;">${safeTypeName}</td>
                 </tr>
                 <tr>
                   <td style="padding: 12px 16px; font-size: 13px; color: #64748b; border-bottom: 1px solid #e2e8f0;">ช่วงวันที่ลา</td>
-                  <td style="padding: 12px 16px; font-size: 13px; font-weight: 600; color: #0f172a; border-bottom: 1px solid #e2e8f0;">${dateRangeText}</td>
+                  <td style="padding: 12px 16px; font-size: 13px; font-weight: 600; color: #0f172a; border-bottom: 1px solid #e2e8f0;">${safeDateRangeText}</td>
                 </tr>
                 <tr>
                   <td style="padding: 12px 16px; font-size: 13px; color: #64748b; border-bottom: 1px solid #e2e8f0;">จำนวนวันลา</td>
-                  <td style="padding: 12px 16px; font-size: 13px; font-weight: 600; color: #0f172a; border-bottom: 1px solid #e2e8f0;">${totalDays} วัน</td>
+                  <td style="padding: 12px 16px; font-size: 13px; font-weight: 600; color: #0f172a; border-bottom: 1px solid #e2e8f0;">${safeTotalDays} วัน</td>
                 </tr>
                 ${remark ? `<tr>
                   <td style="padding: 12px 16px; font-size: 13px; color: #64748b; border-bottom: 1px solid #e2e8f0;">ความเห็นผู้อนุมัติ</td>
-                  <td style="padding: 12px 16px; font-size: 13px; color: #334155; border-bottom: 1px solid #e2e8f0;">${remark}</td>
+                  <td style="padding: 12px 16px; font-size: 13px; color: #334155; border-bottom: 1px solid #e2e8f0;">${safeRemark}</td>
                 </tr>` : ''}
                 <tr>
                   <td style="padding: 12px 16px; font-size: 13px; color: #64748b;">วันที่พิจารณา</td>
-                  <td style="padding: 12px 16px; font-size: 13px; color: #475569;">${decisionDateTime}</td>
+                  <td style="padding: 12px 16px; font-size: 13px; color: #475569;">${safeDecisionDateTime}</td>
                 </tr>
               </table>
 
               <div style="text-align: center; margin: 28px 0 16px 0;">
-                <a href="${actionUrl}" target="_blank" style="display: inline-block; background-color: #15803d; color: #ffffff; text-decoration: none; font-size: 14px; font-weight: 600; padding: 12px 28px; border-radius: 10px; box-shadow: 0 4px 6px rgba(21, 128, 61, 0.2);">
+                <a href="${safeActionUrl}" target="_blank" style="display: inline-block; background-color: #15803d; color: #ffffff; text-decoration: none; font-size: 14px; font-weight: 600; padding: 12px 28px; border-radius: 10px; box-shadow: 0 4px 6px rgba(21, 128, 61, 0.2);">
                   ดูรายละเอียดประวัติการลา &rarr;
                 </a>
               </div>
@@ -1270,6 +1373,14 @@ function getApprovedEmailHtml({ userName, reqNo, typeName, dateRangeText, totalD
 }
 
 function getRejectedEmailHtml({ userName, reqNo, typeName, dateRangeText, totalDays, reasonText, decisionDateTime, actionUrl }) {
+  const safeUserName = escapeHtmlWorker(userName);
+  const safeReqNo = escapeHtmlWorker(reqNo);
+  const safeTypeName = escapeHtmlWorker(typeName);
+  const safeDateRangeText = escapeHtmlWorker(dateRangeText);
+  const safeTotalDays = escapeHtmlWorker(totalDays);
+  const safeReasonText = escapeHtmlWorker(reasonText);
+  const safeDecisionDateTime = escapeHtmlWorker(decisionDateTime);
+  const safeActionUrl = escapeHtmlWorker(actionUrl);
   return `<!DOCTYPE html>
 <html lang="th">
 <head>
@@ -1294,7 +1405,7 @@ function getRejectedEmailHtml({ userName, reqNo, typeName, dateRangeText, totalD
                 ❌ ไม่ได้รับการอนุมัติ
               </div>
               <h2 style="margin: 0 0 8px 0; font-size: 18px; font-weight: 700; color: #0f172a;">
-                เรียน คุณ${userName}
+                เรียน คุณ${safeUserName}
               </h2>
               <p style="margin: 0 0 20px 0; font-size: 14px; line-height: 1.6; color: #475569;">
                 คำขอลาของท่าน <strong style="color: #dc2626;">ไม่ได้รับการอนุมัติ</strong> โดยมีรายละเอียดดังต่อไปนี้:
@@ -1303,32 +1414,32 @@ function getRejectedEmailHtml({ userName, reqNo, typeName, dateRangeText, totalD
               <table role="presentation" width="100%" style="background-color: #f8fafc; border-radius: 12px; border: 1px solid #e2e8f0; margin-bottom: 24px; border-collapse: separate; border-spacing: 0;">
                 <tr>
                   <td style="padding: 12px 16px; font-size: 13px; color: #64748b; width: 35%; border-bottom: 1px solid #e2e8f0;">เลขที่คำขอ</td>
-                  <td style="padding: 12px 16px; font-size: 13px; font-weight: 600; color: #0f172a; border-bottom: 1px solid #e2e8f0;">${reqNo}</td>
+                  <td style="padding: 12px 16px; font-size: 13px; font-weight: 600; color: #0f172a; border-bottom: 1px solid #e2e8f0;">${safeReqNo}</td>
                 </tr>
                 <tr>
                   <td style="padding: 12px 16px; font-size: 13px; color: #64748b; border-bottom: 1px solid #e2e8f0;">ประเภทการลา</td>
-                  <td style="padding: 12px 16px; font-size: 13px; font-weight: 600; color: #334155; border-bottom: 1px solid #e2e8f0;">${typeName}</td>
+                  <td style="padding: 12px 16px; font-size: 13px; font-weight: 600; color: #334155; border-bottom: 1px solid #e2e8f0;">${safeTypeName}</td>
                 </tr>
                 <tr>
                   <td style="padding: 12px 16px; font-size: 13px; color: #64748b; border-bottom: 1px solid #e2e8f0;">ช่วงวันที่ลา</td>
-                  <td style="padding: 12px 16px; font-size: 13px; font-weight: 600; color: #0f172a; border-bottom: 1px solid #e2e8f0;">${dateRangeText}</td>
+                  <td style="padding: 12px 16px; font-size: 13px; font-weight: 600; color: #0f172a; border-bottom: 1px solid #e2e8f0;">${safeDateRangeText}</td>
                 </tr>
                 <tr>
                   <td style="padding: 12px 16px; font-size: 13px; color: #64748b; border-bottom: 1px solid #e2e8f0;">จำนวนวันลา</td>
-                  <td style="padding: 12px 16px; font-size: 13px; font-weight: 600; color: #0f172a; border-bottom: 1px solid #e2e8f0;">${totalDays} วัน</td>
+                  <td style="padding: 12px 16px; font-size: 13px; font-weight: 600; color: #0f172a; border-bottom: 1px solid #e2e8f0;">${safeTotalDays} วัน</td>
                 </tr>
                 <tr>
                   <td style="padding: 12px 16px; font-size: 13px; color: #b91c1c; font-weight: 600; border-bottom: 1px solid #e2e8f0;">เหตุผลที่ไม่อนุมัติ</td>
-                  <td style="padding: 12px 16px; font-size: 13px; font-weight: 600; color: #b91c1c; background-color: #fef2f2; border-bottom: 1px solid #e2e8f0;">${reasonText}</td>
+                  <td style="padding: 12px 16px; font-size: 13px; font-weight: 600; color: #b91c1c; background-color: #fef2f2; border-bottom: 1px solid #e2e8f0;">${safeReasonText}</td>
                 </tr>
                 <tr>
                   <td style="padding: 12px 16px; font-size: 13px; color: #64748b;">วันที่พิจารณา</td>
-                  <td style="padding: 12px 16px; font-size: 13px; color: #475569;">${decisionDateTime}</td>
+                  <td style="padding: 12px 16px; font-size: 13px; color: #475569;">${safeDecisionDateTime}</td>
                 </tr>
               </table>
 
               <div style="text-align: center; margin: 28px 0 16px 0;">
-                <a href="${actionUrl}" target="_blank" style="display: inline-block; background-color: #475569; color: #ffffff; text-decoration: none; font-size: 14px; font-weight: 600; padding: 12px 28px; border-radius: 10px;">
+                <a href="${safeActionUrl}" target="_blank" style="display: inline-block; background-color: #475569; color: #ffffff; text-decoration: none; font-size: 14px; font-weight: 600; padding: 12px 28px; border-radius: 10px;">
                   เข้าสู่ระบบ SmartLeave &rarr;
                 </a>
               </div>
@@ -1659,6 +1770,7 @@ async function autoMigrateDatabase(db) {
       otp_code TEXT NOT NULL,
       expires_at TEXT NOT NULL,
       is_used INTEGER DEFAULT 0,
+      attempts INTEGER DEFAULT 0,
       created_at TEXT DEFAULT (datetime('now', '+7 hours'))
     )
   `).run().catch(() => { });
@@ -1728,50 +1840,57 @@ async function autoMigrateDatabase(db) {
     await db.prepare("UPDATE leave_requests SET review_stage = 'not_submitted' WHERE review_stage IS NULL OR review_stage = ''").run().catch(() => { });
   } catch (stageMigErr) { }
 
-  // ปรับปรุงโควตาวันลาและประเภทการลาให้ตรงตามระเบียบใหม่:
-  // ข้าราชการ/ลูกจ้างประจำ: ป่วย 60 วัน, กิจส่วนตัว 45 วัน, พักผ่อน 10 วัน, คลอดบุตร 90 วัน
-  // พนักงานราชการ: ป่วย เท่าที่ป่วยจริง (999), กิจส่วนตัว 10 วัน, พักผ่อน 10 วัน, คลอดบุตร 90 วัน
+  // ปรับปรุงโควตาวันลาและประเภทการลาให้ตรงตามระเบียบใหม่ (รันครั้งเดียวเท่านั้น เพื่อไม่ให้เขียนทับค่าที่ Admin กำหนดเองภายหลัง)
   try {
     await db.prepare("UPDATE leave_types SET default_days_per_year = 60.00 WHERE code = 'sick'").run().catch(() => { });
     await db.prepare("UPDATE leave_types SET default_days_per_year = 45.00 WHERE code = 'personal'").run().catch(() => { });
     await db.prepare("UPDATE leave_types SET name_th = 'ลาพักผ่อน (ประจำปี)' WHERE code = 'vacation' AND name_th LIKE '%พักร้อน%'").run().catch(() => { });
 
-    await db.prepare(`
-      UPDATE employee_leave_quotas
-      SET total_quota = 60.0, remaining_days = MAX(0.0, 60.0 - used_days)
-      WHERE leave_type_id = 2 AND total_quota = 30.0
-        AND user_id IN (SELECT user_id FROM users WHERE employment_type IN ('ข้าราชการ', 'ลูกจ้างประจำ') OR employment_type IS NULL)
-    `).run().catch(() => { });
+    const quotaMigDone = await db.prepare(
+      "SELECT setting_value FROM system_settings WHERE setting_key = 'quota_rules_migrated_v1' LIMIT 1"
+    ).first().catch(() => null);
+    if (!quotaMigDone) {
+      await db.prepare(`
+        UPDATE employee_leave_quotas
+        SET total_quota = 60.0, remaining_days = MAX(0.0, 60.0 - used_days)
+        WHERE leave_type_id = 2 AND total_quota = 30.0
+          AND user_id IN (SELECT user_id FROM users WHERE employment_type IN ('ข้าราชการ', 'ลูกจ้างประจำ') OR employment_type IS NULL)
+      `).run().catch(() => { });
 
-    await db.prepare(`
-      UPDATE employee_leave_quotas
-      SET total_quota = 45.0, remaining_days = MAX(0.0, 45.0 - used_days)
-      WHERE leave_type_id = 3 AND (total_quota = 15.0 OR total_quota = 10.0)
-        AND user_id IN (SELECT user_id FROM users WHERE employment_type IN ('ข้าราชการ', 'ลูกจ้างประจำ') OR employment_type IS NULL)
-    `).run().catch(() => { });
+      await db.prepare(`
+        UPDATE employee_leave_quotas
+        SET total_quota = 45.0, remaining_days = MAX(0.0, 45.0 - used_days)
+        WHERE leave_type_id = 3 AND (total_quota = 15.0 OR total_quota = 10.0)
+          AND user_id IN (SELECT user_id FROM users WHERE employment_type IN ('ข้าราชการ', 'ลูกจ้างประจำ') OR employment_type IS NULL)
+      `).run().catch(() => { });
 
-    await db.prepare(`
-      UPDATE employee_leave_quotas
-      SET total_quota = 10.0, remaining_days = MAX(0.0, 10.0 - used_days)
-      WHERE leave_type_id = 3 AND user_id IN (SELECT user_id FROM users WHERE employment_type = 'พนักงานราชการ')
-    `).run().catch(() => { });
+      await db.prepare(`
+        UPDATE employee_leave_quotas
+        SET total_quota = 10.0, remaining_days = MAX(0.0, 10.0 - used_days)
+        WHERE leave_type_id = 3 AND user_id IN (SELECT user_id FROM users WHERE employment_type = 'พนักงานราชการ')
+      `).run().catch(() => { });
 
-    await db.prepare(`
-      UPDATE employee_leave_quotas
-      SET total_quota = 999.0, remaining_days = 999.0
-      WHERE leave_type_id = 2 AND user_id IN (SELECT user_id FROM users WHERE employment_type = 'พนักงานราชการ')
-    `).run().catch(() => { });
+      await db.prepare(`
+        UPDATE employee_leave_quotas
+        SET total_quota = 999.0, remaining_days = 999.0
+        WHERE leave_type_id = 2 AND user_id IN (SELECT user_id FROM users WHERE employment_type = 'พนักงานราชการ')
+      `).run().catch(() => { });
 
-    await db.prepare(`
-      UPDATE employee_leave_quotas
-      SET total_quota = 30.0, remaining_days = MAX(0.0, 30.0 - used_days)
-      WHERE leave_type_id = 1 AND total_quota = 20.0
-        AND user_id IN (
-          SELECT user_id FROM users
-          WHERE (employment_type IN ('ข้าราชการ', 'ลูกจ้างประจำ') OR employment_type IS NULL)
-            AND COALESCE(years_of_service, 0) >= 10
-        )
-    `).run().catch(() => { });
+      await db.prepare(`
+        UPDATE employee_leave_quotas
+        SET total_quota = 30.0, remaining_days = MAX(0.0, 30.0 - used_days)
+        WHERE leave_type_id = 1 AND total_quota = 20.0
+          AND user_id IN (
+            SELECT user_id FROM users
+            WHERE (employment_type IN ('ข้าราชการ', 'ลูกจ้างประจำ') OR employment_type IS NULL)
+              AND COALESCE(years_of_service, 0) >= 10
+          )
+      `).run().catch(() => { });
+
+      await db.prepare(
+        "INSERT OR REPLACE INTO system_settings (setting_key, setting_value, updated_at) VALUES ('quota_rules_migrated_v1', '1', datetime('now', 'localtime'))"
+      ).run().catch(() => { });
+    }
   } catch (quotaMigErr) { }
 }
 
@@ -1842,16 +1961,18 @@ async function seedMasterData(db) {
 
     // หากไม่มีผู้ดูแลระบบ (Admin) หรือผู้อนุมัติใดๆ หลงเหลืออยู่ในระบบเลย ให้กู้คืนบัญชีผู้ดูแลระบบหลัก ADM-001 ทันที
     if (!existingAdmin) {
+      const seedYear = extractFiscalYear();
+      const hashedAdminPw = await hashPassword('12345678');
       await db.prepare(`
         INSERT OR IGNORE INTO users (user_id, employee_code, email, password_hash, prefix, first_name, last_name, prefix_en, first_name_en, last_name_en, english_name, gender, employment_type, phone, department_id, role_id, position, avatar_url, is_active)
-        VALUES (1, 'ADM-001', 'admin@smartleave.com', '12345678', 'นาย', 'ผู้ดูแลระบบ', 'ส่วนกลาง', 'Mr.', 'System', 'Administrator', 'Mr. System Administrator', 'ชาย', 'ข้าราชการ', '02-000-0000', 1, 1, 'System Administrator', 'https://i.pinimg.com/736x/f5/47/d8/f547d800625af9056d62efe8969aeea0.jpg', 1)
-      `).run().catch(() => { });
+        VALUES (1, 'ADM-001', 'admin@smartleave.com', ?, 'นาย', 'ผู้ดูแลระบบ', 'ส่วนกลาง', 'Mr.', 'System', 'Administrator', 'Mr. System Administrator', 'ชาย', 'ข้าราชการ', '02-000-0000', 1, 1, 'System Administrator', 'https://i.pinimg.com/736x/f5/47/d8/f547d800625af9056d62efe8969aeea0.jpg', 1)
+      `).bind(hashedAdminPw).run().catch(() => { });
 
       await db.batch([
-        db.prepare("INSERT OR IGNORE INTO employee_leave_quotas (user_id, leave_type_id, fiscal_year, total_quota, used_days, remaining_days) VALUES (1, 1, 2026, 10.0, 0.0, 10.0)"),
-        db.prepare("INSERT OR IGNORE INTO employee_leave_quotas (user_id, leave_type_id, fiscal_year, total_quota, used_days, remaining_days) VALUES (1, 2, 2026, 60.0, 0.0, 60.0)"),
-        db.prepare("INSERT OR IGNORE INTO employee_leave_quotas (user_id, leave_type_id, fiscal_year, total_quota, used_days, remaining_days) VALUES (1, 3, 2026, 45.0, 0.0, 45.0)"),
-        db.prepare("INSERT OR IGNORE INTO employee_leave_quotas (user_id, leave_type_id, fiscal_year, total_quota, used_days, remaining_days) VALUES (1, 4, 2026, 0.0, 0.0, 0.0)"),
+        db.prepare("INSERT OR IGNORE INTO employee_leave_quotas (user_id, leave_type_id, fiscal_year, total_quota, used_days, remaining_days) VALUES (1, 1, ?, 10.0, 0.0, 10.0)").bind(seedYear),
+        db.prepare("INSERT OR IGNORE INTO employee_leave_quotas (user_id, leave_type_id, fiscal_year, total_quota, used_days, remaining_days) VALUES (1, 2, ?, 60.0, 0.0, 60.0)").bind(seedYear),
+        db.prepare("INSERT OR IGNORE INTO employee_leave_quotas (user_id, leave_type_id, fiscal_year, total_quota, used_days, remaining_days) VALUES (1, 3, ?, 45.0, 0.0, 45.0)").bind(seedYear),
+        db.prepare("INSERT OR IGNORE INTO employee_leave_quotas (user_id, leave_type_id, fiscal_year, total_quota, used_days, remaining_days) VALUES (1, 4, ?, 0.0, 0.0, 0.0)").bind(seedYear),
       ]).catch(() => { });
     }
   } catch (seedErr) {
@@ -2027,11 +2148,14 @@ async function buildDailyLeaveSummaryForLine(db, targetIsoDate, { onlyApproved =
 
   const groupsMap = new Map();
   const uniquePeople = new Set();
+  const holidaySet = await loadCustomHolidaySetWorker(db);
+  const isTargetOffDay = isWeekendIsoWorker(targetIsoDate) || holidaySet.has(targetIsoDate);
 
   for (const row of (results || [])) {
     const dbStatus = String(row.status || '').toLowerCase();
     if (dbStatus === 'rejected' || dbStatus === 'cancelled' || dbStatus === 'canceled') continue;
     if (onlyApproved && dbStatus !== 'approved') continue;
+    if (isTargetOffDay && isWorkingDaysTypeWorker(row.type_code)) continue;
 
     // ตรวจสอบว่าวันที่ targetIsoDate ถูกยกเลิกวันลา (อนุมัติยกเลิกแล้ว) หรือไม่
     if (String(row.cancel_status || '').toLowerCase() === 'approved') {
@@ -2269,7 +2393,7 @@ async function processLineWebhookEvents(env, events) {
     for (const ev of events) {
       const src = ev?.source || {};
       const gid = src.groupId || src.roomId || '';
-      if (gid) {
+      if (gid && /^[CR][0-9a-f]{32}$/i.test(String(gid).trim())) {
         const existingIdx = detected.findIndex((g) => g.groupId === gid);
         let groupName = existingIdx >= 0 ? detected[existingIdx].groupName : '';
         if (!groupName && cfg.channelAccessToken && src.groupId) {
@@ -2614,7 +2738,17 @@ export async function onRequest(context) {
     if (method === 'GET') {
       return jsonResponse({ success: true, status: 'LINE webhook ready' });
     }
-    const body = await request.json().catch(() => ({}));
+    const rawBody = await request.text().catch(() => '');
+    const channelSecret = env.LINE_CHANNEL_SECRET || (env.DB ? (await loadLineOaConfig(env)).channelSecret : '') || '';
+    if (channelSecret) {
+      const sig = request.headers.get('X-Line-Signature') || request.headers.get('x-line-signature') || '';
+      const validSig = await verifyLineSignature(rawBody, sig, channelSecret);
+      if (!validSig) {
+        return jsonResponse({ success: false, message: 'Invalid LINE webhook signature' }, 401);
+      }
+    }
+    let body = {};
+    try { body = JSON.parse(rawBody || '{}'); } catch { body = {}; }
     const events = Array.isArray(body.events) ? body.events : [];
     if (events.length > 0 && env.DB) {
       const work = processLineWebhookEvents(env, events);
@@ -3048,7 +3182,7 @@ export async function onRequest(context) {
       const now = new Date();
       const expiresAt = new Date(now.getTime() + 5 * 60 * 1000).toISOString();
 
-      // ตรวจสอบให้แน่ใจว่ามีตาราง password_reset_otps
+      // ตรวจสอบให้แน่ใจว่ามีตาราง password_reset_otps (พร้อมคอลัมน์ attempts)
       await env.DB.prepare(`
         CREATE TABLE IF NOT EXISTS password_reset_otps (
           otp_id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -3056,9 +3190,22 @@ export async function onRequest(context) {
           otp_code TEXT NOT NULL,
           expires_at TEXT NOT NULL,
           is_used INTEGER DEFAULT 0,
+          attempts INTEGER DEFAULT 0,
           created_at TEXT DEFAULT (datetime('now', '+7 hours'))
         )
       `).run().catch(() => { });
+      await ensureTableColumns(env.DB, 'password_reset_otps', { attempts: 'INTEGER DEFAULT 0' }).catch(() => { });
+
+      // Cooldown 60 วินาทีต่ออีเมลเพื่อป้องกันการสแปมขอ OTP ซ้ำ
+      const recentOtp = await env.DB.prepare(
+        "SELECT rowid FROM password_reset_otps WHERE TRIM(LOWER(email)) = ? AND created_at >= datetime('now', '+7 hours', '-60 seconds') LIMIT 1"
+      ).bind(cleanEmail).first().catch(() => null);
+      if (recentOtp) {
+        return jsonResponse({
+          success: false,
+          message: 'กรุณารอ 60 วินาทีก่อนขอรหัส OTP ใหม่อีกครั้ง',
+        }, 429);
+      }
 
       // ยกเลิกรหัส OTP เดิมที่ยังไม่ได้ใช้ของอีเมลนี้
       await env.DB.prepare(
@@ -3168,6 +3315,22 @@ export async function onRequest(context) {
       });
 
       if (!matchingOtpRow) {
+        await ensureTableColumns(env.DB, 'password_reset_otps', { attempts: 'INTEGER DEFAULT 0' }).catch(() => { });
+        const latestActive = otpsForEmail.find((r) => Number(r.is_used) === 0 || String(r.is_used) === '0' || r.is_used === null);
+        if (latestActive) {
+          const activeRowId = latestActive.rowid ?? latestActive.otp_id ?? latestActive.id;
+          const nextAttempts = Number(latestActive.attempts || 0) + 1;
+          if (nextAttempts >= 5) {
+            await env.DB.prepare('UPDATE password_reset_otps SET attempts = ?, is_used = 1 WHERE rowid = ?')
+              .bind(nextAttempts, activeRowId).run().catch(() => { });
+            return jsonResponse({
+              success: false,
+              message: 'กรอกรหัส OTP ผิดเกินกำหนด (5 ครั้ง) รหัสนี้ถูกยกเลิกแล้ว กรุณาขอรหัส OTP ใหม่',
+            }, 429);
+          }
+          await env.DB.prepare('UPDATE password_reset_otps SET attempts = ? WHERE rowid = ?')
+            .bind(nextAttempts, activeRowId).run().catch(() => { });
+        }
         return jsonResponse({
           success: false,
           message: 'รหัส OTP 6 หลักไม่ถูกต้อง กรุณาตรวจสอบรหัสล่าสุดจากอีเมลของคุณอีกครั้ง',
@@ -3248,6 +3411,22 @@ export async function onRequest(context) {
         });
 
         if (!matchingOtpRow) {
+          await ensureTableColumns(env.DB, 'password_reset_otps', { attempts: 'INTEGER DEFAULT 0' }).catch(() => { });
+          const latestActive = otpsForEmail.find((r) => Number(r.is_used) === 0 || String(r.is_used) === '0' || r.is_used === null);
+          if (latestActive) {
+            const activeRowId = latestActive.rowid ?? latestActive.otp_id ?? latestActive.id;
+            const nextAttempts = Number(latestActive.attempts || 0) + 1;
+            if (nextAttempts >= 5) {
+              await env.DB.prepare('UPDATE password_reset_otps SET attempts = ?, is_used = 1 WHERE rowid = ?')
+                .bind(nextAttempts, activeRowId).run().catch(() => { });
+              return jsonResponse({
+                success: false,
+                message: 'กรอกรหัส OTP ผิดเกินกำหนด (5 ครั้ง) รหัสนี้ถูกยกเลิกแล้ว กรุณาขอรหัส OTP ใหม่',
+              }, 429);
+            }
+            await env.DB.prepare('UPDATE password_reset_otps SET attempts = ? WHERE rowid = ?')
+              .bind(nextAttempts, activeRowId).run().catch(() => { });
+          }
           return jsonResponse({ success: false, message: 'รหัส OTP ไม่ถูกต้อง กรุณาตรวจสอบรหัสจากอีเมลล่าสุดอีกครั้ง' }, 400);
         }
 
@@ -3932,35 +4111,15 @@ export async function onRequest(context) {
           COALESCE(d.name_th, 'สำนักงานสหกรณ์จังหวัดขอนแก่น') as department,
           COALESCE(u.avatar_url, 'https://i.pinimg.com/736x/f5/47/d8/f547d800625af9056d62efe8969aeea0.jpg') as avatar,
           CASE WHEN u.role_id = 1 THEN 'admin' WHEN u.role_id = 3 THEN 'approver' ELSE 'employee' END as role,
-          CASE
-            WHEN u.employment_type = 'พนักงานราชการ' THEN COALESCE(q_vacation.total_quota, CASE WHEN COALESCE(u.years_of_service, 0) >= 1 THEN 15.0 ELSE 10.0 END)
-            WHEN COALESCE(u.years_of_service, 0) >= 10 AND q_vacation.total_quota = 20.0 THEN 30.0
-            ELSE COALESCE(q_vacation.total_quota, CASE WHEN COALESCE(u.years_of_service, 0) >= 10 THEN 30.0 WHEN COALESCE(u.years_of_service, 0) >= 1 THEN 20.0 ELSE 10.0 END)
-          END as vacationLimit,
+          COALESCE(q_vacation.total_quota, CASE WHEN u.employment_type = 'พนักงานราชการ' THEN CASE WHEN COALESCE(u.years_of_service, 0) >= 1 THEN 15.0 ELSE 10.0 END WHEN COALESCE(u.years_of_service, 0) >= 10 THEN 30.0 WHEN COALESCE(u.years_of_service, 0) >= 1 THEN 20.0 ELSE 10.0 END) as vacationLimit,
           COALESCE(q_vacation.used_days, 0.0) as vacationUsed,
-          CASE
-            WHEN u.employment_type = 'พนักงานราชการ' THEN COALESCE(q_vacation.remaining_days, CASE WHEN COALESCE(u.years_of_service, 0) >= 1 THEN 15.0 ELSE 10.0 END)
-            WHEN COALESCE(u.years_of_service, 0) >= 10 AND q_vacation.total_quota = 20.0 THEN MAX(0.0, 30.0 - COALESCE(q_vacation.used_days, 0.0))
-            ELSE COALESCE(q_vacation.remaining_days, CASE WHEN COALESCE(u.years_of_service, 0) >= 10 THEN 30.0 WHEN COALESCE(u.years_of_service, 0) >= 1 THEN 20.0 ELSE 10.0 END)
-          END as vacationRem,
-          CASE
-            WHEN u.employment_type = 'พนักงานราชการ' THEN COALESCE(NULLIF(q_personal.total_quota, 15.0), 10.0)
-            ELSE CASE WHEN q_personal.total_quota = 15.0 THEN 45.0 ELSE COALESCE(q_personal.total_quota, 45.0) END
-          END as personalLimit,
+          COALESCE(q_vacation.remaining_days, CASE WHEN u.employment_type = 'พนักงานราชการ' THEN CASE WHEN COALESCE(u.years_of_service, 0) >= 1 THEN 15.0 ELSE 10.0 END WHEN COALESCE(u.years_of_service, 0) >= 10 THEN 30.0 WHEN COALESCE(u.years_of_service, 0) >= 1 THEN 20.0 ELSE 10.0 END) as vacationRem,
+          COALESCE(q_personal.total_quota, CASE WHEN u.employment_type = 'พนักงานราชการ' THEN 10.0 ELSE 45.0 END) as personalLimit,
           COALESCE(q_personal.used_days, 0.0) as personalUsed,
-          CASE
-            WHEN u.employment_type = 'พนักงานราชการ' THEN COALESCE(NULLIF(q_personal.remaining_days, 15.0), 10.0)
-            ELSE CASE WHEN q_personal.total_quota = 15.0 THEN MAX(0.0, 45.0 - COALESCE(q_personal.used_days, 0.0)) ELSE COALESCE(q_personal.remaining_days, 45.0) END
-          END as personalRem,
-          CASE
-            WHEN u.employment_type = 'พนักงานราชการ' THEN 999.0
-            ELSE CASE WHEN q_sick.total_quota = 30.0 THEN 60.0 ELSE COALESCE(q_sick.total_quota, 60.0) END
-          END as sickLimit,
+          COALESCE(q_personal.remaining_days, CASE WHEN u.employment_type = 'พนักงานราชการ' THEN 10.0 ELSE 45.0 END) as personalRem,
+          CASE WHEN u.employment_type = 'พนักงานราชการ' THEN 999.0 ELSE COALESCE(q_sick.total_quota, 60.0) END as sickLimit,
           COALESCE(q_sick.used_days, 0.0) as sickUsed,
-          CASE
-            WHEN u.employment_type = 'พนักงานราชการ' THEN 999.0
-            ELSE CASE WHEN q_sick.total_quota = 30.0 THEN MAX(0.0, 60.0 - COALESCE(q_sick.used_days, 0.0)) ELSE COALESCE(q_sick.remaining_days, 60.0) END
-          END as sickRem,
+          CASE WHEN u.employment_type = 'พนักงานราชการ' THEN 999.0 ELSE COALESCE(q_sick.remaining_days, 60.0) END as sickRem,
           COALESCE(q_maternity.total_quota, CASE WHEN u.gender = 'ชาย' OR u.prefix LIKE 'นาย%' THEN 0.0 ELSE 90.0 END) as maternityLimit,
           COALESCE(q_maternity.used_days, 0.0) as maternityUsed,
           COALESCE(q_maternity.remaining_days, CASE WHEN u.gender = 'ชาย' OR u.prefix LIKE 'นาย%' THEN 0.0 ELSE 90.0 END) as maternityRem,
@@ -4161,7 +4320,22 @@ export async function onRequest(context) {
         : ((typeof hire_date === 'string' && hire_date.trim()) ? hire_date.trim() : null);
       const userYearsOfService = resolveUserYearsOfService(userHireDate, yearsOfService ?? years_of_service ?? 0);
       const roleId = (role === 'admin' || role === 'SYSTEM_ADMIN') ? 1 : ((role === 'approver' || role === 'APPROVER') ? 3 : 4);
-      const userEmail = email || `${empCode.toLowerCase()}@smartleave.com`;
+      const userEmail = (email && String(email).trim()) ? String(email).trim().toLowerCase() : `${empCode.toLowerCase()}@smartleave.com`;
+      if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(userEmail)) {
+        return jsonResponse({ success: false, message: 'รูปแบบอีเมลไม่ถูกต้อง' }, 400);
+      }
+      if (userHireDate && !isValidIsoDate(userHireDate)) {
+        return jsonResponse({ success: false, message: 'รูปแบบวันที่เริ่มงานไม่ถูกต้อง (ต้องเป็น YYYY-MM-DD)' }, 400);
+      }
+      if (password !== undefined && password !== null && String(password).trim() !== '' && String(password).trim().length < 8) {
+        return jsonResponse({ success: false, message: 'รหัสผ่านต้องมีความยาวอย่างน้อย 8 ตัวอักษร' }, 400);
+      }
+      const dupEmp = await env.DB.prepare(
+        'SELECT user_id, email, employee_code FROM users WHERE LOWER(email) = LOWER(?) OR LOWER(employee_code) = LOWER(?) LIMIT 1'
+      ).bind(userEmail, empCode).first().catch(() => null);
+      if (dupEmp) {
+        return jsonResponse({ success: false, message: 'อีเมลหรือรหัสพนักงานนี้มีอยู่ในระบบแล้ว' }, 400);
+      }
       const userPhone = phone || '081-234-5678';
       const avatarUrl = 'https://i.pinimg.com/736x/f5/47/d8/f547d800625af9056d62efe8969aeea0.jpg';
 
@@ -4169,7 +4343,7 @@ export async function onRequest(context) {
 
       await ensureTableColumns(env.DB, 'users', SCHEMA_COLUMNS.users);
 
-      const hashedEmpPassword = await hashPassword(password || '12345678');
+      const hashedEmpPassword = await hashPassword((password && String(password).trim()) ? String(password).trim() : '12345678');
 
       const insertRes = await env.DB.prepare(`
         INSERT INTO users (employee_code, email, password_hash, prefix, first_name, last_name, prefix_en, first_name_en, last_name_en, english_name, gender, employment_type, hire_date, years_of_service, phone, role_id, department_id, position, avatar_url, is_active)
@@ -4294,6 +4468,16 @@ export async function onRequest(context) {
       const nextHireDate = hasHireDateField
         ? (String(hireDate ?? hire_date ?? '').trim() || null)
         : (user.hire_date ?? null);
+      if (nextHireDate && !isValidIsoDate(nextHireDate)) {
+        return jsonResponse({ success: false, message: 'รูปแบบวันที่เริ่มงานไม่ถูกต้อง (ต้องเป็น YYYY-MM-DD)' }, 400);
+      }
+      if (avatar !== undefined && avatar !== null && !isSafeAttachmentUrl(avatar)) {
+        return jsonResponse({ success: false, message: 'รูปแบบรูปภาพโปรไฟล์หรือ URL ไม่ปลอดภัยหรือไม่รองรับ' }, 400);
+      }
+      const rawPwInput = body.newPassword !== undefined ? body.newPassword : body.password;
+      if (rawPwInput !== undefined && rawPwInput !== null && String(rawPwInput).trim() !== '' && String(rawPwInput).trim().length < 8) {
+        return jsonResponse({ success: false, message: 'รหัสผ่านใหม่ต้องมีความยาวอย่างน้อย 8 ตัวอักษร' }, 400);
+      }
       const yearsFromHire = calculateYearsFromHireDate(nextHireDate);
       const parsedYears =
         yearsFromHire !== null
@@ -4306,6 +4490,9 @@ export async function onRequest(context) {
 
       // จัดการตรวจสอบและอัปเดตอีเมล (หากแอดมินแก้ไขอีเมลพนักงาน)
       let updateEmail = (typeof email === 'string' && email.trim()) ? email.trim().toLowerCase() : null;
+      if (updateEmail && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(updateEmail)) {
+        return jsonResponse({ success: false, message: 'รูปแบบอีเมลไม่ถูกต้อง' }, 400);
+      }
       if (updateEmail && updateEmail !== user.email?.toLowerCase()) {
         const dupUser = await env.DB.prepare('SELECT user_id FROM users WHERE LOWER(email) = ? AND user_id != ?')
           .bind(updateEmail, uId).first().catch(() => null);
@@ -4392,7 +4579,7 @@ export async function onRequest(context) {
 
       // หากแอดมินกำหนดรหัสผ่านใหม่มาด้วย ให้อัปเดตรหัสผ่านแบบ PBKDF2 hash ลงตาราง users ทันที
       const rawPassword = body.newPassword || body.password;
-      if (rawPassword && typeof rawPassword === 'string' && rawPassword.trim().length >= 6) {
+      if (rawPassword && typeof rawPassword === 'string' && rawPassword.trim().length >= 8) {
         const hashedEmpPw = await hashPassword(rawPassword.trim());
         await env.DB.prepare("UPDATE users SET password_hash = ?, updated_at = datetime('now', 'localtime') WHERE user_id = ?")
           .bind(hashedEmpPw, uId).run().catch((e) => console.log('[Update Emp Password Note]:', e.message));
@@ -4874,6 +5061,45 @@ export async function onRequest(context) {
             message: 'ประเภทการลานี้ไม่สามารถลาครึ่งวันได้ ต้องเป็นจำนวนเต็มวันเท่านั้น (อนุญาตเฉพาะลาพักผ่อน ลากิจ ลาป่วย)',
           }, 400);
         }
+      }
+
+      // ตรวจสอบความสอดคล้องของจำนวนวันลากับช่วงวันที่เลือกจริงฝั่ง Server (ป้องกันยิงแก้ days เอง)
+      const leaveHolidaySet = await loadCustomHolidaySetWorker(env.DB);
+      const expectedDays = countLeaveDaysWorker(normalizedTypeCode, safeStart, safeEnd, leaveHolidaySet);
+      const calendarSpanDays = countLeaveDaysWorker('maternity', safeStart, safeEnd, leaveHolidaySet);
+
+      if (safeDays === 0.5) {
+        if (!['vacation', 'personal', 'sick'].includes(normalizedTypeCode) || safeStart !== safeEnd || expectedDays !== 1) {
+          return jsonResponse({
+            success: false,
+            message: 'การลาครึ่งวัน (0.5 วัน) ใช้ได้เฉพาะการลาวันเดียวในวันทำการเท่านั้น',
+          }, 400);
+        }
+      } else if (!Number.isInteger(safeDays)) {
+        return jsonResponse({
+          success: false,
+          message: 'จำนวนวันลาต้องเป็นจำนวนเต็มวันหรือครึ่งวัน (0.5 วัน) เท่านั้น',
+        }, 400);
+      }
+
+      if (!authUser.isAdmin) {
+        if (expectedDays <= 0) {
+          return jsonResponse({
+            success: false,
+            message: 'ช่วงวันที่ที่เลือกไม่มีวันทำการที่สามารถลาได้',
+          }, 400);
+        }
+        if (safeDays !== 0.5 && safeDays !== expectedDays) {
+          return jsonResponse({
+            success: false,
+            message: `จำนวนวันลา (${safeDays} วัน) ไม่ตรงกับช่วงวันที่ที่เลือก (${expectedDays} วัน)`,
+          }, 400);
+        }
+      } else if (safeDays > calendarSpanDays) {
+        return jsonResponse({
+          success: false,
+          message: `จำนวนวันลา (${safeDays} วัน) เกินช่วงวันที่ที่เลือก (${calendarSpanDays} วัน)`,
+        }, 400);
       }
 
       // ตรวจสอบสิทธิ์ตามเพศ (ยึด gender ที่ระบุใน DB เป็นหลัก)
@@ -5476,6 +5702,9 @@ export async function onRequest(context) {
       const prevDisplayStatus = mapDbRowToDisplayStatus(reqInfo.status, reqInfo.review_stage);
       const wasApproved = prevDisplayStatus === 'อนุมัติ';
       const mapped = mapLeaveStatusToDb(status || 'อยู่ระหว่างตรวจสอบ');
+      if (reqInfo.status === 'cancelled' && mapped.dbStatus !== 'cancelled') {
+        return jsonResponse({ success: false, message: 'ไม่สามารถเปลี่ยนสถานะคำขอลาที่ถูกยกเลิกไปแล้วได้' }, 400);
+      }
       const isNowApproved = mapped.displayStatus === 'อนุมัติ';
       const isFinalDecision = mapped.dbStatus === 'approved' || mapped.dbStatus === 'rejected';
 
@@ -5541,6 +5770,9 @@ export async function onRequest(context) {
       const reqInfo = await findLeaveRequest(env.DB, leaveId);
       if (!reqInfo) {
         return jsonResponse({ error: 'ไม่พบคำขอลางานที่ระบุ' }, 404);
+      }
+      if (reqInfo.status === 'cancelled') {
+        return jsonResponse({ success: false, message: 'ไม่สามารถอนุมัติคำขอลาที่ถูกยกเลิกไปแล้วได้' }, 400);
       }
 
       const prevDisplayStatus = mapDbRowToDisplayStatus(reqInfo.status, reqInfo.review_stage);
@@ -5728,21 +5960,50 @@ export async function onRequest(context) {
       }
 
       const origDays = Number(reqInfo.total_days || 1);
+      const cancelHolidaySet = await loadCustomHolidaySetWorker(env.DB);
+      const cancelLtRow = await env.DB.prepare('SELECT code FROM leave_types WHERE leave_type_id = ? LIMIT 1')
+        .bind(reqInfo.leave_type_id).first().catch(() => null);
+      const cancelTypeCode = String(cancelLtRow?.code || 'vacation').toLowerCase();
       const rawDates = parseCancelDatesList(body.cancelDates, body.cancelStartDate || reqInfo.start_date, body.cancelEndDate || reqInfo.end_date);
       for (const cd of rawDates) {
         if (!isValidIsoDate(cd) || cd < reqInfo.start_date || cd > reqInfo.end_date) {
           return jsonResponse({ success: false, message: 'วันที่ขอยกเลิกไม่อยู่ในช่วงวันที่ลาของคำขอนี้ หรือรูปแบบวันที่ไม่ถูกต้อง' }, 400);
         }
       }
+      const validSelectedDays = origDays === 0.5
+        ? 0.5
+        : (rawDates.length > 0
+          ? (isWorkingDaysTypeWorker(cancelTypeCode)
+            ? rawDates.filter((d) => !isWeekendIsoWorker(d) && !cancelHolidaySet.has(d)).length
+            : rawDates.length)
+          : origDays);
+      if (origDays !== 0.5 && validSelectedDays <= 0) {
+        return jsonResponse({ success: false, message: 'วันที่เลือกยกเลิกไม่มีวันทำการที่ใช้ลา' }, 400);
+      }
+
       const safeCancelStart = rawDates.length > 0 ? rawDates[0] : (body.cancelStartDate || reqInfo.start_date);
       const safeCancelEnd = rawDates.length > 0 ? rawDates[rawDates.length - 1] : (body.cancelEndDate || reqInfo.end_date);
+      const maxAllowedCancelDays = Math.min(origDays, validSelectedDays);
+      const hasCancelDays = body.cancelDays !== undefined && body.cancelDays !== null;
       const parsedCancelDays = Number(body.cancelDays);
-      if (body.cancelDays !== undefined && body.cancelDays !== null && (!Number.isFinite(parsedCancelDays) || parsedCancelDays <= 0 || parsedCancelDays > origDays)) {
-        return jsonResponse({ success: false, message: 'จำนวนวันที่ขอยกเลิกไม่ถูกต้อง' }, 400);
+      if (hasCancelDays) {
+        if (!Number.isFinite(parsedCancelDays) || parsedCancelDays <= 0) {
+          return jsonResponse({ success: false, message: 'จำนวนวันที่ขอยกเลิกไม่ถูกต้อง' }, 400);
+        }
+        if (origDays === 0.5 && parsedCancelDays !== 0.5) {
+          return jsonResponse({ success: false, message: 'คำขอลาครึ่งวันสามารถยกเลิกได้ครั้งละ 0.5 วันเท่านั้น' }, 400);
+        }
+        if (origDays !== 0.5) {
+          const isValidFraction = Number.isInteger(parsedCancelDays) || (parsedCancelDays === 0.5 && rawDates.length === 1);
+          if (!isValidFraction || parsedCancelDays > maxAllowedCancelDays) {
+            return jsonResponse({
+              success: false,
+              message: `จำนวนวันที่ขอยกเลิก (${parsedCancelDays} วัน) ไม่สอดคล้องกับวันที่ที่เลือก (สูงสุด ${maxAllowedCancelDays} วัน)`,
+            }, 400);
+          }
+        }
       }
-      const safeCancelDays = body.cancelDays !== undefined && body.cancelDays !== null && Number.isFinite(parsedCancelDays) && parsedCancelDays > 0
-        ? Math.min(origDays, parsedCancelDays)
-        : (origDays === 0.5 ? 0.5 : (rawDates.length > 0 ? Math.min(origDays, rawDates.length) : origDays));
+      const safeCancelDays = hasCancelDays ? parsedCancelDays : maxAllowedCancelDays;
       const cancelDatesJson = rawDates.length > 0 ? JSON.stringify(rawDates) : null;
 
       await ensureTableColumns(env.DB, 'leave_requests', SCHEMA_COLUMNS.leave_requests).catch(() => { });
@@ -5850,10 +6111,17 @@ export async function onRequest(context) {
         || formatThaiDateRangeBE(reqInfo.start_date, reqInfo.end_date, reqInfo.total_days);
 
       if (isPartialCancel) {
-        // ยกเลิกเฉพาะบางวัน: คงสถานะลาเดิมไว้ ปรับช่วงวันที่และจำนวนวันคงเหลือ
+        // ยกเลิกเฉพาะบางวัน: คงสถานะลาเดิมไว้ ปรับช่วงวันที่และจำนวนวันคงเหลือ (ตัดเสาร์-อาทิตย์และวันหยุดออกสำหรับประเภทวันทำการ)
         const allDates = enumerateIsoDatesWorker(reqInfo.start_date, reqInfo.end_date);
         const cancelSet = new Set(cancelDatesArr);
-        const remDates = allDates.filter((d) => !cancelSet.has(d));
+        const rawRemDates = allDates.filter((d) => !cancelSet.has(d));
+        const approveLtRow = await env.DB.prepare('SELECT code FROM leave_types WHERE leave_type_id = ? LIMIT 1')
+          .bind(reqInfo.leave_type_id).first().catch(() => null);
+        const approveHolidaySet = await loadCustomHolidaySetWorker(env.DB);
+        const filteredRemDates = isWorkingDaysTypeWorker(approveLtRow?.code)
+          ? rawRemDates.filter((d) => !isWeekendIsoWorker(d) && !approveHolidaySet.has(d))
+          : rawRemDates;
+        const remDates = filteredRemDates.length > 0 ? filteredRemDates : rawRemDates;
         const nextStart = remDates.length > 0 ? remDates[0] : reqInfo.start_date;
         const nextEnd = remDates.length > 0 ? remDates[remDates.length - 1] : reqInfo.end_date;
 

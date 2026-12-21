@@ -758,19 +758,23 @@ export default function LeaveRequestModal() {
     setCancelFileData('');
   };
 
-  // If user gender doesn't match selected leaveType, auto-reset to vacation
-  if (isMale && leaveType === 'maternity') {
-    setLeaveType('vacation');
-  }
-  if (!isMale && (leaveType === 'paternity' || leaveType === 'ordination' || leaveType === 'military')) {
-    setLeaveType('vacation');
-  }
-
-  // กำหนดให้มีแค่ ลากิจ (personal), ลาป่วย (sick), ลาพักผ่อน (vacation) ที่สามารถลาครึ่งวันได้ นอกนั้นไม่สามารถลาครึ่งวันได้
+  // กำหนดให้มีแค่ ลากิจ (personal), ลาป่วย (sick), ลาพักผ่อน (vacation) ที่สามารถลาครึ่งวันได้
   const allowsHalfDay = ['vacation', 'personal', 'sick'].includes(leaveType);
-  if (!allowsHalfDay && durationMode !== 'full') {
-    setDurationMode('full');
-  }
+
+  // Sync gender-restricted leaveType and half-day mode safely in useEffect (not during render)
+  useEffect(() => {
+    if (isMale && leaveType === 'maternity') {
+      setLeaveType('vacation');
+    } else if (!isMale && (leaveType === 'paternity' || leaveType === 'ordination' || leaveType === 'military')) {
+      setLeaveType('vacation');
+    }
+  }, [isMale, leaveType]);
+
+  useEffect(() => {
+    if (!allowsHalfDay && durationMode !== 'full') {
+      setDurationMode('full');
+    }
+  }, [allowsHalfDay, durationMode]);
 
   if (!isRequestModalOpen) return null;
 
@@ -813,12 +817,7 @@ export default function LeaveRequestModal() {
 
   const formatThaiDate = (dateStr) => {
     if (!dateStr) return '';
-    const date = new Date(dateStr);
-    const day = date.getDate();
-    const months = ['ม.ค.', 'ก.พ.', 'มี.ค.', 'เม.ย.', 'พ.ค.', 'มิ.ย.', 'ก.ค.', 'ส.ค.', 'ก.ย.', 'ต.ค.', 'พ.ย.', 'ธ.ค.'];
-    const month = months[date.getMonth()];
-    const year = date.getFullYear() + 543;
-    return `${day} ${month} ${year}`;
+    return formatThaiDateBE(dateStr);
   };
 
   const handleSubmit = (e) => {

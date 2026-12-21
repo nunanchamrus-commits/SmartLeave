@@ -26,6 +26,15 @@ const MONTHS_THAI_SHORT_MAP = {
 let cachedFonts = null;
 const cachedTemplateBytes = {};
 
+function escapeHtml(val) {
+  return String(val ?? '')
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;');
+}
+
 /**
  * ============================================================================
  * พิกัดข้อความบนแบบฟอร์ม PDF (หน่วย point, จุดกำเนิดล่างซ้าย)
@@ -747,14 +756,11 @@ function resolveVacationEmployeeData(req) {
 
   let annualQuota = 10;
   let accumulatedDays = 0;
-  if (explicitAccumulated !== undefined && explicitAccumulated !== null) {
-    accumulatedDays = Math.max(0, Number(explicitAccumulated) || 0);
-    annualQuota = Math.max(0, empVacLimit > accumulatedDays ? empVacLimit - accumulatedDays : 10);
-  } else if (empVacLimit > 10) {
+  if (empVacLimit > 10) {
     annualQuota = 10;
     accumulatedDays = empVacLimit - 10;
   } else {
-    annualQuota = empVacLimit;
+    annualQuota = Math.max(0, empVacLimit);
     accumulatedDays = 0;
   }
   const totalQuota = accumulatedDays + annualQuota;
@@ -1499,10 +1505,17 @@ export function generateGovernmentVacationLeaveHTML(req) {
   const data = resolveVacationEmployeeData(req);
 
   const requestIdText = formatPdfRequestId(req);
+  const escId = escapeHtml(requestIdText);
+  const escName = escapeHtml(data.employeeName);
+  const escTitle = escapeHtml(data.title);
+  const escDept = escapeHtml(data.department);
+  const escContact = escapeHtml(data.contactLine);
+  const escSub = escapeHtml(data.substitute || '');
+  const escRef = escapeHtml(formatPdfRequestId(req) || req.id);
 
   return `
     <div style="font-family: 'TH Sarabun New', 'THSarabunNew', 'Sarabun', sans-serif; color: #000000; padding: 30px 48px 24px 48px; background: #ffffff; width: 794px; min-height: 1120px; box-sizing: border-box; line-height: 1.62; font-size: 16pt; position: relative;">
-      ${requestIdText ? `<div style="position: absolute; top: 18px; left: 32px; font-size: 14pt; font-weight: 600; color: #0f172a;">เลขที่คำขอ: ${requestIdText}</div>` : ''}
+      ${requestIdText ? `<div style="position: absolute; top: 18px; left: 32px; font-size: 14pt; font-weight: 600; color: #0f172a;">เลขที่คำขอ: ${escId}</div>` : ''}
       <!-- Official Emblem of Khonkaen Provincial Cooperative Office -->
       <div style="text-align: center; margin-bottom: 6px;">
         <img
@@ -1537,9 +1550,9 @@ export function generateGovernmentVacationLeaveHTML(req) {
 
       <!-- Body Paragraph (Government Indented Format) -->
       <div style="text-indent: 48px; text-align: justify; line-height: 1.95; margin-bottom: 16px; font-size: 13pt;">
-        ข้าพเจ้า <span style="display: inline-block; min-width: 230px; text-align: center; border-bottom: 1px dotted #000; font-weight: bold;">${data.employeeName}</span>
-        ตำแหน่ง <span style="display: inline-block; min-width: 200px; text-align: center; border-bottom: 1px dotted #000; font-weight: 500;">${data.title}</span>
-        สังกัด กลุ่ม/ฝ่าย <span style="display: inline-block; min-width: 230px; text-align: center; border-bottom: 1px dotted #000; font-weight: 500;">${data.department}</span>
+        ข้าพเจ้า <span style="display: inline-block; min-width: 230px; text-align: center; border-bottom: 1px dotted #000; font-weight: bold;">${escName}</span>
+        ตำแหน่ง <span style="display: inline-block; min-width: 200px; text-align: center; border-bottom: 1px dotted #000; font-weight: 500;">${escTitle}</span>
+        สังกัด กลุ่ม/ฝ่าย <span style="display: inline-block; min-width: 230px; text-align: center; border-bottom: 1px dotted #000; font-weight: 500;">${escDept}</span>
         สำนักงานสหกรณ์จังหวัดขอนแก่น มีวันลาพักผ่อนสะสม <span style="display: inline-block; min-width: 40px; text-align: center; border-bottom: 1px dotted #000; font-weight: bold;">${data.accumulatedDays}</span> วันทำการ
         มีสิทธิลาพักผ่อนประจำปีนี้อีก <span style="display: inline-block; min-width: 40px; text-align: center; border-bottom: 1px dotted #000; font-weight: bold;">${data.annualQuota}</span> วันทำการ
         รวมเป็น <span style="display: inline-block; min-width: 40px; text-align: center; border-bottom: 1px dotted #000; font-weight: bold;">${data.totalQuota}</span> วันทำการ
@@ -1550,7 +1563,7 @@ export function generateGovernmentVacationLeaveHTML(req) {
         เดือน <span style="display: inline-block; min-width: 100px; text-align: center; border-bottom: 1px dotted #000; font-weight: bold;">${endParts.month}</span>
         พ.ศ. <span style="display: inline-block; min-width: 58px; text-align: center; border-bottom: 1px dotted #000; font-weight: bold;">${endParts.year}</span>
         มีกำหนด <span style="display: inline-block; min-width: 38px; text-align: center; border-bottom: 1px dotted #000; font-weight: bold;">${data.thisLeaveDays}</span> วัน
-        ในระหว่างการลาในครั้งนี้จะติดต่อกับข้าพเจ้าได้ที่ <span style="display: inline-block; min-width: 310px; border-bottom: 1px dotted #000; font-weight: 500;">${data.contactLine}</span>
+        ในระหว่างการลาในครั้งนี้จะติดต่อกับข้าพเจ้าได้ที่ <span style="display: inline-block; min-width: 310px; border-bottom: 1px dotted #000; font-weight: 500;">${escContact}</span>
       </div>
 
       <!-- Applicant Signoff (Right-aligned Block) -->
@@ -1560,10 +1573,10 @@ export function generateGovernmentVacationLeaveHTML(req) {
           (ลงชื่อ) <span style="display: inline-block; min-width: 170px; border-bottom: 1px dotted #000; text-align: center;">&nbsp;</span>
         </div>
         <div style="margin-top: 2px;">
-          ( <span style="display: inline-block; min-width: 170px; text-align: center; font-weight: bold;">${data.employeeName}</span> )
+          ( <span style="display: inline-block; min-width: 170px; text-align: center; font-weight: bold;">${escName}</span> )
         </div>
         <div style="margin-top: 2px;">
-          ตำแหน่ง <span style="display: inline-block; min-width: 155px; text-align: center; border-bottom: 1px dotted #000;">${data.title}</span>
+          ตำแหน่ง <span style="display: inline-block; min-width: 155px; text-align: center; border-bottom: 1px dotted #000;">${escTitle}</span>
         </div>
       </div>
 
@@ -1606,19 +1619,19 @@ export function generateGovernmentVacationLeaveHTML(req) {
           <div style="margin-top: 14px; line-height: 1.65; font-size: 11pt;">
             <div>ในระหว่างที่ข้าพเจ้าลาพักผ่อนมอบหมายให้</div>
             <div style="margin-top: 2px;">
-              <span style="display: inline-block; min-width: 200px; border-bottom: 1px dotted #000; font-weight: bold; text-align: center;">${data.substitute || '-'}</span> ปฏิบัติหน้าที่แทน
+              <span style="display: inline-block; min-width: 200px; border-bottom: 1px dotted #000; font-weight: bold; text-align: center;">${escSub || '-'}</span> ปฏิบัติหน้าที่แทน
             </div>
             <div style="margin-top: 6px;">
               (ลงชื่อ) <span style="display: inline-block; min-width: 155px; border-bottom: 1px dotted #000; text-align: center;">&nbsp;</span> ผู้มอบ
             </div>
             <div style="margin-top: 2px;">
-              ( <span style="display: inline-block; min-width: 155px; text-align: center;">${data.employeeName}</span> )
+              ( <span style="display: inline-block; min-width: 155px; text-align: center;">${escName}</span> )
             </div>
             <div style="margin-top: 6px;">
               (ลงชื่อ) <span style="display: inline-block; min-width: 155px; border-bottom: 1px dotted #000; text-align: center;">&nbsp;</span> ผู้ปฏิบัติหน้าที่แทน
             </div>
             <div style="margin-top: 2px;">
-              ( <span style="display: inline-block; min-width: 155px; text-align: center;">${data.substitute || '&nbsp;'}</span> )
+              ( <span style="display: inline-block; min-width: 155px; text-align: center;">${escSub || '&nbsp;'}</span> )
             </div>
           </div>
         </div>
@@ -1672,7 +1685,7 @@ export function generateGovernmentVacationLeaveHTML(req) {
       <!-- Watermark Footer -->
       <div style="margin-top: 16px; padding-top: 6px; border-top: 1px dashed #cbd5e1; font-size: 9pt; color: #94a3b8; display: flex; justify-content: space-between;">
         <span>แบบใบลาพักผ่อน • สำนักงานสหกรณ์จังหวัดขอนแก่น (ระบบ SmartLeave)</span>
-        <span>เลขที่อ้างอิง: ${formatPdfRequestId(req) || req.id} • วันที่พิมพ์ ${appliedParts.day} ${appliedParts.month} ${appliedParts.year}</span>
+        <span>เลขที่อ้างอิง: ${escRef} • วันที่พิมพ์ ${appliedParts.day} ${appliedParts.month} ${appliedParts.year}</span>
       </div>
     </div>
   `;
@@ -1707,10 +1720,24 @@ export function generateStandardElectronicLeaveSlipHTML(req) {
   };
   const sc = statusColors[req.status] || statusColors['ยังไม่ยื่นเอกสาร'];
   const requestIdText = formatPdfRequestId(req);
+  const escId = escapeHtml(requestIdText);
+  const escRef = escapeHtml(formatPdfRequestId(req) || req.id);
+  const escStatus = escapeHtml(req.status);
+  const escName = escapeHtml(empData.employeeName || '-');
+  const escTitle = escapeHtml(empData.title || 'พนักงาน');
+  const escDept = escapeHtml(empData.department || 'สำนักงานสหกรณ์จังหวัดขอนแก่น');
+  const escType = escapeHtml(req.type);
+  const escDays = escapeHtml(req.days);
+  const escDateRange = escapeHtml(req.dateRange);
+  const escSub = escapeHtml(req.substitute || '');
+  const escApprover = escapeHtml(req.approver || '');
+  const escReason = escapeHtml(req.reason || 'ไม่ได้ระบุเหตุผล');
+  const escNote = escapeHtml(req.note || '');
+  const escReqEmpName = escapeHtml(req.employeeName || 'ผู้ยื่นคำขอ');
 
   return `
     <div style="font-family: 'TH Sarabun New', 'THSarabunNew', 'Sarabun', sans-serif; color: #1e293b; padding: 28px 32px; background: #ffffff; width: 100%; box-sizing: border-box; line-height: 1.4;">
-      ${requestIdText ? `<div style="font-size: 14pt; font-weight: 700; color: #0f172a; margin-bottom: 6px; text-align: left;">เลขที่คำขอ: ${requestIdText}</div>` : ''}
+      ${requestIdText ? `<div style="font-size: 14pt; font-weight: 700; color: #0f172a; margin-bottom: 6px; text-align: left;">เลขที่คำขอ: ${escId}</div>` : ''}
       <!-- Header Banner with Official Emblem -->
       <div style="display: flex; justify-content: space-between; align-items: flex-start; border-bottom: 2.5px solid #15803d; padding-bottom: 16px; margin-bottom: 22px;">
         <div style="display: flex; align-items: center; gap: 14px;">
@@ -1726,7 +1753,7 @@ export function generateStandardElectronicLeaveSlipHTML(req) {
           </div>
         </div>
         <div style="text-align: right; font-size: 11px; color: #64748b; line-height: 1.6;">
-          <div>เลขที่เอกสาร: <strong style="color: #0f172a; font-size: 13px;">${formatPdfRequestId(req) || req.id}</strong></div>
+          <div>เลขที่เอกสาร: <strong style="color: #0f172a; font-size: 13px;">${escRef}</strong></div>
           <div>วันที่พิมพ์: <strong>${printParts.day} ${printParts.month} ${printParts.year}</strong></div>
           <div>เวลาที่พิมพ์: <strong>${printTime} น.</strong></div>
         </div>
@@ -1737,7 +1764,7 @@ export function generateStandardElectronicLeaveSlipHTML(req) {
         <div style="font-size: 12px; color: #64748b;">
           สถานะคำขอ:
           <span style="display: inline-block; padding: 3px 12px; border-radius: 20px; font-size: 12px; font-weight: bold; background: ${sc.bg}; color: ${sc.text}; border: 1px solid ${sc.border}; margin-left: 6px;">
-            ● ${req.status}
+            ● ${escStatus}
           </span>
         </div>
         <div style="font-size: 12px; color: #64748b;">
@@ -1753,13 +1780,13 @@ export function generateStandardElectronicLeaveSlipHTML(req) {
         <table style="width: 100%; border-collapse: collapse; font-size: 12px;">
           <tr>
             <td style="width: 20%; padding: 6px 0; color: #64748b;">ชื่อ - นามสกุล:</td>
-            <td style="width: 30%; padding: 6px 0; font-weight: bold; color: #0f172a;">${empData.employeeName || '-'}</td>
+            <td style="width: 30%; padding: 6px 0; font-weight: bold; color: #0f172a;">${escName}</td>
             <td style="width: 20%; padding: 6px 0; color: #64748b;">ตำแหน่ง:</td>
-            <td style="width: 30%; padding: 6px 0; font-weight: 600; color: #0f172a;">${empData.title || 'พนักงาน'}</td>
+            <td style="width: 30%; padding: 6px 0; font-weight: 600; color: #0f172a;">${escTitle}</td>
           </tr>
           <tr>
             <td style="padding: 6px 0; color: #64748b;">สังกัดกลุ่ม/ฝ่าย:</td>
-            <td colspan="3" style="padding: 6px 0; font-weight: 600; color: #0f172a;">${empData.department || 'สำนักงานสหกรณ์จังหวัดขอนแก่น'}</td>
+            <td colspan="3" style="padding: 6px 0; font-weight: 600; color: #0f172a;">${escDept}</td>
           </tr>
         </table>
       </div>
@@ -1772,19 +1799,19 @@ export function generateStandardElectronicLeaveSlipHTML(req) {
         <table style="width: 100%; border-collapse: collapse; font-size: 12px;">
           <tr>
             <td style="width: 18%; padding: 6px 0; color: #64748b;">ประเภทการลา:</td>
-            <td style="width: 32%; padding: 6px 0; font-weight: bold; color: #15803d; font-size: 13px;">${req.type}</td>
+            <td style="width: 32%; padding: 6px 0; font-weight: bold; color: #15803d; font-size: 13px;">${escType}</td>
             <td style="width: 18%; padding: 6px 0; color: #64748b;">จำนวนวันลา:</td>
-            <td style="width: 32%; padding: 6px 0; font-weight: bold; color: #0f172a;">${req.days} วัน</td>
+            <td style="width: 32%; padding: 6px 0; font-weight: bold; color: #0f172a;">${escDays} วัน</td>
           </tr>
           <tr>
             <td style="padding: 6px 0; color: #64748b;">ช่วงวันที่ลา:</td>
-            <td style="padding: 6px 0; font-weight: 600; color: #0f172a;">${req.dateRange}</td>
+            <td style="padding: 6px 0; font-weight: 600; color: #0f172a;">${escDateRange}</td>
             <td style="padding: 6px 0; color: #64748b;">ผู้ปฏิบัติงานแทน:</td>
-            <td style="padding: 6px 0; font-weight: 600; color: #0f172a;">${req.substitute || 'ไม่มี'}</td>
+            <td style="padding: 6px 0; font-weight: 600; color: #0f172a;">${escSub || 'ไม่มี'}</td>
           </tr>
           <tr>
             <td style="padding: 6px 0; color: #64748b;">ผู้อนุมัติ:</td>
-            <td style="padding: 6px 0; font-weight: 600; color: #0f172a;">${req.approver || '-'}</td>
+            <td style="padding: 6px 0; font-weight: 600; color: #0f172a;">${escApprover || '-'}</td>
             <td style="padding: 6px 0; color: #64748b;">วันที่อนุมัติ:</td>
             <td style="padding: 6px 0; font-weight: 600; color: #0f172a;">${approvedFormatted}</td>
           </tr>
@@ -1793,13 +1820,13 @@ export function generateStandardElectronicLeaveSlipHTML(req) {
         <!-- Reason -->
         <div style="margin-top: 12px; background: #f8fafc; border: 1px solid #e2e8f0; border-radius: 8px; padding: 10px 14px;">
           <div style="font-size: 11px; color: #64748b; margin-bottom: 4px; font-weight: 600;">เหตุผลความจำเป็นในการลา:</div>
-          <div style="font-size: 12px; color: #1e293b; line-height: 1.5;">${req.reason || 'ไม่ได้ระบุเหตุผล'}</div>
+          <div style="font-size: 12px; color: #1e293b; line-height: 1.5;">${escReason}</div>
         </div>
 
         ${req.note ? `
         <div style="margin-top: 8px; background: #ecfdf5; border: 1px solid #a7f3d0; border-radius: 8px; padding: 8px 14px;">
           <div style="font-size: 11px; color: #065f46; margin-bottom: 2px; font-weight: 600;">ความเห็นของผู้อนุมัติ / หมายเหตุ:</div>
-          <div style="font-size: 12px; color: #047857;">${req.note}</div>
+          <div style="font-size: 12px; color: #047857;">${escNote}</div>
         </div>
         ` : ''}
       </div>
@@ -1810,13 +1837,13 @@ export function generateStandardElectronicLeaveSlipHTML(req) {
           <tr>
             <td style="width: 33.33%; padding: 0 10px; vertical-align: top;">
               <div style="height: 38px; border-bottom: 1px dotted #94a3b8; margin-bottom: 8px;"></div>
-              <div style="font-weight: 600; color: #0f172a;">( ${req.employeeName || 'ผู้ยื่นคำขอ'} )</div>
+              <div style="font-weight: 600; color: #0f172a;">( ${escReqEmpName} )</div>
               <div style="color: #64748b; margin-top: 2px;">ผู้ยื่นคำขอลา</div>
               <div style="color: #94a3b8; font-size: 10px; margin-top: 2px;">วันที่ ${appliedFormatted}</div>
             </td>
             <td style="width: 33.33%; padding: 0 10px; vertical-align: top;">
               <div style="height: 38px; border-bottom: 1px dotted #94a3b8; margin-bottom: 8px;"></div>
-              <div style="font-weight: 600; color: #0f172a;">( ${req.substitute || '...........................................'} )</div>
+              <div style="font-weight: 600; color: #0f172a;">( ${escSub || '...........................................'} )</div>
               <div style="color: #64748b; margin-top: 2px;">ผู้ปฏิบัติงานแทน</div>
               <div style="color: #94a3b8; font-size: 10px; margin-top: 2px;">วันที่ ...../...../..........</div>
             </td>
@@ -1824,7 +1851,7 @@ export function generateStandardElectronicLeaveSlipHTML(req) {
               <div style="height: 38px; border-bottom: 1px dotted #94a3b8; margin-bottom: 8px; display: flex; align-items: flex-end; justify-content: center;">
                 ${req.status === 'อนุมัติ' ? '<span style="color: #15803d; font-weight: bold; font-size: 11px;">✓ อนุมัติผ่านระบบอิเล็กทรอนิกส์</span>' : ''}
               </div>
-              <div style="font-weight: 600; color: #0f172a;">( ${req.approver || '...........................................'} )</div>
+              <div style="font-weight: 600; color: #0f172a;">( ${escApprover || '...........................................'} )</div>
               <div style="color: #64748b; margin-top: 2px;">ผู้อนุมัติ / ผู้บังคับบัญชา</div>
               <div style="color: #94a3b8; font-size: 10px; margin-top: 2px;">วันที่ ${req.approvedDate || req.status === 'อนุมัติ' ? approvedFormatted : '...../...../..........'}</div>
             </td>
@@ -1835,7 +1862,7 @@ export function generateStandardElectronicLeaveSlipHTML(req) {
       <!-- Watermark Footer -->
       <div style="margin-top: 36px; padding-top: 12px; border-top: 1px dashed #cbd5e1; display: flex; justify-content: space-between; align-items: center; font-size: 10px; color: #94a3b8;">
         <div>🔒 สำนักงานสหกรณ์จังหวัดขอนแก่น • ระบบบริหารจัดการวันเวลาของการลา SmartLeave</div>
-        <div>รหัสอ้างอิง: ${formatPdfRequestId(req) || `SL-${req.id}`}-${now.getTime().toString(36).toUpperCase()}</div>
+        <div>รหัสอ้างอิง: ${escapeHtml(formatPdfRequestId(req) || `SL-${req.id}`)}-${now.getTime().toString(36).toUpperCase()}</div>
       </div>
     </div>
   `;
@@ -2599,11 +2626,11 @@ export async function downloadLeaveSummaryPdf(
       .map(
         (r, i) => `
     <tr style="border-bottom: 1px solid #f1f5f9; ${i % 2 === 0 ? 'background: #ffffff;' : 'background: #f8fafc;'}">
-      <td style="padding: 7px 10px; font-weight: 600; font-size: 11px;">${formatPdfRequestId(r) || r.id}</td>
-      <td style="padding: 7px 10px; font-size: 11px;">${r.employeeName || '-'}</td>
-      <td style="padding: 7px 10px; font-size: 11px; color: #15803d; font-weight: 600;">${r.type}</td>
-      <td style="padding: 7px 10px; font-size: 11px;">${r.dateRange}</td>
-      <td style="padding: 7px 10px; text-align: center; font-size: 11px; font-weight: bold;">${r.days}</td>
+      <td style="padding: 7px 10px; font-weight: 600; font-size: 11px;">${escapeHtml(formatPdfRequestId(r) || r.id)}</td>
+      <td style="padding: 7px 10px; font-size: 11px;">${escapeHtml(r.employeeName || '-')}</td>
+      <td style="padding: 7px 10px; font-size: 11px; color: #15803d; font-weight: 600;">${escapeHtml(r.type)}</td>
+      <td style="padding: 7px 10px; font-size: 11px;">${escapeHtml(r.dateRange)}</td>
+      <td style="padding: 7px 10px; text-align: center; font-size: 11px; font-weight: bold;">${escapeHtml(r.days)}</td>
       <td style="padding: 7px 10px; text-align: center; font-size: 11px;">
         <span style="display: inline-block; padding: 2px 8px; border-radius: 12px; font-weight: bold; font-size: 10px; ${
           r.status === 'อนุมัติ'
@@ -2614,7 +2641,7 @@ export async function downloadLeaveSummaryPdf(
             ? 'background: #fee2e2; color: #b91c1c;'
             : 'background: #ffedd5; color: #c2410c;'
         }">
-          ${r.status}
+          ${escapeHtml(r.status)}
         </span>
       </td>
     </tr>
@@ -2663,7 +2690,7 @@ export async function downloadLeaveSummaryPdf(
         <div style="display: flex; align-items: center; gap: 12px;">
           <img src="/logo.png" style="width: 44px; height: 44px; object-fit: contain;" />
           <div>
-            <h1 style="font-size: 18px; font-weight: 800; color: #113C22; margin: 0;">SmartLeave - ${title}</h1>
+            <h1 style="font-size: 18px; font-weight: 800; color: #113C22; margin: 0;">SmartLeave - ${escapeHtml(title)}</h1>
             <p style="font-size: 11px; color: #475569; margin: 2px 0 0 0;">
               สำนักงานสหกรณ์จังหวัดขอนแก่น • ประจำปีงบประมาณ ${fiscalYearBE} (แบ่งรายงานเป็น 2 รอบ) • ในปีงบประมาณ ${totalInYear} รายการ
             </p>

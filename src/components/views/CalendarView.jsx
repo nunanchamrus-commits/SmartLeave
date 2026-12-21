@@ -17,7 +17,7 @@ import {
 } from 'lucide-react';
 import { useLeave } from '../../context/LeaveContext';
 import { getHolidaysMap } from '../../data/holidays';
-import { isLeaveCancellable } from '../../utils/thaiDate';
+import { isLeaveCancellable, isWorkingDaysLeaveType, isWeekendISO } from '../../utils/thaiDate';
 import { DEPARTMENT_OPTIONS } from '../RegisterView';
 import EmptyState from '../EmptyState';
 
@@ -259,6 +259,9 @@ export default function CalendarView() {
     const startStr = String(req.startDate).slice(0, 10);
     const endStr = String(req.endDate).slice(0, 10);
     if (dayStr < startStr || dayStr > endStr) return false;
+    if (isWorkingDaysLeaveType(req.typeKey)) {
+      if (isWeekendISO(dayStr) || Boolean(holidaysMap[dayStr])) return false;
+    }
     return !isLeaveInactiveOnDate(req, dayStr);
   };
 
@@ -284,7 +287,8 @@ export default function CalendarView() {
       }
 
       if (typeFilter !== 'all') {
-        if (String(req.typeKey || '') !== typeFilter) return false;
+        const tk = String(req.typeKey || '');
+        if (tk !== typeFilter && !(typeFilter === 'ordination' && tk === 'hajj')) return false;
       }
 
       return true;

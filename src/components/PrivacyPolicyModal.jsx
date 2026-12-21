@@ -58,8 +58,12 @@ export default function PrivacyPolicyModal() {
               เราเก็บรวบรวมข้อมูลอะไรบ้าง?
             </h4>
             <ul className="list-disc pl-8 space-y-1.5 text-slate-600">
-              {initialPDPAPolicy.dataCollected.map((item, idx) => (
-                <li key={idx}>{item}</li>
+              {(initialPDPAPolicy.dataCollected || []).map((item, idx) => (
+                <li key={idx}>
+                  {typeof item === 'string' ? item : (
+                    <><strong>{item?.title}:</strong> {item?.desc}</>
+                  )}
+                </li>
               ))}
             </ul>
           </div>
@@ -73,8 +77,12 @@ export default function PrivacyPolicyModal() {
               วัตถุประสงค์ในการเก็บรวบรวมและประมวลผล
             </h4>
             <ul className="list-disc pl-8 space-y-1.5 text-slate-600">
-              {initialPDPAPolicy.purposes.map((item, idx) => (
-                <li key={idx}>{item}</li>
+              {(initialPDPAPolicy.purposes || []).map((item, idx) => (
+                <li key={idx}>
+                  {typeof item === 'string' ? item : (
+                    <><strong>{item?.title}:</strong> {item?.desc}</>
+                  )}
+                </li>
               ))}
             </ul>
           </div>
@@ -88,9 +96,11 @@ export default function PrivacyPolicyModal() {
               สิทธิของท่านในฐานะเจ้าของข้อมูลส่วนบุคคล
             </h4>
             <ul className="list-disc pl-8 space-y-1.5 text-slate-600">
-              {initialPDPAPolicy.rights.map((item, idx) => (
+              {(initialPDPAPolicy.rights || []).map((item, idx) => (
                 <li key={idx} className={idx === 2 ? 'font-semibold text-emerald-800' : ''}>
-                  {item}
+                  {typeof item === 'string' ? item : (
+                    <><strong>{item?.title}:</strong> {item?.desc}</>
+                  )}
                 </li>
               ))}
             </ul>

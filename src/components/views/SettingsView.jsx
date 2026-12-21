@@ -35,7 +35,6 @@ import {
 const AVATAR_PRESETS = [
   {
     label: 'รูปโปรไฟล์',
-    gender: 'ทั่วไป',
     url: 'https://i.pinimg.com/736x/f5/47/d8/f547d800625af9056d62efe8969aeea0.jpg',
   },
 ];
@@ -173,7 +172,7 @@ export default function SettingsView() {
     const p = initialTh.prefix?.trim();
     if (standardPrefixes.includes(p)) return p;
     if (p) return 'อื่นๆ';
-    return initialTh.gender === 'ชาย' ? 'นาย' : 'นางสาว';
+    return normalizeGender(currentUser) === 'ชาย' ? 'นาย' : 'นางสาว';
   });
   const [customPrefix, setCustomPrefix] = useState(() => {
     const p = initialTh.prefix?.trim();
@@ -411,12 +410,12 @@ export default function SettingsView() {
   const [isUpdatingPassword, setIsUpdatingPassword] = useState(false);
   const [passwordSuccess, setPasswordSuccess] = useState(false);
 
-  // ซิงก์ข้อมูลในฟอร์มเมื่อ currentUser ในระบบเปลี่ยนแปลง (เฉพาะเมื่อเปลี่ยนบัญชีหรือยังไม่ได้แก้ไขค้างอยู่)
+  // ซิงก์ข้อมูลในฟอร์มเมื่อ currentUser ในระบบเปลี่ยนแปลง (เฉพาะเมื่อเปลี่ยนบัญชีหรือไม่ได้เปิดหน้าต่างแก้ไขค้างอยู่)
   useEffect(() => {
     if (!currentUser) return;
     const nextUserKey = currentUser.id || currentUser.raw_id || currentUser.email || '';
     const isSameUser = nextUserKey === lastUserKeyRef.current;
-    if (isSameUser && isFormDirtyRef.current) return;
+    if (isSameUser && (isFormDirtyRef.current || isEditModalOpen)) return;
     lastUserKeyRef.current = nextUserKey;
 
     const th = extractThaiNameFields(currentUser);
@@ -558,11 +557,10 @@ export default function SettingsView() {
     }
   };
 
-  const handleSelectAvatar = (url, gender) => {
+  const handleSelectAvatar = (url) => {
     updateFormField((prev) => ({
       ...prev,
       avatar: url,
-      gender: gender || prev.gender,
     }));
     setShowAvatarPicker(false);
   };
@@ -677,7 +675,7 @@ export default function SettingsView() {
                 <span className={`px-2.5 py-0.5 rounded-full text-[11px] font-normal ${
                   (displayUser.gender === 'ชาย') ? 'bg-blue-50 text-blue-700 border border-blue-200' : 'bg-rose-50 text-rose-700 border border-rose-200'
                 }`}>
-                  {displayUser.gender === 'ชาย' ? 'ชาย' : 'หญิง'}
+                  {displayUser.gender || 'หญิง'}
                 </span>
                 <span className="px-2.5 py-0.5 rounded-full text-[11px] font-normal bg-emerald-50 text-emerald-800 border border-emerald-200">
                   {displayUser.employmentType || 'ข้าราชการ'}
@@ -723,7 +721,7 @@ export default function SettingsView() {
                   ? 'bg-blue-100 text-blue-800'
                   : 'bg-rose-100 text-rose-800'
               }`}>
-                {displayUser.gender === 'ชาย' ? 'ชาย' : 'หญิง'}
+                {displayUser.gender || 'หญิง'}
               </span>
             </div>
           </div>

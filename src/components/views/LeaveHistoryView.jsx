@@ -64,13 +64,17 @@ export default function LeaveHistoryView() {
 
   const filteredRequests = baseRequests.filter((r) => {
     const matchStatus = statusFilter === 'all' || r.status === statusFilter;
-    const matchType = typeFilter === 'all' || r.typeKey === typeFilter;
+    const matchType =
+      typeFilter === 'all' ||
+      r.typeKey === typeFilter ||
+      (typeFilter === 'ordination' && r.typeKey === 'hajj');
+    const q = search.toLowerCase();
     const matchSearch =
       search === '' ||
-      r.type.toLowerCase().includes(search.toLowerCase()) ||
-      r.reason.toLowerCase().includes(search.toLowerCase()) ||
-      r.dateRange.includes(search) ||
-      r.employeeName.toLowerCase().includes(search.toLowerCase());
+      String(r.type || '').toLowerCase().includes(q) ||
+      String(r.reason || '').toLowerCase().includes(q) ||
+      String(r.dateRange || '').includes(search) ||
+      String(r.employeeName || '').toLowerCase().includes(q);
 
     let matchFiscal = true;
     if (fiscalFilter !== 'all') {
@@ -121,7 +125,7 @@ export default function LeaveHistoryView() {
       `"${r.dateRange}"`,
       r.days,
       r.status,
-      `"${r.reason.replace(/"/g, '""')}"`,
+      `"${String(r.reason || '').replace(/"/g, '""')}"`,
     ]);
 
     const csvContent = '\uFEFF' + [headers.join(','), ...rows.map((e) => e.join(','))].join('\n');

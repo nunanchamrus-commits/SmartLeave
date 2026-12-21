@@ -41,7 +41,7 @@ export default function AttachmentPreviewModal({ isOpen, url, name, onClose }) {
   const displayName = name || 'เอกสารแนบ';
   const isImage = isImageAttachment(url, displayName);
   const isPdf = isPdfAttachment(url, displayName);
-  const previewSrc = blobState.objectUrl || url;
+  const previewSrc = blobState.objectUrl;
 
   return (
     <div
@@ -92,7 +92,12 @@ export default function AttachmentPreviewModal({ isOpen, url, name, onClose }) {
 
         {/* Viewer Body */}
         <div className="p-3 sm:p-4 bg-slate-100 flex-1 overflow-auto flex flex-col items-center justify-center min-h-[380px]">
-          {isImage ? (
+          {!previewSrc ? (
+            <div className="text-center bg-white p-8 rounded-2xl border border-rose-200 shadow-xs max-w-md space-y-2">
+              <p className="text-sm font-bold text-rose-700">ไม่สามารถแสดงตัวอย่างเอกสารแนบนี้ได้</p>
+              <p className="text-xs text-slate-500">รูปแบบไฟล์หรือ URL ไม่ปลอดภัยหรือไม่รองรับ</p>
+            </div>
+          ) : isImage ? (
             <img
               src={previewSrc}
               alt={displayName}

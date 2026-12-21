@@ -368,7 +368,14 @@ export function getFiscalMonthsList(fiscalYearBE) {
 /**
  * คำนวณวันที่คงเหลือหลังหักวันที่ขอยกเลิกออก
  */
-export function computeRemainingDatesAfterCancel(startIso, endIso, cancelDates, cancelStartDate, cancelEndDate) {
+export function computeRemainingDatesAfterCancel(
+  startIso,
+  endIso,
+  cancelDates,
+  cancelStartDate,
+  cancelEndDate,
+  options = {}
+) {
   const allDates = enumerateIsoDates(startIso, endIso);
   if (allDates.length === 0) {
     return { remainingDates: [], nextStartDate: startIso, nextEndDate: endIso };
@@ -390,7 +397,24 @@ export function computeRemainingDatesAfterCancel(startIso, endIso, cancelDates, 
     );
   }
 
-  const remainingDates = allDates.filter((d) => !cancelSet.has(d));
+  const rawRemaining = allDates.filter((d) => !cancelSet.has(d));
+  let remainingDates = rawRemaining;
+  const { typeKey, customHolidays } = options || {};
+  if (typeKey && isWorkingDaysLeaveType(typeKey)) {
+    const holidaySet = new Set();
+    if (Array.isArray(customHolidays)) {
+      customHolidays.forEach((h) => {
+        if (h && typeof h.dateStr === 'string') {
+          holidaySet.add(h.dateStr.trim().slice(0, 10));
+        }
+      });
+    }
+    const workingRemaining = rawRemaining.filter((d) => !isWeekendISO(d) && !holidaySet.has(d));
+    if (workingRemaining.length > 0) {
+      remainingDates = workingRemaining;
+    }
+  }
+
   return {
     remainingDates,
     nextStartDate: remainingDates.length > 0 ? remainingDates[0] : startIso,

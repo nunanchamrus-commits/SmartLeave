@@ -71,19 +71,13 @@ export default function ApproverView() {
     });
   };
 
-  const handleStatusChange = (req, newStatus) => {
+  const handleStatusChange = async (req, newStatus) => {
     if (newStatus === req.status) return;
     const note =
       newStatus === 'อยู่ระหว่างตรวจสอบ'
         ? 'อยู่ระหว่างตรวจสอบเอกสาร'
         : 'เปลี่ยนสถานะเป็นยังไม่ยื่นเอกสาร';
-    updateLeaveStatus(req.id, newStatus, note);
-    if (showToast) {
-      showToast(
-        `คำขอลา ${req.id} เปลี่ยนสถานะเป็น "${newStatus}" เรียบร้อยแล้ว`,
-        newStatus === 'อยู่ระหว่างตรวจสอบ' ? 'info' : 'warning'
-      );
-    }
+    await updateLeaveStatus(req.id, newStatus, note);
   };
 
   const handleSetInReview = (req) => {

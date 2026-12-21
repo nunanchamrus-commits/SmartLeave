@@ -33,10 +33,10 @@ export default function RecentLeavesWidget() {
   const filtered = searchQuery
     ? userRequests.filter(
         (r) =>
-          r.type.includes(searchQuery) ||
-          r.dateRange.includes(searchQuery) ||
-          r.status.includes(searchQuery) ||
-          r.reason.includes(searchQuery)
+          String(r.type || '').includes(searchQuery) ||
+          String(r.dateRange || '').includes(searchQuery) ||
+          String(r.status || '').includes(searchQuery) ||
+          String(r.reason || '').includes(searchQuery)
       )
     : userRequests;
 

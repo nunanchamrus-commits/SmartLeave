@@ -8,9 +8,9 @@ export function isImageAttachment(url = '', name = '') {
   const safeUrl = String(url || '').trim().toLowerCase();
   const safeName = String(name || '').trim().toLowerCase();
   return (
-    safeUrl.startsWith('data:image/') ||
-    /\.(png|jpe?g|gif|webp|bmp|svg)(\?.*)?$/i.test(safeName) ||
-    /\.(png|jpe?g|gif|webp|bmp|svg)(\?.*)?$/i.test(safeUrl)
+    /^data:image\/(png|jpeg|jpg|gif|webp|bmp);/i.test(safeUrl) ||
+    /\.(png|jpe?g|gif|webp|bmp)(\?.*)?$/i.test(safeName) ||
+    /\.(png|jpe?g|gif|webp|bmp)(\?.*)?$/i.test(safeUrl)
   );
 }
 

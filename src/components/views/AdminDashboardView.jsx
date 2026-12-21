@@ -10,7 +10,8 @@ import {
   Building,
 } from 'lucide-react';
 import { useLeave } from '../../context/LeaveContext';
-import { getFiscalYearInfo } from '../../utils/thaiDate';
+import { getFiscalYearInfo, getTodayThaiISO, isDateInFiscalYear, isWorkingDaysLeaveType, isWeekendISO } from '../../utils/thaiDate';
+import { getHolidaysMap } from '../../data/holidays';
 import EmptyState from '../EmptyState';
 
 const THAI_MONTHS_SHORT = [
@@ -27,6 +28,7 @@ export default function AdminDashboardView() {
     employees,
     showToast,
     fetchLiveDatabaseData,
+    customHolidays,
   } = useLeave();
 
   // ซิงก์ข้อมูลล่าสุดจากฐานข้อมูลเมื่อเข้าสู่หน้าแดชบอร์ด
@@ -42,29 +44,49 @@ export default function AdminDashboardView() {
   const now = new Date();
   const fiscalYearInfo = useMemo(() => getFiscalYearInfo(now), []);
   const currentYearBE = fiscalYearInfo.fiscalYearBE;
-  const currentMonthYearBE = `${THAI_MONTHS_SHORT[now.getMonth()]} ${currentYearBE}`;
-  const todayStr = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
+  const calendarYearBE = now.getFullYear() + 543;
+  const currentMonthYearBE = `${THAI_MONTHS_SHORT[now.getMonth()]} ${calendarYearBE}`;
+  const todayStr = getTodayThaiISO();
+  const todayYear = parseInt(todayStr.slice(0, 4), 10);
+  const todayHolidayMap = useMemo(() => getHolidaysMap(todayYear, customHolidays || []), [todayYear, customHolidays]);
 
   const pendingRequests = leaveRequests.filter(
     (r) => r.status === 'ยังไม่ยื่นเอกสาร' || r.status === 'อยู่ระหว่างตรวจสอบ' || r.status === 'รออนุมัติ'
   );
   const approvedRequests = leaveRequests.filter((r) => r.status === 'อนุมัติ' || r.status === 'approved');
 
-  // คำนวณพนักงานที่ลางานในวันนี้จากข้อมูลจริงในฐานข้อมูล 100%
+  // คำนวณพนักงานที่ลางานในวันนี้จากข้อมูลจริงในฐานข้อมูล (ตัดวันหยุด/วันยกเลิกบางวันออก)
   const leavesToday = useMemo(() => {
+    const isTodayOff = isWeekendISO(todayStr) || Boolean(todayHolidayMap[todayStr]);
     return (leaveRequests || []).filter((req) => {
       if (req.status !== 'อนุมัติ' && req.status !== 'approved') return false;
       if (!req.startDate || !req.endDate) return false;
       const start = String(req.startDate).slice(0, 10);
       const end = String(req.endDate).slice(0, 10);
-      return todayStr >= start && todayStr <= end;
+      if (todayStr < start || todayStr > end) return false;
+      if (isTodayOff && isWorkingDaysLeaveType(req.typeKey)) return false;
+      if (req.cancelStatus === 'approved') {
+        if (Array.isArray(req.cancelDates) && req.cancelDates.includes(todayStr)) return false;
+        if (typeof req.cancelDates === 'string') {
+          try {
+            const parsed = JSON.parse(req.cancelDates);
+            if (Array.isArray(parsed) && parsed.includes(todayStr)) return false;
+          } catch {}
+        }
+        if (req.cancelStartDate && todayStr >= req.cancelStartDate && (!req.cancelEndDate || todayStr <= req.cancelEndDate)) {
+          return false;
+        }
+      }
+      return true;
     });
-  }, [leaveRequests, todayStr]);
+  }, [leaveRequests, todayStr, todayHolidayMap]);
 
-  // คำนวณอัตราการใช้วันลาทั้งองค์กรจากฐานข้อมูลจริง
+  // คำนวณอัตราการใช้วันลาทั้งองค์กรจากฐานข้อมูลจริง (เฉพาะปีงบประมาณปัจจุบัน)
   const totalApprovedDays = useMemo(() => {
-    return approvedRequests.reduce((sum, r) => sum + (Number(r.days) || 0), 0);
-  }, [approvedRequests]);
+    return approvedRequests
+      .filter((r) => isDateInFiscalYear(r.startDate || r.dateRange, currentYearBE))
+      .reduce((sum, r) => sum + (Number(r.days) || 0), 0);
+  }, [approvedRequests, currentYearBE]);
 
   const totalUsedDays = useMemo(() => {
     return employees.reduce((sum, e) => {
@@ -89,7 +111,12 @@ export default function AdminDashboardView() {
     ? ((daysUsedForRate / totalAllocatedQuota) * 100).toFixed(1)
     : '0.0';
 
-  const workingTodayCount = Math.max(0, employees.length - leavesToday.length);
+  const uniqueLeavingEmployeesToday = useMemo(() => {
+    return new Set(
+      leavesToday.map((r) => r.userId || r.employeeId || r.employeeName).filter(Boolean)
+    ).size;
+  }, [leavesToday]);
+  const workingTodayCount = Math.max(0, employees.length - uniqueLeavingEmployeesToday);
   const workingTodayPercent = employees.length > 0
     ? ((workingTodayCount / employees.length) * 100).toFixed(1)
     : '100.0';
