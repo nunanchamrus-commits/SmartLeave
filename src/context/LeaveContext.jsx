@@ -590,7 +590,19 @@ export function LeaveProvider({ children }) {
     return null;
   });
 
-  const [activeTab, setActiveTab] = useState('dashboard');
+  const [activeTab, setActiveTab] = useState(() => {
+    try {
+      const slug = (window.location.pathname || '').replace(/^\/+|\/+$/g, '').toLowerCase();
+      const validTabs = new Set([
+        'dashboard', 'employees', 'history', 'calendar', 'holidays',
+        'approver', 'cancel-approvals', 'leave-summary', 'reports',
+        'pdf-layout', 'line-oa', 'trash', 'settings',
+      ]);
+      if (slug === 'leaves') return 'history';
+      if (validTabs.has(slug)) return slug;
+    } catch (e) { }
+    return 'dashboard';
+  });
   const [searchQuery, setSearchQuery] = useState('');
 
   const [leaveRequests, setLeaveRequests] = useState([]);

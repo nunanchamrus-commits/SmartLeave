@@ -2685,9 +2685,19 @@ function computeTrashRemainingDays(expiresAtStr) {
 export default {
   async fetch(request, env, ctx) {
     const url = new URL(request.url);
-    // ถ้าไม่ใช่เส้นทาง API ให้เรียก static assets
-    if (!url.pathname.startsWith('/api') && env.ASSETS) {
-      return env.ASSETS.fetch(request);
+    // ถ้าไม่ใช่เส้นทาง API ให้เรียก static assets (รองรับ SPA fallback ไปที่ /index.html เสมอ)
+    if (!url.pathname.startsWith('/api')) {
+      if (env.ASSETS) {
+        const assetRes = await env.ASSETS.fetch(request);
+        if (assetRes.status === 404 && request.method === 'GET' && !url.pathname.includes('.')) {
+          return env.ASSETS.fetch(new Request(new URL('/', url.origin), request));
+        }
+        return assetRes;
+      }
+      if (request.method === 'GET') {
+        return Response.redirect(new URL('/', url.origin).toString(), 302);
+      }
+      return jsonResponse({ success: false, message: 'Not Found' }, 404);
     }
     return onRequest({ request, env, waitUntil: ctx?.waitUntil?.bind(ctx) });
   },
