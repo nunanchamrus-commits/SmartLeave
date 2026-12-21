@@ -31,6 +31,8 @@ import {
 } from '../utils/thaiDate';
 import ThaiDatePicker from './ThaiDatePicker';
 import ValidationAlertModal from './ValidationAlertModal';
+import AttachmentPreviewModal from './AttachmentPreviewModal';
+import { downloadAttachment } from '../utils/attachmentViewer';
 
 export default function LeaveDetailModal() {
   const {
@@ -55,6 +57,7 @@ export default function LeaveDetailModal() {
   const [isSavingEdit, setIsSavingEdit] = useState(false);
   const [showDeleteConfirm, setShowDeleteConfirm] = useState(false);
   const [pendingStatusConfirm, setPendingStatusConfirm] = useState(null);
+  const [previewAttachment, setPreviewAttachment] = useState(null);
   const [validationAlert, setValidationAlert] = useState({
     isOpen: false,
     title: 'กรุณากรอกข้อมูลให้ครบถ้วน',
@@ -80,6 +83,7 @@ export default function LeaveDetailModal() {
       setIsEditing(Boolean(selectedLeaveDetail.__startEditing));
       setShowDeleteConfirm(false);
       setPendingStatusConfirm(null);
+      setPreviewAttachment(null);
       setEditForm({
         typeKey: selectedLeaveDetail.typeKey || 'vacation',
         type: selectedLeaveDetail.type || 'ลาพักผ่อน',
@@ -643,31 +647,31 @@ export default function LeaveDetailModal() {
                     <div className="flex items-center space-x-2 flex-shrink-0">
                       <button
                         type="button"
-                        onClick={() => {
-                          const w = window.open('');
-                          if (w) {
-                            if (req.attachmentUrl.startsWith('data:application/pdf')) {
-                              w.document.write(`<iframe src="${req.attachmentUrl}" frameborder="0" style="border:0; top:0px; left:0px; bottom:0px; right:0px; width:100%; height:100%;" allowfullscreen></iframe>`);
-                              w.document.title = req.attachmentName || req.attachment || 'เอกสารแนบ.pdf';
-                            } else {
-                              w.location.href = req.attachmentUrl;
-                            }
-                          }
-                        }}
+                        onClick={() =>
+                          setPreviewAttachment({
+                            url: req.attachmentUrl,
+                            name: req.attachmentName || req.attachment || 'เอกสารแนบ',
+                          })
+                        }
                         className="text-emerald-700 hover:text-emerald-900 font-semibold cursor-pointer hover:underline flex items-center space-x-1"
                       >
                         <Eye className="w-3.5 h-3.5" />
                         <span>เปิดดู</span>
                       </button>
                       <span className="text-slate-300">|</span>
-                      <a
-                        href={req.attachmentUrl}
-                        download={req.attachmentName || req.attachment || 'เอกสารแนบ.pdf'}
+                      <button
+                        type="button"
+                        onClick={() =>
+                          downloadAttachment(
+                            req.attachmentUrl,
+                            req.attachmentName || req.attachment || 'เอกสารแนบ'
+                          )
+                        }
                         className="text-emerald-700 hover:text-emerald-900 font-semibold cursor-pointer hover:underline flex items-center space-x-1"
                       >
                         <Download className="w-3.5 h-3.5" />
                         <span>ดาวน์โหลด</span>
-                      </a>
+                      </button>
                     </div>
                   ) : (
                     <span className="text-slate-400 text-[11px]">(มีเฉพาะชื่อไฟล์)</span>
@@ -734,31 +738,31 @@ export default function LeaveDetailModal() {
                         <div className="flex items-center space-x-2 flex-shrink-0">
                           <button
                             type="button"
-                            onClick={() => {
-                              const w = window.open('');
-                              if (w) {
-                                if (req.cancelAttachmentUrl.startsWith('data:application/pdf')) {
-                                  w.document.write(`<iframe src="${req.cancelAttachmentUrl}" frameborder="0" style="border:0; width:100%; height:100%;" allowfullscreen></iframe>`);
-                                  w.document.title = req.cancelAttachmentName || 'เอกสารการยกเลิกวันลา.pdf';
-                                } else {
-                                  w.location.href = req.cancelAttachmentUrl;
-                                }
-                              }
-                            }}
+                            onClick={() =>
+                              setPreviewAttachment({
+                                url: req.cancelAttachmentUrl,
+                                name: req.cancelAttachmentName || 'เอกสารการยกเลิกวันลา',
+                              })
+                            }
                             className="text-emerald-700 hover:text-emerald-900 font-semibold hover:underline flex items-center space-x-1"
                           >
                             <Eye className="w-3.5 h-3.5" />
                             <span>เปิดดู</span>
                           </button>
                           <span className="text-slate-300">|</span>
-                          <a
-                            href={req.cancelAttachmentUrl}
-                            download={req.cancelAttachmentName || 'เอกสารการยกเลิกวันลา'}
+                          <button
+                            type="button"
+                            onClick={() =>
+                              downloadAttachment(
+                                req.cancelAttachmentUrl,
+                                req.cancelAttachmentName || 'เอกสารการยกเลิกวันลา'
+                              )
+                            }
                             className="text-emerald-700 hover:text-emerald-900 font-semibold hover:underline flex items-center space-x-1"
                           >
                             <Download className="w-3.5 h-3.5" />
                             <span>ดาวน์โหลด</span>
-                          </a>
+                          </button>
                         </div>
                       )}
                     </div>
@@ -1020,6 +1024,13 @@ export default function LeaveDetailModal() {
         message={validationAlert.message}
         items={validationAlert.items}
         onClose={() => setValidationAlert((prev) => ({ ...prev, isOpen: false }))}
+      />
+
+      <AttachmentPreviewModal
+        isOpen={Boolean(previewAttachment)}
+        url={previewAttachment?.url}
+        name={previewAttachment?.name}
+        onClose={() => setPreviewAttachment(null)}
       />
     </div>
   );

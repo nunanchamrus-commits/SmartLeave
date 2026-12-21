@@ -215,6 +215,20 @@ CREATE TABLE IF NOT EXISTS notifications (
     created_at TEXT DEFAULT (datetime('now', 'localtime'))
 );
 
+CREATE TABLE IF NOT EXISTS trash_bin (
+    trash_id INTEGER PRIMARY KEY AUTOINCREMENT,
+    entity_type TEXT NOT NULL CHECK(entity_type IN ('leave_request', 'employee')),
+    entity_id TEXT NOT NULL,
+    title TEXT NOT NULL,
+    subtitle TEXT,
+    deleted_by TEXT,
+    payload_json TEXT NOT NULL,
+    deleted_at TEXT NOT NULL DEFAULT (datetime('now', '+7 hours')),
+    expires_at TEXT NOT NULL DEFAULT (datetime('now', '+7 hours', '+365 days'))
+);
+CREATE INDEX IF NOT EXISTS idx_trash_bin_expires ON trash_bin(expires_at);
+CREATE INDEX IF NOT EXISTS idx_trash_bin_deleted ON trash_bin(deleted_at);
+
 -- ---------------------------------------------------------------------
 -- 6. ดัชนี (INDEXES)
 -- ---------------------------------------------------------------------

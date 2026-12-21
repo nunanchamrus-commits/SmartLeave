@@ -153,9 +153,10 @@ class ApiService {
     });
   }
 
-  async deleteLeaveRequest(requestId) {
+  async deleteLeaveRequest(requestId, deletedBy = '') {
     return this.request(`/leaves/${requestId}`, {
       method: 'DELETE',
+      headers: deletedBy ? { 'X-Deleted-By': encodeURIComponent(deletedBy) } : {},
     });
   }
 
@@ -230,9 +231,37 @@ class ApiService {
     });
   }
 
-  async deleteEmployee(employeeId) {
+  async deleteEmployee(employeeId, deletedBy = '') {
     return this.request(`/employees/${employeeId}`, {
       method: 'DELETE',
+      headers: deletedBy ? { 'X-Deleted-By': encodeURIComponent(deletedBy) } : {},
+    });
+  }
+
+  // ==========================================
+  // 2.5 ระบบถังขยะ (Trash Bin - เก็บไว้ 1 ปีก่อนลบถาวร)
+  // ==========================================
+  async getTrashItems(entityType = '') {
+    const query = entityType ? `?entityType=${encodeURIComponent(entityType)}` : '';
+    return this.request(`/trash${query}`);
+  }
+
+  async restoreTrashItem(trashId) {
+    return this.request(`/trash/${trashId}/restore`, {
+      method: 'POST',
+    });
+  }
+
+  async permanentDeleteTrashItem(trashId) {
+    return this.request(`/trash/${trashId}`, {
+      method: 'DELETE',
+    });
+  }
+
+  async emptyTrash(entityType = '') {
+    return this.request('/trash/empty', {
+      method: 'POST',
+      body: JSON.stringify(entityType ? { entityType } : {}),
     });
   }
 

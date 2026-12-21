@@ -13,7 +13,7 @@ function jsonResponse(data, status = 200) {
       'Content-Type': 'application/json; charset=utf-8',
       'Access-Control-Allow-Origin': '*',
       'Access-Control-Allow-Methods': 'GET, POST, PUT, PATCH, DELETE, OPTIONS',
-      'Access-Control-Allow-Headers': 'Content-Type, Authorization',
+      'Access-Control-Allow-Headers': 'Content-Type, Authorization, X-Deleted-By',
     },
   });
 }
@@ -1627,6 +1627,8 @@ async function autoMigrateDatabase(db) {
     )
   `).run().catch(() => { });
 
+  await ensureTrashTable(db);
+
   for (const [table, specs] of Object.entries(SCHEMA_COLUMNS)) {
     await ensureTableColumns(db, table, specs);
   }
@@ -2238,6 +2240,44 @@ async function processLineWebhookEvents(env, events) {
 
 let isDbInitialized = false;
 
+async function ensureTrashTable(db) {
+  await db.prepare(`
+    CREATE TABLE IF NOT EXISTS trash_bin (
+      trash_id INTEGER PRIMARY KEY AUTOINCREMENT,
+      entity_type TEXT NOT NULL CHECK(entity_type IN ('leave_request', 'employee')),
+      entity_id TEXT NOT NULL,
+      title TEXT NOT NULL,
+      subtitle TEXT,
+      deleted_by TEXT,
+      payload_json TEXT NOT NULL,
+      deleted_at TEXT NOT NULL DEFAULT (datetime('now', '+7 hours')),
+      expires_at TEXT NOT NULL DEFAULT (datetime('now', '+7 hours', '+365 days'))
+    )
+  `).run().catch(() => { });
+  await db.prepare('CREATE INDEX IF NOT EXISTS idx_trash_bin_expires ON trash_bin(expires_at)').run().catch(() => { });
+  await db.prepare('CREATE INDEX IF NOT EXISTS idx_trash_bin_deleted ON trash_bin(deleted_at)').run().catch(() => { });
+}
+
+async function purgeExpiredTrash(db) {
+  try {
+    await ensureTrashTable(db);
+    const res = await db.prepare("DELETE FROM trash_bin WHERE expires_at <= datetime('now', '+7 hours')").run();
+    return Number(res?.meta?.changes || 0);
+  } catch (err) {
+    console.error('[Trash Purge Error]:', err?.message || err);
+    return 0;
+  }
+}
+
+function computeTrashRemainingDays(expiresAtStr) {
+  if (!expiresAtStr) return 0;
+  const iso = String(expiresAtStr).replace(' ', 'T') + '+07:00';
+  const expMs = Date.parse(iso);
+  if (!Number.isFinite(expMs)) return 0;
+  const diffMs = expMs - Date.now();
+  return Math.max(0, Math.ceil(diffMs / (1000 * 60 * 60 * 24)));
+}
+
 // Export สำหรับ Cloudflare Workers (Worker Fetch Event + Daily Cron Trigger)
 export default {
   async fetch(request, env, ctx) {
@@ -2255,9 +2295,14 @@ export default {
       await seedMasterData(env.DB).catch(() => { });
       isDbInitialized = true;
     }
-    const task = dispatchDailyLineSummary(env, { isCron: true }).catch((err) => {
-      console.error('[LINE OA Cron Error]:', err?.message || err);
-    });
+    const task = Promise.allSettled([
+      dispatchDailyLineSummary(env, { isCron: true }).catch((err) => {
+        console.error('[LINE OA Cron Error]:', err?.message || err);
+      }),
+      purgeExpiredTrash(env.DB).catch((err) => {
+        console.error('[Trash Cron Error]:', err?.message || err);
+      }),
+    ]);
     if (ctx && typeof ctx.waitUntil === 'function') {
       ctx.waitUntil(task);
     } else {
@@ -2280,7 +2325,7 @@ export async function onRequest(context) {
       headers: {
         'Access-Control-Allow-Origin': '*',
         'Access-Control-Allow-Methods': 'GET, POST, PUT, PATCH, DELETE, OPTIONS',
-        'Access-Control-Allow-Headers': 'Content-Type, Authorization',
+        'Access-Control-Allow-Headers': 'Content-Type, Authorization, X-Deleted-By',
       },
     });
   }
@@ -3931,7 +3976,65 @@ export async function onRequest(context) {
         }
       }
 
-      // ลบข้อมูลผู้ใช้งานจริงออกจากระบบฐานข้อมูล Cloudflare D1 (โควตา, แจ้งเตือน, คำขอลา และบัญชีผู้ใช้)
+      // เก็บสำเนาข้อมูลพนักงาน (พร้อมโควตาและประวัติการลา) ลงถังขยะ 1 ปี (365 วัน) ก่อนลบออกจากตารางหลัก
+      await ensureTrashTable(env.DB);
+      const fullUserRow = await env.DB.prepare(`
+        SELECT u.*, d.name_th as department_name
+        FROM users u
+        LEFT JOIN departments d ON u.department_id = d.department_id
+        WHERE u.user_id = ?
+      `).bind(user.user_id).first().catch(() => null);
+      const userQuotasRes = await env.DB.prepare('SELECT * FROM employee_leave_quotas WHERE user_id = ?')
+        .bind(user.user_id).all().catch(() => ({ results: [] }));
+      const userLeavesRes = await env.DB.prepare('SELECT * FROM leave_requests WHERE user_id = ?')
+        .bind(user.user_id).all().catch(() => ({ results: [] }));
+
+      const fullName = fullUserRow
+        ? `${fullUserRow.prefix || ''}${fullUserRow.first_name || ''} ${fullUserRow.last_name || ''}`.trim()
+        : (user.employee_code || user.email);
+      const empSubtitleParts = [
+        user.employee_code,
+        user.email,
+        fullUserRow?.department_name || '',
+      ].filter(Boolean);
+      const empLeavesCount = (userLeavesRes.results || []).length;
+      if (empLeavesCount > 0) {
+        empSubtitleParts.push(`ประวัติการลา ${empLeavesCount} รายการ`);
+      }
+
+      const rawDeletedBy = request.headers.get('X-Deleted-By');
+      const deletedByName = rawDeletedBy ? decodeURIComponent(rawDeletedBy) : 'ผู้ดูแลระบบ';
+
+      const trashInsert = await env.DB.prepare(`
+        INSERT INTO trash_bin (
+          entity_type, entity_id, title, subtitle, deleted_by, payload_json, deleted_at, expires_at
+        )
+        VALUES (
+          'employee', ?, ?, ?, ?, ?,
+          datetime('now', '+7 hours'),
+          datetime('now', '+7 hours', '+365 days')
+        )
+      `).bind(
+        String(user.user_id),
+        fullName || 'พนักงาน',
+        empSubtitleParts.join(' • '),
+        deletedByName,
+        JSON.stringify({
+          user: fullUserRow || user,
+          quotas: userQuotasRes.results || [],
+          leaveRequests: userLeavesRes.results || [],
+          display: {
+            employeeName: fullName,
+            employeeCode: user.employee_code,
+            email: user.email,
+            department: fullUserRow?.department_name || '',
+            position: fullUserRow?.position || '',
+            leaveCount: empLeavesCount,
+          },
+        })
+      ).run();
+
+      // ลบข้อมูลผู้ใช้งานออกจากตารางหลัก (ข้อมูลถูกสำรองไว้ในถังขยะแล้ว 365 วัน)
       await env.DB.batch([
         env.DB.prepare('DELETE FROM employee_leave_quotas WHERE user_id = ?').bind(user.user_id),
         env.DB.prepare('DELETE FROM notifications WHERE user_id = ?').bind(user.user_id),
@@ -3939,7 +4042,12 @@ export async function onRequest(context) {
         env.DB.prepare('DELETE FROM users WHERE user_id = ?').bind(user.user_id),
       ]);
 
-      return jsonResponse({ success: true, message: 'ลบข้อมูลผู้ใช้งานออกจากฐานข้อมูล Cloudflare D1 เรียบร้อยแล้ว' });
+      return jsonResponse({
+        success: true,
+        movedToTrash: true,
+        trashId: trashInsert?.meta?.last_row_id || null,
+        message: 'ย้ายข้อมูลพนักงานไปยังถังขยะแล้ว (เก็บไว้ 1 ปีก่อนลบถาวร)',
+      });
     }
 
     // -------------------------------------------------------------
@@ -4560,8 +4668,70 @@ export async function onRequest(context) {
       const leaveId = idMatch[1];
 
       const reqInfo = await findLeaveRequest(env.DB, leaveId);
+      let trashId = null;
       if (reqInfo) {
+        await ensureTrashTable(env.DB);
+        const fullLeaveMeta = await env.DB.prepare(`
+          SELECT
+            lr.*,
+            COALESCE(u.employee_code, ('USR-' || lr.user_id)) as employee_code,
+            COALESCE(((CASE WHEN u.prefix IS NOT NULL AND u.prefix != '' THEN u.prefix ELSE '' END) || u.first_name || ' ' || u.last_name), ('ผู้ใช้งานรหัส #' || lr.user_id)) as employee_name,
+            COALESCE(d.name_th, 'สำนักงานสหกรณ์จังหวัดขอนแก่น') as department_name,
+            COALESCE(lt.name_th, 'ลางาน') as leave_type_name,
+            COALESCE(lt.code, 'vacation') as leave_type_code
+          FROM leave_requests lr
+          LEFT JOIN users u ON lr.user_id = u.user_id
+          LEFT JOIN departments d ON u.department_id = d.department_id
+          LEFT JOIN leave_types lt ON lr.leave_type_id = lt.leave_type_id
+          WHERE lr.request_id = ?
+        `).bind(reqInfo.request_id).first().catch(() => null);
+
         const prevDisplayStatus = mapDbRowToDisplayStatus(reqInfo.status, reqInfo.review_stage);
+        const formattedRange = formatThaiDateRangeBE(reqInfo.start_date, reqInfo.end_date, reqInfo.total_days) ||
+          (reqInfo.start_date === reqInfo.end_date ? reqInfo.start_date : `${reqInfo.start_date} ถึง ${reqInfo.end_date}`);
+        const leaveTypeName = fullLeaveMeta?.leave_type_name || 'คำขอลางาน';
+        const employeeName = fullLeaveMeta?.employee_name || `ผู้ใช้งาน #${reqInfo.user_id}`;
+        const rawDeletedBy = request.headers.get('X-Deleted-By');
+        const deletedByName = rawDeletedBy ? decodeURIComponent(rawDeletedBy) : 'ผู้ใช้งาน/ผู้ดูแลระบบ';
+
+        const trashInsert = await env.DB.prepare(`
+          INSERT INTO trash_bin (
+            entity_type, entity_id, title, subtitle, deleted_by, payload_json, deleted_at, expires_at
+          )
+          VALUES (
+            'leave_request', ?, ?, ?, ?, ?,
+            datetime('now', '+7 hours'),
+            datetime('now', '+7 hours', '+365 days')
+          )
+        `).bind(
+          String(reqInfo.request_id),
+          `${leaveTypeName} — ${employeeName}`,
+          `${formattedRange} (${reqInfo.total_days} วัน) • สถานะ: ${prevDisplayStatus}`,
+          deletedByName,
+          JSON.stringify({
+            leaveRequest: reqInfo,
+            display: {
+              requestNo: reqInfo.request_no || '',
+              employeeName,
+              employeeCode: fullLeaveMeta?.employee_code || '',
+              department: fullLeaveMeta?.department_name || '',
+              type: leaveTypeName,
+              typeKey: fullLeaveMeta?.leave_type_code || 'vacation',
+              startDate: reqInfo.start_date,
+              endDate: reqInfo.end_date,
+              dateRange: formattedRange,
+              days: Number(reqInfo.total_days || 0),
+              reason: reqInfo.reason || '',
+              status: prevDisplayStatus,
+              attachmentName: reqInfo.attachment_name || '',
+              attachmentUrl: reqInfo.attachment_url || '',
+              cancelAttachmentName: reqInfo.cancel_attachment_name || '',
+              cancelAttachmentUrl: reqInfo.cancel_attachment_url || '',
+            },
+          })
+        ).run();
+        trashId = trashInsert?.meta?.last_row_id || null;
+
         if (prevDisplayStatus === 'อนุมัติ') {
           const year = extractFiscalYear(reqInfo.start_date);
           await adjustUserLeaveQuota(env.DB, reqInfo.user_id, reqInfo.leave_type_id, year, -Number(reqInfo.total_days || 0));
@@ -4571,7 +4741,12 @@ export async function onRequest(context) {
           .bind(reqInfo.request_id).run();
       }
 
-      return jsonResponse({ success: true, message: 'ลบคำขอลางานออกจาก Cloudflare D1 เรียบร้อยแล้ว' });
+      return jsonResponse({
+        success: true,
+        movedToTrash: true,
+        trashId,
+        message: 'ย้ายคำขอลางานไปยังถังขยะแล้ว (เก็บไว้ 1 ปีก่อนลบถาวร)',
+      });
     }
 
     // -------------------------------------------------------------
@@ -5355,6 +5530,337 @@ export async function onRequest(context) {
           message: `เกิดข้อผิดพลาดในการบันทึกข้อมูลลงฐานข้อมูล D1: ${dbErr.message}`,
         }, 500);
       }
+    }
+
+    // -------------------------------------------------------------
+    // 10. ระบบถังขยะ (Trash Bin - เก็บไว้ 1 ปี / 365 วัน ก่อนลบถาวร)
+    // GET    /api/trash
+    // POST   /api/trash/:id/restore
+    // DELETE /api/trash/:id
+    // DELETE /api/trash  |  POST /api/trash/empty
+    // -------------------------------------------------------------
+    if (path === '/trash' && method === 'GET') {
+      const purgedCount = await purgeExpiredTrash(env.DB);
+      const entityTypeFilter = url.searchParams.get('entityType') || '';
+      const query = entityTypeFilter
+        ? env.DB.prepare('SELECT * FROM trash_bin WHERE entity_type = ? ORDER BY deleted_at DESC, trash_id DESC').bind(entityTypeFilter)
+        : env.DB.prepare('SELECT * FROM trash_bin ORDER BY deleted_at DESC, trash_id DESC');
+      const { results } = await query.all();
+
+      const items = (results || []).map((row) => {
+        let parsed = {};
+        try {
+          parsed = JSON.parse(row.payload_json || '{}');
+        } catch {
+          parsed = {};
+        }
+        return {
+          id: row.trash_id,
+          trashId: row.trash_id,
+          entityType: row.entity_type,
+          entityId: row.entity_id,
+          title: row.title,
+          subtitle: row.subtitle || '',
+          deletedBy: row.deleted_by || 'ผู้ดูแลระบบ',
+          deletedAt: row.deleted_at,
+          expiresAt: row.expires_at,
+          remainingDays: computeTrashRemainingDays(row.expires_at),
+          display: parsed.display || {},
+        };
+      });
+
+      return jsonResponse({
+        success: true,
+        retentionDays: 365,
+        purgedCount,
+        items,
+      });
+    }
+
+    if (path.match(/^\/trash\/(\d+)\/restore$/) && method === 'POST') {
+      await ensureTrashTable(env.DB);
+      const trashId = Number(path.match(/^\/trash\/(\d+)\/restore$/)[1]);
+      const row = await env.DB.prepare('SELECT * FROM trash_bin WHERE trash_id = ?').bind(trashId).first();
+      if (!row) {
+        return jsonResponse({ success: false, message: 'ไม่พบรายการในถังขยะ (อาจถูกลบถาวรหรือกู้คืนไปแล้ว)' }, 404);
+      }
+
+      let payload = {};
+      try {
+        payload = JSON.parse(row.payload_json || '{}');
+      } catch {
+        return jsonResponse({ success: false, message: 'ข้อมูลสำรองในถังขยะไม่สมบูรณ์ ไม่สามารถกู้คืนได้' }, 400);
+      }
+
+      if (row.entity_type === 'leave_request') {
+        const lr = payload.leaveRequest;
+        if (!lr) {
+          return jsonResponse({ success: false, message: 'ไม่พบข้อมูลคำขอลาในถังขยะ' }, 400);
+        }
+
+        // ตรวจสอบว่าผู้ใช้เจ้าของคำขอยังอยู่ในระบบหรือไม่
+        const ownerExists = await env.DB.prepare('SELECT user_id FROM users WHERE user_id = ? LIMIT 1')
+          .bind(lr.user_id).first().catch(() => null);
+        if (!ownerExists) {
+          return jsonResponse({
+            success: false,
+            message: 'ไม่สามารถกู้คืนคำขอลานี้ได้ เนื่องจากบัญชีพนักงานเจ้าของคำขอถูกลบอยู่ กรุณากู้คืนบัญชีพนักงานก่อน',
+          }, 400);
+        }
+
+        await ensureTableColumns(env.DB, 'leave_requests', SCHEMA_COLUMNS.leave_requests).catch(() => { });
+
+        // ป้องกัน request_no ชนกับรายการใหม่ที่อาจสร้างขึ้นภายหลัง
+        let restoreReqNo = lr.request_no || `LR-RES-${Date.now()}`;
+        const dupReqNo = await env.DB.prepare('SELECT request_id FROM leave_requests WHERE request_no = ? LIMIT 1')
+          .bind(restoreReqNo).first().catch(() => null);
+        if (dupReqNo) {
+          restoreReqNo = `${restoreReqNo}-R${Date.now().toString().slice(-4)}`;
+        }
+
+        const safeStatus = VALID_DB_STATUSES.has(lr.status) ? lr.status : 'pending';
+        await env.DB.prepare(`
+          INSERT INTO leave_requests (
+            request_no, user_id, leave_type_id, start_date, end_date, total_days, reason,
+            substitute_user_id, substitute_name, status, review_stage, approver_id, approved_at,
+            rejection_reason, attachment_url, attachment_name,
+            cancel_status, cancel_reason, cancel_attachment_url, cancel_attachment_name,
+            cancel_requested_at, cancel_decided_at, cancel_remark,
+            cancel_start_date, cancel_end_date, cancel_dates, cancel_days,
+            created_at, updated_at
+          )
+          VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, datetime('now', '+7 hours'))
+        `).bind(
+          restoreReqNo,
+          lr.user_id,
+          lr.leave_type_id,
+          lr.start_date,
+          lr.end_date,
+          Number(lr.total_days || 1),
+          lr.reason || '',
+          lr.substitute_user_id ?? null,
+          lr.substitute_name ?? null,
+          safeStatus,
+          lr.review_stage || 'not_submitted',
+          lr.approver_id ?? null,
+          lr.approved_at ?? null,
+          lr.rejection_reason ?? null,
+          lr.attachment_url ?? null,
+          lr.attachment_name ?? null,
+          lr.cancel_status ?? '',
+          lr.cancel_reason ?? null,
+          lr.cancel_attachment_url ?? null,
+          lr.cancel_attachment_name ?? null,
+          lr.cancel_requested_at ?? null,
+          lr.cancel_decided_at ?? null,
+          lr.cancel_remark ?? null,
+          lr.cancel_start_date ?? null,
+          lr.cancel_end_date ?? null,
+          lr.cancel_dates ?? null,
+          lr.cancel_days ?? null,
+          lr.created_at || new Date().toISOString()
+        ).run();
+
+        // คืนยอดการใช้วันลาหากคำขอเดิมเป็นสถานะอนุมัติ
+        const restoredDisplayStatus = mapDbRowToDisplayStatus(safeStatus, lr.review_stage);
+        if (restoredDisplayStatus === 'อนุมัติ') {
+          const year = extractFiscalYear(lr.start_date);
+          await adjustUserLeaveQuota(env.DB, lr.user_id, lr.leave_type_id, year, Number(lr.total_days || 0));
+        }
+
+        await env.DB.prepare('DELETE FROM trash_bin WHERE trash_id = ?').bind(trashId).run();
+        return jsonResponse({ success: true, entityType: 'leave_request', message: 'กู้คืนคำขอลางานเรียบร้อยแล้ว' });
+      }
+
+      if (row.entity_type === 'employee') {
+        const u = payload.user;
+        if (!u) {
+          return jsonResponse({ success: false, message: 'ไม่พบข้อมูลพนักงานในถังขยะ' }, 400);
+        }
+
+        await ensureTableColumns(env.DB, 'users', SCHEMA_COLUMNS.users).catch(() => { });
+        await ensureTableColumns(env.DB, 'leave_requests', SCHEMA_COLUMNS.leave_requests).catch(() => { });
+
+        // ตรวจสอบว่าอีเมลหรือรหัสพนักงานซ้ำกับที่มีอยู่แล้วหรือไม่
+        const conflict = await env.DB.prepare(
+          'SELECT user_id, email, employee_code FROM users WHERE LOWER(email) = LOWER(?) OR employee_code = ? LIMIT 1'
+        ).bind(u.email || '', u.employee_code || '').first().catch(() => null);
+        if (conflict) {
+          return jsonResponse({
+            success: false,
+            message: `ไม่สามารถกู้คืนได้ เนื่องจากอีเมล (${u.email}) หรือรหัสพนักงาน (${u.employee_code}) มีใช้งานอยู่ในระบบแล้ว`,
+          }, 409);
+        }
+
+        // ตรวจสอบว่า user_id เดิมยังว่างอยู่หรือไม่ เพื่อรักษาความเชื่อมโยงเดิม
+        const idOccupied = u.user_id
+          ? await env.DB.prepare('SELECT user_id FROM users WHERE user_id = ? LIMIT 1').bind(u.user_id).first().catch(() => null)
+          : true;
+
+        let restoredUserId;
+        if (!idOccupied && u.user_id) {
+          await env.DB.prepare(`
+            INSERT INTO users (
+              user_id, employee_code, email, password_hash, prefix, first_name, last_name,
+              prefix_en, first_name_en, last_name_en, english_name, gender, employment_type,
+              hire_date, years_of_service, phone, department_id, role_id, position, avatar_url,
+              is_active, created_at, updated_at
+            )
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, ?, datetime('now', '+7 hours'))
+          `).bind(
+            u.user_id,
+            u.employee_code,
+            u.email,
+            u.password_hash || 'restored',
+            u.prefix ?? null,
+            u.first_name || '',
+            u.last_name || '',
+            u.prefix_en ?? null,
+            u.first_name_en ?? null,
+            u.last_name_en ?? null,
+            u.english_name ?? null,
+            u.gender || 'หญิง',
+            u.employment_type || 'ข้าราชการ',
+            u.hire_date ?? null,
+            Number(u.years_of_service ?? 0),
+            u.phone ?? null,
+            u.department_id ?? null,
+            u.role_id || 4,
+            u.position ?? null,
+            u.avatar_url ?? null,
+            u.created_at || new Date().toISOString()
+          ).run();
+          restoredUserId = u.user_id;
+        } else {
+          const insUser = await env.DB.prepare(`
+            INSERT INTO users (
+              employee_code, email, password_hash, prefix, first_name, last_name,
+              prefix_en, first_name_en, last_name_en, english_name, gender, employment_type,
+              hire_date, years_of_service, phone, department_id, role_id, position, avatar_url,
+              is_active, created_at, updated_at
+            )
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, ?, datetime('now', '+7 hours'))
+          `).bind(
+            u.employee_code,
+            u.email,
+            u.password_hash || 'restored',
+            u.prefix ?? null,
+            u.first_name || '',
+            u.last_name || '',
+            u.prefix_en ?? null,
+            u.first_name_en ?? null,
+            u.last_name_en ?? null,
+            u.english_name ?? null,
+            u.gender || 'หญิง',
+            u.employment_type || 'ข้าราชการ',
+            u.hire_date ?? null,
+            Number(u.years_of_service ?? 0),
+            u.phone ?? null,
+            u.department_id ?? null,
+            u.role_id || 4,
+            u.position ?? null,
+            u.avatar_url ?? null,
+            u.created_at || new Date().toISOString()
+          ).run();
+          restoredUserId = insUser?.meta?.last_row_id;
+        }
+
+        // กู้คืนโควตาวันลา
+        for (const q of (payload.quotas || [])) {
+          await env.DB.prepare(`
+            INSERT OR REPLACE INTO employee_leave_quotas (
+              user_id, leave_type_id, fiscal_year, total_quota, carry_over_days,
+              used_days, pending_days, remaining_days, updated_at
+            )
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, datetime('now', '+7 hours'))
+          `).bind(
+            restoredUserId,
+            q.leave_type_id,
+            q.fiscal_year,
+            Number(q.total_quota ?? 0),
+            Number(q.carry_over_days ?? 0),
+            Number(q.used_days ?? 0),
+            Number(q.pending_days ?? 0),
+            Number(q.remaining_days ?? 0)
+          ).run().catch(() => { });
+        }
+
+        // กู้คืนประวัติการลาของพนักงาน
+        for (const lr of (payload.leaveRequests || [])) {
+          let restoreReqNo = lr.request_no || `LR-RES-${Date.now()}-${Math.floor(Math.random() * 1000)}`;
+          const dupReq = await env.DB.prepare('SELECT request_id FROM leave_requests WHERE request_no = ? LIMIT 1')
+            .bind(restoreReqNo).first().catch(() => null);
+          if (dupReq) {
+            restoreReqNo = `${restoreReqNo}-R${Date.now().toString().slice(-4)}`;
+          }
+          const safeStatus = VALID_DB_STATUSES.has(lr.status) ? lr.status : 'pending';
+          await env.DB.prepare(`
+            INSERT INTO leave_requests (
+              request_no, user_id, leave_type_id, start_date, end_date, total_days, reason,
+              substitute_user_id, substitute_name, status, review_stage, approver_id, approved_at,
+              rejection_reason, attachment_url, attachment_name,
+              cancel_status, cancel_reason, cancel_attachment_url, cancel_attachment_name,
+              cancel_requested_at, cancel_decided_at, cancel_remark,
+              cancel_start_date, cancel_end_date, cancel_dates, cancel_days,
+              created_at, updated_at
+            )
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, datetime('now', '+7 hours'))
+          `).bind(
+            restoreReqNo,
+            restoredUserId,
+            lr.leave_type_id,
+            lr.start_date,
+            lr.end_date,
+            Number(lr.total_days || 1),
+            lr.reason || '',
+            lr.substitute_user_id ?? null,
+            lr.substitute_name ?? null,
+            safeStatus,
+            lr.review_stage || 'not_submitted',
+            lr.approver_id ?? null,
+            lr.approved_at ?? null,
+            lr.rejection_reason ?? null,
+            lr.attachment_url ?? null,
+            lr.attachment_name ?? null,
+            lr.cancel_status ?? '',
+            lr.cancel_reason ?? null,
+            lr.cancel_attachment_url ?? null,
+            lr.cancel_attachment_name ?? null,
+            lr.cancel_requested_at ?? null,
+            lr.cancel_decided_at ?? null,
+            lr.cancel_remark ?? null,
+            lr.cancel_start_date ?? null,
+            lr.cancel_end_date ?? null,
+            lr.cancel_dates ?? null,
+            lr.cancel_days ?? null,
+            lr.created_at || new Date().toISOString()
+          ).run().catch(() => { });
+        }
+
+        await env.DB.prepare('DELETE FROM trash_bin WHERE trash_id = ?').bind(trashId).run();
+        return jsonResponse({ success: true, entityType: 'employee', message: 'กู้คืนข้อมูลพนักงานและประวัติการลาเรียบร้อยแล้ว' });
+      }
+
+      return jsonResponse({ success: false, message: 'ไม่รองรับประเภทข้อมูลนี้' }, 400);
+    }
+
+    if (path.match(/^\/trash\/(\d+)$/) && method === 'DELETE') {
+      await ensureTrashTable(env.DB);
+      const trashId = Number(path.match(/^\/trash\/(\d+)$/)[1]);
+      await env.DB.prepare('DELETE FROM trash_bin WHERE trash_id = ?').bind(trashId).run();
+      return jsonResponse({ success: true, message: 'ลบข้อมูลออกจากถังขยะถาวรแล้ว' });
+    }
+
+    if ((path === '/trash' && method === 'DELETE') || (path === '/trash/empty' && method === 'POST')) {
+      await ensureTrashTable(env.DB);
+      const body = method === 'POST' ? await request.json().catch(() => ({})) : {};
+      const entityType = body.entityType || url.searchParams.get('entityType') || '';
+      if (entityType) {
+        await env.DB.prepare('DELETE FROM trash_bin WHERE entity_type = ?').bind(entityType).run();
+      } else {
+        await env.DB.prepare('DELETE FROM trash_bin').run();
+      }
+      return jsonResponse({ success: true, message: 'ล้างข้อมูลในถังขยะถาวรเรียบร้อยแล้ว' });
     }
 
     // หากไม่ตรงกับเส้นทางใดๆ

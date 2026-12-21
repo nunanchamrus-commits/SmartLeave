@@ -19,6 +19,7 @@ import {
   CalendarDays,
   PanelLeftClose,
   MessageSquare,
+  Trash2,
 } from 'lucide-react';
 import { useLeave } from '../context/LeaveContext';
 
@@ -28,6 +29,7 @@ export default function Sidebar({ mobileOpen, setMobileOpen, desktopOpen = true,
     setActiveTab,
     currentUser,
     leaveRequests,
+    trashItems,
     setIsRequestModalOpen,
     logout,
     isAdmin,
@@ -71,6 +73,12 @@ export default function Sidebar({ mobileOpen, setMobileOpen, desktopOpen = true,
     { id: 'reports', label: 'รายงานสถิติการลา', icon: BarChart3 },
     { id: 'pdf-layout', label: 'ตั้งค่าฟอร์ม PDF', icon: FileSliders },
     { id: 'line-oa', label: 'แจ้งเตือน LINE OA', icon: MessageSquare },
+    {
+      id: 'trash',
+      label: 'ถังขยะ',
+      icon: Trash2,
+      badge: (trashItems || []).length > 0 ? (trashItems || []).length : null,
+    },
   ];
 
   const navItems = isAdmin ? adminNavItems : userNavItems;

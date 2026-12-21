@@ -17,6 +17,8 @@ import {
 import { downloadCancelLeaveSlipPdf } from '../../utils/exportPdf';
 import { useLeave } from '../../context/LeaveContext';
 import EmptyState from '../EmptyState';
+import AttachmentPreviewModal from '../AttachmentPreviewModal';
+import { downloadAttachment } from '../../utils/attachmentViewer';
 
 export default function AdminCancelApprovalsView() {
   const {
@@ -99,17 +101,7 @@ export default function AdminCancelApprovalsView() {
   };
 
   const handleDownloadAttachment = (url, name) => {
-    if (!url) return;
-    const link = document.createElement('a');
-    link.href = url;
-    link.download = name || 'cancel-leave-document';
-    document.body.appendChild(link);
-    link.click();
-    document.body.removeChild(link);
-  };
-
-  const isImageUrl = (url = '', name = '') => {
-    return url.startsWith('data:image/') || /\.(png|jpe?g|gif|webp)$/i.test(name);
+    downloadAttachment(url, name || 'cancel-leave-document');
   };
 
   return (
@@ -584,50 +576,12 @@ export default function AdminCancelApprovalsView() {
       )}
 
       {/* Document Preview Modal */}
-      {previewDoc && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-2.5 sm:p-4 bg-slate-900/70 backdrop-blur-sm">
-          <div className="bg-white rounded-2xl sm:rounded-3xl max-w-3xl w-full shadow-2xl border border-slate-200 overflow-hidden flex flex-col max-h-[92dvh] sm:max-h-[90vh]">
-            <div className="px-6 py-4 bg-[#2E6F4E] text-white flex items-center justify-between">
-              <div className="flex items-center space-x-2 truncate">
-                <Paperclip className="w-4 h-4 text-emerald-300 flex-shrink-0" />
-                <h4 className="font-bold text-sm sm:text-base truncate">{previewDoc.name}</h4>
-              </div>
-              <div className="flex items-center space-x-2">
-                <button
-                  type="button"
-                  onClick={() => handleDownloadAttachment(previewDoc.url, previewDoc.name)}
-                  className="px-3 py-1.5 rounded-xl bg-white/15 hover:bg-white/25 text-white text-xs font-semibold flex items-center space-x-1 transition-colors"
-                >
-                  <Download className="w-3.5 h-3.5" />
-                  <span>ดาวน์โหลด</span>
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setPreviewDoc(null)}
-                  className="p-1.5 rounded-full hover:bg-white/15 transition-colors"
-                >
-                  <X className="w-5 h-5" />
-                </button>
-              </div>
-            </div>
-            <div className="p-4 bg-slate-100 flex-1 overflow-auto flex items-center justify-center min-h-[400px]">
-              {isImageUrl(previewDoc.url, previewDoc.name) ? (
-                <img
-                  src={previewDoc.url}
-                  alt={previewDoc.name}
-                  className="max-w-full max-h-[72vh] rounded-xl shadow-md object-contain"
-                />
-              ) : (
-                <iframe
-                  src={previewDoc.url}
-                  title={previewDoc.name}
-                  className="w-full h-[72vh] rounded-xl border border-slate-200 bg-white"
-                />
-              )}
-            </div>
-          </div>
-        </div>
-      )}
+      <AttachmentPreviewModal
+        isOpen={Boolean(previewDoc)}
+        url={previewDoc?.url}
+        name={previewDoc?.name}
+        onClose={() => setPreviewDoc(null)}
+      />
     </div>
   );
 }

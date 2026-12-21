@@ -2292,7 +2292,7 @@ export function LeaveProvider({ children }) {
     let apiError = null;
     try {
       if (api && api.deleteLeaveRequest) {
-        await api.deleteLeaveRequest(requestId);
+        await api.deleteLeaveRequest(requestId, currentUserRef.current?.name || '');
         apiSynced = true;
       }
     } catch (e) {
@@ -2313,9 +2313,12 @@ export function LeaveProvider({ children }) {
 
     if (apiSynced) {
       await fetchLiveDatabaseData({ silent: true });
+      fetchTrashItems({ silent: true });
+    } else if (target) {
+      pushLocalTrashItem('leave_request', target);
     }
 
-    showToast('ลบคำขอลางานเรียบร้อยแล้ว', 'success');
+    showToast('ย้ายคำขอลางานไปยังถังขยะแล้ว (เก็บไว้ 1 ปีก่อนลบถาวร)', 'success');
   };
 
   // Add Employee (Admin)
@@ -2501,15 +2504,18 @@ export function LeaveProvider({ children }) {
   // Delete Employee (Admin)
   const deleteEmployee = async (empId) => {
     mutationEpochRef.current += 1;
+    const targetEmp = employeesRef.current.find((emp) => emp.id === empId || emp.employeeId === empId);
     const updated = employeesRef.current.filter((emp) => emp.id !== empId && emp.employeeId !== empId);
     setEmployees(updated);
     employeesRef.current = updated;
 
     pendingMutationRef.current += 1;
+    let apiSynced = false;
     let apiError = null;
     try {
       if (api && api.deleteEmployee) {
-        await api.deleteEmployee(empId);
+        await api.deleteEmployee(empId, currentUserRef.current?.name || '');
+        apiSynced = true;
       }
     } catch (e) {
       apiError = e;
@@ -2524,8 +2530,228 @@ export function LeaveProvider({ children }) {
       return;
     }
 
-    showToast('ลบพนักงานออกจากระบบเรียบร้อยแล้ว', 'success');
+    if (apiSynced) {
+      await fetchLiveDatabaseData({ silent: true });
+      fetchTrashItems({ silent: true });
+    } else if (targetEmp) {
+      pushLocalTrashItem('employee', targetEmp);
+    }
+
+    showToast('ย้ายข้อมูลพนักงานไปยังถังขยะแล้ว (เก็บไว้ 1 ปีก่อนลบถาวร)', 'success');
   };
+
+  // =========================================================================
+  // ระบบถังขยะ (Trash Bin - เก็บไว้ 1 ปี / 365 วัน ก่อนลบถาวร)
+  // =========================================================================
+  const TRASH_LOCAL_KEY = 'smartleave_trash_bin_v1';
+
+  const loadLocalTrash = () => {
+    try {
+      const raw = localStorage.getItem(TRASH_LOCAL_KEY);
+      const parsed = raw ? JSON.parse(raw) : [];
+      if (!Array.isArray(parsed)) return [];
+      const nowMs = Date.now();
+      const valid = parsed
+        .filter((item) => {
+          const expMs = Date.parse(item.expiresAt || '');
+          return !Number.isFinite(expMs) || expMs > nowMs;
+        })
+        .map((item) => {
+          const expMs = Date.parse(item.expiresAt || '');
+          const remainingDays = Number.isFinite(expMs)
+            ? Math.max(0, Math.ceil((expMs - nowMs) / (1000 * 60 * 60 * 24)))
+            : 365;
+          return { ...item, remainingDays };
+        });
+      if (valid.length !== parsed.length) {
+        localStorage.setItem(TRASH_LOCAL_KEY, JSON.stringify(valid));
+      }
+      return valid;
+    } catch {
+      return [];
+    }
+  };
+
+  const [trashItems, setTrashItems] = useState(() => loadLocalTrash());
+  const [isLoadingTrash, setIsLoadingTrash] = useState(false);
+
+  const saveLocalTrash = (items) => {
+    try {
+      localStorage.setItem(TRASH_LOCAL_KEY, JSON.stringify(items));
+    } catch {
+      // ignore storage quota error
+    }
+  };
+
+  const pushLocalTrashItem = (entityType, record) => {
+    const now = new Date();
+    const expires = new Date(now.getTime() + 365 * 24 * 60 * 60 * 1000);
+    const entry =
+      entityType === 'leave_request'
+        ? {
+            id: `local-${Date.now()}`,
+            trashId: `local-${Date.now()}`,
+            entityType: 'leave_request',
+            entityId: String(record.id),
+            title: `${record.type || 'คำขอลางาน'} — ${record.employeeName || ''}`,
+            subtitle: `${record.dateRange || ''} (${record.days || 1} วัน) • สถานะ: ${record.status || ''}`,
+            deletedBy: currentUserRef.current?.name || 'ผู้ดูแลระบบ',
+            deletedAt: now.toISOString(),
+            expiresAt: expires.toISOString(),
+            remainingDays: 365,
+            display: {
+              employeeName: record.employeeName || '',
+              department: record.department || '',
+              type: record.type || '',
+              dateRange: record.dateRange || '',
+              days: record.days || 1,
+              reason: record.reason || '',
+              status: record.status || '',
+              attachmentName: record.attachmentName || record.attachment || '',
+              attachmentUrl: record.attachmentUrl || '',
+              cancelAttachmentName: record.cancelAttachmentName || '',
+              cancelAttachmentUrl: record.cancelAttachmentUrl || '',
+            },
+            __localRecord: record,
+          }
+        : {
+            id: `local-${Date.now()}`,
+            trashId: `local-${Date.now()}`,
+            entityType: 'employee',
+            entityId: String(record.id || record.employeeId),
+            title: record.name || record.employeeId || 'พนักงาน',
+            subtitle: [record.employeeId, record.email, record.department].filter(Boolean).join(' • '),
+            deletedBy: currentUserRef.current?.name || 'ผู้ดูแลระบบ',
+            deletedAt: now.toISOString(),
+            expiresAt: expires.toISOString(),
+            remainingDays: 365,
+            display: {
+              employeeName: record.name || '',
+              employeeCode: record.employeeId || '',
+              email: record.email || '',
+              department: record.department || '',
+              position: record.title || record.position || '',
+            },
+            __localRecord: record,
+          };
+
+    setTrashItems((prev) => {
+      const next = [entry, ...prev];
+      saveLocalTrash(next);
+      return next;
+    });
+  };
+
+  const fetchTrashItems = async ({ silent = false } = {}) => {
+    if (!silent) setIsLoadingTrash(true);
+    try {
+      const res = await api.getTrashItems();
+      if (res && Array.isArray(res.items)) {
+        setTrashItems(res.items);
+        return res.items;
+      }
+    } catch (e) {
+      if (!isDbConnectedRef.current) {
+        const local = loadLocalTrash();
+        setTrashItems(local);
+        return local;
+      }
+      if (!silent) {
+        showToast(`ไม่สามารถโหลดข้อมูลถังขยะได้ (${e.message || 'Server error'})`, 'error');
+      }
+    } finally {
+      if (!silent) setIsLoadingTrash(false);
+    }
+    return trashItems;
+  };
+
+  const restoreTrashItem = async (trashId) => {
+    const targetItem = trashItems.find((item) => String(item.id) === String(trashId));
+    try {
+      if (api && api.restoreTrashItem && !String(trashId).startsWith('local-')) {
+        const res = await api.restoreTrashItem(trashId);
+        if (res && res.success === false) {
+          showToast(res.message || 'ไม่สามารถกู้คืนข้อมูลได้', 'error');
+          return false;
+        }
+        setTrashItems((prev) => prev.filter((item) => String(item.id) !== String(trashId)));
+        await fetchLiveDatabaseData({ resetBaseline: true, silent: true });
+        showToast(res?.message || 'กู้คืนข้อมูลเรียบร้อยแล้ว', 'success');
+        return true;
+      }
+    } catch (e) {
+      if (isDbConnectedRef.current) {
+        showToast(e.message || 'ไม่สามารถกู้คืนข้อมูลได้', 'error');
+        return false;
+      }
+    }
+
+    // Local fallback restore
+    if (targetItem?.__localRecord) {
+      if (targetItem.entityType === 'leave_request') {
+        const nextLeaves = [targetItem.__localRecord, ...leaveRequestsRef.current];
+        setLeaveRequests(nextLeaves);
+        leaveRequestsRef.current = nextLeaves;
+      } else if (targetItem.entityType === 'employee') {
+        const nextEmps = [...employeesRef.current, targetItem.__localRecord];
+        setEmployees(nextEmps);
+        employeesRef.current = nextEmps;
+      }
+    }
+    setTrashItems((prev) => {
+      const next = prev.filter((item) => String(item.id) !== String(trashId));
+      saveLocalTrash(next);
+      return next;
+    });
+    showToast('กู้คืนข้อมูลเรียบร้อยแล้ว', 'success');
+    return true;
+  };
+
+  const permanentDeleteTrashItem = async (trashId) => {
+    try {
+      if (api && api.permanentDeleteTrashItem && !String(trashId).startsWith('local-')) {
+        await api.permanentDeleteTrashItem(trashId);
+      }
+    } catch (e) {
+      if (isDbConnectedRef.current) {
+        showToast(`ไม่สามารถลบถาวรได้ (${e.message || 'Server error'})`, 'error');
+        return false;
+      }
+    }
+    setTrashItems((prev) => {
+      const next = prev.filter((item) => String(item.id) !== String(trashId));
+      saveLocalTrash(next);
+      return next;
+    });
+    showToast('ลบข้อมูลออกจากถังขยะถาวรแล้ว', 'success');
+    return true;
+  };
+
+  const emptyTrash = async (entityType = '') => {
+    try {
+      if (api && api.emptyTrash) {
+        await api.emptyTrash(entityType);
+      }
+    } catch (e) {
+      if (isDbConnectedRef.current) {
+        showToast(`ไม่สามารถล้างถังขยะได้ (${e.message || 'Server error'})`, 'error');
+        return false;
+      }
+    }
+    setTrashItems((prev) => {
+      const next = entityType ? prev.filter((item) => item.entityType !== entityType) : [];
+      saveLocalTrash(next);
+      return next;
+    });
+    showToast('ล้างข้อมูลในถังขยะถาวรเรียบร้อยแล้ว', 'success');
+    return true;
+  };
+
+  useEffect(() => {
+    if (isAuthenticated && isAdmin) {
+      fetchTrashItems({ silent: true });
+    }
+  }, [isAuthenticated, isAdmin]);
 
   // Approve a request
   const approveLeaveRequest = async (requestId, approverNote = 'อนุมัติเรียบร้อย') => {
@@ -3441,6 +3667,12 @@ export function LeaveProvider({ children }) {
         clearCustomHolidays,
         isDbConnected,
         fetchLiveDatabaseData,
+        trashItems,
+        isLoadingTrash,
+        fetchTrashItems,
+        restoreTrashItem,
+        permanentDeleteTrashItem,
+        emptyTrash,
         toast,
         showToast,
       }}
