@@ -1210,6 +1210,7 @@ export function LeaveProvider({ children }) {
       statuses: new Map(),
       seeded: false,
     };
+    if (!isAuthenticated) return;
     fetchLiveDatabaseData({ resetBaseline: true, silent: true });
   }, [isAuthenticated, currentUser?.email, currentUser?.employeeId, currentUser?.role]);
 
@@ -3014,7 +3015,7 @@ export function LeaveProvider({ children }) {
     const cleanInput = trimmedInput.replace(/^(mr\.|mrs\.|ms\.|miss)\s+/i, '').replace(/\s+/g, ' ').toLowerCase();
 
     // Helper: ดำเนินการเข้าสู่ระบบและบันทึก State
-    const completeLogin = (user) => {
+    const completeLogin = (user, serverToken = null) => {
       const actualRole = user.role || (user.employeeId === 'ADM-001' ? 'admin' : (user.employeeId === 'MGR-002' ? 'approver' : 'employee'));
       const dbUser = {
         ...user,
@@ -3028,7 +3029,8 @@ export function LeaveProvider({ children }) {
         Boolean(dbUser.pdpaAccepted || dbUser.pdpa_accepted);
 
       const numericId = dbUser.raw_id || (dbUser.id ? String(dbUser.id).replace(/^usr-/, '') : '1');
-      localStorage.setItem('smartleave_token', `token-${numericId}-${Date.now()}`);
+      const finalToken = serverToken || localStorage.getItem('smartleave_token') || `token-${numericId}-${Date.now()}`;
+      localStorage.setItem('smartleave_token', finalToken);
 
       setCurrentUser(dbUser);
       setIsAuthenticated(true);
@@ -3054,7 +3056,7 @@ export function LeaveProvider({ children }) {
           if (res.token) {
             localStorage.setItem('smartleave_token', res.token);
           }
-          return completeLogin(res.user);
+          return completeLogin(res.user, res.token);
         }
       }
     } catch (apiErr) {

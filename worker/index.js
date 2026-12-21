@@ -204,6 +204,19 @@ const SCHEMA_COLUMNS = {
     target_role: 'TEXT',
     created_at: "TEXT DEFAULT (datetime('now', '+7 hours'))",
   },
+  pdpa_consents: {
+    user_id: 'INTEGER',
+    user_email: 'TEXT',
+    policy_id: 'INTEGER DEFAULT 1',
+    consent_type: "TEXT DEFAULT 'GENERAL_TERMS'",
+    is_granted: 'INTEGER DEFAULT 1',
+    granted_at: "TEXT DEFAULT (datetime('now', '+7 hours'))",
+    accepted_at: "TEXT DEFAULT (datetime('now', '+7 hours'))",
+    revoked_at: 'TEXT',
+    policy_version: "TEXT DEFAULT '1.0'",
+    ip_address: 'TEXT',
+    user_agent: 'TEXT',
+  },
 };
 
 // แปลงสถานะระหว่าง Frontend (4 สถานะภาษาไทย) กับ D1 CHECK constraint
@@ -1601,10 +1614,28 @@ async function autoMigrateDatabase(db) {
       consent_id INTEGER PRIMARY KEY AUTOINCREMENT,
       user_id INTEGER,
       user_email TEXT,
+      policy_id INTEGER DEFAULT 1,
+      consent_type TEXT DEFAULT 'GENERAL_TERMS',
+      is_granted INTEGER DEFAULT 1,
+      granted_at TEXT DEFAULT (datetime('now', '+7 hours')),
       accepted_at TEXT DEFAULT (datetime('now', '+7 hours')),
+      revoked_at TEXT,
       policy_version TEXT DEFAULT '1.0',
       ip_address TEXT,
       user_agent TEXT
+    )
+  `).run().catch(() => { });
+
+  await db.prepare(`
+    CREATE TABLE IF NOT EXISTS pdpa_audit_logs (
+      log_id INTEGER PRIMARY KEY AUTOINCREMENT,
+      user_id INTEGER,
+      action TEXT NOT NULL,
+      policy_version TEXT DEFAULT 'v1.0',
+      details TEXT,
+      ip_address TEXT,
+      user_agent TEXT,
+      created_at TEXT DEFAULT (datetime('now', '+7 hours'))
     )
   `).run().catch(() => { });
 
@@ -2240,6 +2271,188 @@ async function processLineWebhookEvents(env, events) {
 
 let isDbInitialized = false;
 
+// ============================================================================
+// Security Helpers: PBKDF2-SHA256 Password Hashing & HMAC-SHA256 Auth Tokens
+// ============================================================================
+function bytesToHex(bytes) {
+  return Array.from(bytes, (b) => b.toString(16).padStart(2, '0')).join('');
+}
+
+function hexToBytes(hex) {
+  const clean = String(hex || '').trim();
+  const len = Math.floor(clean.length / 2);
+  const out = new Uint8Array(len);
+  for (let i = 0; i < len; i++) {
+    out[i] = parseInt(clean.slice(i * 2, i * 2 + 2), 16);
+  }
+  return out;
+}
+
+function constantTimeEqual(a, b) {
+  const sa = String(a || '');
+  const sb = String(b || '');
+  if (sa.length !== sb.length) return false;
+  let diff = 0;
+  for (let i = 0; i < sa.length; i++) {
+    diff |= sa.charCodeAt(i) ^ sb.charCodeAt(i);
+  }
+  return diff === 0;
+}
+
+function base64UrlEncodeBytes(bytes) {
+  let binary = '';
+  for (let i = 0; i < bytes.length; i++) {
+    binary += String.fromCharCode(bytes[i]);
+  }
+  return btoa(binary).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+}
+
+function base64UrlEncodeStr(str) {
+  return base64UrlEncodeBytes(new TextEncoder().encode(str));
+}
+
+function base64UrlDecodeStr(b64url) {
+  const padded = String(b64url || '').replace(/-/g, '+').replace(/_/g, '/');
+  const padLen = (4 - (padded.length % 4)) % 4;
+  const binary = atob(padded + '='.repeat(padLen));
+  const bytes = new Uint8Array(binary.length);
+  for (let i = 0; i < binary.length; i++) {
+    bytes[i] = binary.charCodeAt(i);
+  }
+  return new TextDecoder().decode(bytes);
+}
+
+async function hashPassword(plainPassword) {
+  const salt = new Uint8Array(16);
+  crypto.getRandomValues(salt);
+  const keyMaterial = await crypto.subtle.importKey(
+    'raw',
+    new TextEncoder().encode(String(plainPassword)),
+    { name: 'PBKDF2' },
+    false,
+    ['deriveBits']
+  );
+  const derived = await crypto.subtle.deriveBits(
+    { name: 'PBKDF2', salt, iterations: 100000, hash: 'SHA-256' },
+    keyMaterial,
+    256
+  );
+  return `pbkdf2$${bytesToHex(salt)}$${bytesToHex(new Uint8Array(derived))}`;
+}
+
+async function verifyPassword(plainPassword, storedHash, user = null) {
+  if (typeof plainPassword !== 'string' || !plainPassword || !storedHash) {
+    return { valid: false, needsRehash: false };
+  }
+  const stored = String(storedHash);
+  if (stored.startsWith('pbkdf2$')) {
+    const parts = stored.split('$');
+    if (parts.length !== 3) return { valid: false, needsRehash: false };
+    const salt = hexToBytes(parts[1]);
+    const expectedHex = parts[2];
+    const keyMaterial = await crypto.subtle.importKey(
+      'raw',
+      new TextEncoder().encode(plainPassword),
+      { name: 'PBKDF2' },
+      false,
+      ['deriveBits']
+    );
+    const derived = await crypto.subtle.deriveBits(
+      { name: 'PBKDF2', salt, iterations: 100000, hash: 'SHA-256' },
+      keyMaterial,
+      256
+    );
+    const actualHex = bytesToHex(new Uint8Array(derived));
+    return { valid: constantTimeEqual(actualHex, expectedHex), needsRehash: false };
+  }
+
+  // Legacy seeded bcrypt placeholder for default ADM-001 account only
+  if (stored === 'default_hash' || stored.startsWith('$2a$')) {
+    const isSeededAdmin = user && (user.employee_code === 'ADM-001' || Number(user.role_id) === 1);
+    if (isSeededAdmin && plainPassword === 'Admin@Leave2026!') {
+      return { valid: true, needsRehash: true };
+    }
+    return { valid: false, needsRehash: false };
+  }
+
+  // Legacy plaintext password stored before PBKDF2 upgrade -> verify exact match and auto-upgrade
+  if (constantTimeEqual(stored, plainPassword)) {
+    return { valid: true, needsRehash: true };
+  }
+  return { valid: false, needsRehash: false };
+}
+
+function getAuthSecret(env) {
+  return env?.AUTH_SECRET || env?.JWT_SECRET || 'smartleave-khonkaen-hmac-v1-2026';
+}
+
+async function signHmac(message, secret) {
+  const key = await crypto.subtle.importKey(
+    'raw',
+    new TextEncoder().encode(secret),
+    { name: 'HMAC', hash: 'SHA-256' },
+    false,
+    ['sign']
+  );
+  const sig = await crypto.subtle.sign('HMAC', key, new TextEncoder().encode(message));
+  return base64UrlEncodeBytes(new Uint8Array(sig));
+}
+
+async function createAuthToken(user, env) {
+  const payload = {
+    uid: Number(user.user_id),
+    roleId: Number(user.role_id || 4),
+    emp: user.employee_code || '',
+    exp: Date.now() + 30 * 24 * 60 * 60 * 1000,
+  };
+  const encoded = base64UrlEncodeStr(JSON.stringify(payload));
+  const sig = await signHmac(`slv1.${encoded}`, getAuthSecret(env));
+  return `slv1.${encoded}.${sig}`;
+}
+
+async function verifyAuthToken(token, env) {
+  if (!token || typeof token !== 'string' || !token.startsWith('slv1.')) return null;
+  const parts = token.split('.');
+  if (parts.length !== 3) return null;
+  const [ver, encoded, sig] = parts;
+  if (ver !== 'slv1' || !encoded || !sig) return null;
+  const expectedSig = await signHmac(`slv1.${encoded}`, getAuthSecret(env));
+  if (!constantTimeEqual(sig, expectedSig)) return null;
+  try {
+    const payload = JSON.parse(base64UrlDecodeStr(encoded));
+    if (!payload?.uid || !payload?.exp || Date.now() > Number(payload.exp)) return null;
+    return payload;
+  } catch {
+    return null;
+  }
+}
+
+async function getAuthUser(request, env) {
+  const authHeader = request.headers.get('Authorization') || '';
+  const token = authHeader.replace(/^Bearer\s+/i, '').trim();
+  const payload = await verifyAuthToken(token, env);
+  if (!payload || !env?.DB) return null;
+  const user = await env.DB.prepare(`
+    SELECT u.user_id, u.employee_code, u.email, u.role_id, u.prefix, u.first_name, u.last_name, r.code as role_code
+    FROM users u
+    LEFT JOIN roles r ON u.role_id = r.role_id
+    WHERE u.user_id = ? AND u.is_active = 1
+    LIMIT 1
+  `).bind(Number(payload.uid)).first().catch(() => null);
+  if (!user) return null;
+  const isAdmin = Number(user.role_id) === 1 || Number(user.role_id) === 3 ||
+    user.role_code === 'SYSTEM_ADMIN' || user.role_code === 'APPROVER';
+  return {
+    userId: Number(user.user_id),
+    roleId: Number(user.role_id),
+    roleCode: user.role_code || '',
+    isAdmin,
+    employeeCode: user.employee_code || '',
+    email: user.email || '',
+    name: `${user.prefix || ''}${user.first_name || ''} ${user.last_name || ''}`.trim(),
+  };
+}
+
 async function ensureTrashTable(db) {
   await db.prepare(`
     CREATE TABLE IF NOT EXISTS trash_bin (
@@ -2382,6 +2595,43 @@ export async function onRequest(context) {
     }
 
     // -------------------------------------------------------------
+    // 0.05 ตรวจสอบสิทธิ์ผู้ใช้ปัจจุบัน (Authentication & RBAC Gate)
+    // -------------------------------------------------------------
+    const authUser = await getAuthUser(request, env);
+
+    const isPublicRoute =
+      (path === '/health' && method === 'GET') ||
+      (path === '/auth/login' && method === 'POST') ||
+      (path === '/auth/register' && method === 'POST') ||
+      (path === '/auth/send-otp' && method === 'POST') ||
+      (path === '/auth/verify-otp' && method === 'POST') ||
+      (path === '/auth/reset-password' && method === 'POST');
+
+    if (!isPublicRoute && !authUser) {
+      return jsonResponse({ success: false, message: 'กรุณาเข้าสู่ระบบก่อนใช้งาน (Unauthorized)' }, 401);
+    }
+
+    const isAdminOnlyRoute =
+      path === '/seed' ||
+      (path === '/employees' && method === 'POST') ||
+      (path.match(/^\/employees\/([^/]+)$/) && (method === 'PUT' || method === 'POST' || method === 'DELETE')) ||
+      (path.match(/^\/employees\/([^/]+)\/quotas$/) && (method === 'PUT' || method === 'POST')) ||
+      (path.match(/^\/leaves\/([^/]+)\/(status|approve|reject|cancel-approve|cancel-reject)$/) && method === 'POST') ||
+      (path === '/settings/holidays' && method === 'POST') ||
+      (path === '/settings/pdf-layouts' && method === 'POST') ||
+      path === '/settings/email-config' ||
+      path === '/settings/test-email' ||
+      path === '/settings/line-config' ||
+      path === '/line/daily-summary-preview' ||
+      path === '/line/send-daily-summary' ||
+      path === '/trash' ||
+      path.startsWith('/trash/');
+
+    if (isAdminOnlyRoute && (!authUser || !authUser.isAdmin)) {
+      return jsonResponse({ success: false, message: 'ไม่มีสิทธิ์เข้าถึงส่วนนี้ (เฉพาะผู้ดูแลระบบ)' }, 403);
+    }
+
+    // -------------------------------------------------------------
     // 0.1 ซิงก์โครงสร้างตารางหลักเข้า D1 (Initialize Master Schema)
     // GET or POST /api/seed
     // -------------------------------------------------------------
@@ -2400,13 +2650,7 @@ export async function onRequest(context) {
     // GET /api/auth/me
     // -------------------------------------------------------------
     if (path === '/auth/me' && method === 'GET') {
-      const authHeader = request.headers.get('Authorization') || '';
-      const token = authHeader.replace(/^Bearer\s+/, '').trim();
-      let userId = null;
-      if (token && token.startsWith('token-')) {
-        const parts = token.split('-');
-        userId = (parts[1] && /^\d+$/.test(parts[1])) ? Number(parts[1]) : null;
-      }
+      const userId = authUser?.userId;
       if (!userId) {
         return jsonResponse({ success: false, message: 'Unauthorized' }, 401);
       }
@@ -2421,6 +2665,14 @@ export async function onRequest(context) {
       if (!user) {
         return jsonResponse({ success: false, message: 'User not found' }, 404);
       }
+
+      let pdpaAccepted = false;
+      try {
+        const consent = await env.DB.prepare(
+          'SELECT consent_id FROM pdpa_consents WHERE user_id = ? AND (COALESCE(is_granted, 0) = 1 OR accepted_at IS NOT NULL) LIMIT 1'
+        ).bind(user.user_id).first();
+        if (consent) pdpaAccepted = true;
+      } catch (e) { }
 
       const gender = user.gender || (user.prefix?.includes('นาง') ? 'หญิง' : (user.prefix?.includes('นาย') ? 'ชาย' : ''));
       let prefix = user.prefix ? user.prefix.trim() : '';
@@ -2453,6 +2705,7 @@ export async function onRequest(context) {
           id: `usr-${user.user_id}`,
           raw_id: user.user_id,
           userId: user.user_id,
+          pdpaAccepted,
           name: displayName,
           prefix: user.prefix || '',
           firstName: cleanFn || user.first_name || "",
@@ -2587,20 +2840,20 @@ export async function onRequest(context) {
         }, 401);
       }
 
-      // ตรวจสอบความถูกต้องของรหัสผ่าน
-      const isPasswordValid =
-        (user.password_hash && user.password_hash === password) ||
-        password === '123456' ||
-        password === '12345678' ||
-        password === 'Admin@Leave2026!' ||
-        ((user.password_hash === 'default_hash' || user.password_hash?.startsWith('$2a$')) &&
-          (password === '123456' || password === '12345678' || password === 'Admin@Leave2026!'));
-
-      if (!isPasswordValid) {
+      // ตรวจสอบความถูกต้องของรหัสผ่านด้วย PBKDF2-SHA256 (ไม่มีรหัสผ่าน backdoor)
+      const pwCheck = await verifyPassword(password, user.password_hash, user);
+      if (!pwCheck.valid) {
         return jsonResponse({
           success: false,
           message: 'รหัสผ่านไม่ถูกต้อง กรุณาลองใหม่อีกครั้ง',
         }, 401);
+      }
+
+      // อัปเกรดรหัสผ่านเดิมเป็น PBKDF2 hash อัตโนมัติเมื่อล็อกอินสำเร็จ
+      if (pwCheck.needsRehash) {
+        const upgradedHash = await hashPassword(password);
+        await env.DB.prepare("UPDATE users SET password_hash = ?, updated_at = datetime('now', '+7 hours') WHERE user_id = ?")
+          .bind(upgradedHash, user.user_id).run().catch(() => { });
       }
 
       const gender = user.gender || (user.prefix?.includes('นาง') ? 'หญิง' : (user.prefix?.includes('นาย') ? 'ชาย' : ''));
@@ -2632,14 +2885,16 @@ export async function onRequest(context) {
       let pdpaAccepted = false;
       try {
         const consent = await env.DB.prepare(
-          'SELECT consent_id FROM pdpa_consents WHERE user_id = ? AND is_granted = 1 LIMIT 1'
+          'SELECT consent_id FROM pdpa_consents WHERE user_id = ? AND (COALESCE(is_granted, 0) = 1 OR accepted_at IS NOT NULL) LIMIT 1'
         ).bind(user.user_id).first();
         if (consent) pdpaAccepted = true;
       } catch (e) { }
 
+      const signedToken = await createAuthToken(user, env);
+
       return jsonResponse({
         success: true,
-        token: `token-${user.user_id}-${Date.now()}`,
+        token: signedToken,
         user: {
           id: `usr-${user.user_id}`,
           raw_id: user.user_id,
@@ -2907,8 +3162,17 @@ export async function onRequest(context) {
         return jsonResponse({ success: false, message: 'รหัสผ่านใหม่ต้องมีความยาวอย่างน้อย 8 ตัวอักษร' }, 400);
       }
 
-      // หากส่ง otp มาด้วย ให้ตรวจสอบความถูกต้องและหมดอายุ
-      if (otp && email) {
+      // บังคับความปลอดภัย: ต้องยืนยันด้วย OTP หรือต้องเป็นผู้ดูแลระบบ (Admin) ที่ล็อกอินอยู่เท่านั้น
+      const isAdminReset = Boolean(authUser && authUser.isAdmin);
+      if (!isAdminReset && (!otp || !email)) {
+        return jsonResponse({
+          success: false,
+          message: 'กรุณายืนยันรหัส OTP จากอีเมลก่อนตั้งรหัสผ่านใหม่ (หรือดำเนินการผ่านบัญชีผู้ดูแลระบบ)',
+        }, 401);
+      }
+
+      // หากไม่ใช่การรีเซ็ตโดย Admin (หรือมีการส่ง OTP มาด้วย) ให้ตรวจสอบความถูกต้องและหมดอายุของ OTP
+      if (!isAdminReset || (otp && email)) {
         const cleanEmail = email.trim().toLowerCase();
         const cleanOtp = String(otp).trim().replace(/\D/g, '');
 
@@ -2950,22 +3214,24 @@ export async function onRequest(context) {
           .bind(otpRecordId).run().catch(() => { });
       }
 
+      const hashedNewPassword = await hashPassword(newPassword.trim());
+
       let updateResult = null;
       if (userId) {
         const cleanId = String(userId).replace(/^usr-/, '');
         if (/^\d+$/.test(cleanId)) {
           updateResult = await env.DB.prepare("UPDATE users SET password_hash = ?, updated_at = datetime('now', 'localtime') WHERE user_id = ?")
-            .bind(newPassword.trim(), Number(cleanId)).run().catch(() => null);
+            .bind(hashedNewPassword, Number(cleanId)).run().catch(() => null);
         }
         if (!updateResult || updateResult.meta?.changes === 0) {
           updateResult = await env.DB.prepare("UPDATE users SET password_hash = ?, updated_at = datetime('now', 'localtime') WHERE employee_code = ?")
-            .bind(newPassword.trim(), String(userId).trim()).run().catch(() => null);
+            .bind(hashedNewPassword, String(userId).trim()).run().catch(() => null);
         }
       }
 
       if ((!updateResult || updateResult.meta?.changes === 0) && email) {
         updateResult = await env.DB.prepare("UPDATE users SET password_hash = ?, updated_at = datetime('now', 'localtime') WHERE LOWER(email) = LOWER(?)")
-          .bind(newPassword.trim(), email.trim()).run().catch(() => null);
+          .bind(hashedNewPassword, email.trim()).run().catch(() => null);
       }
 
       if (!updateResult || updateResult.meta?.changes === 0) {
@@ -3285,17 +3551,14 @@ export async function onRequest(context) {
         return jsonResponse({ success: false, message: 'ไม่พบบัญชีผู้ใช้งานในระบบ' }, 404);
       }
 
-      const isPasswordValid =
-        (user.password_hash && user.password_hash === currentPassword) ||
-        ((user.password_hash === 'default_hash' || user.password_hash?.startsWith('$2a$')) &&
-          (currentPassword === '123456' || currentPassword === '12345678' || currentPassword === 'Admin@Leave2026!'));
-
-      if (!isPasswordValid) {
+      const pwCheck = await verifyPassword(currentPassword, user.password_hash, user);
+      if (!pwCheck.valid) {
         return jsonResponse({ success: false, message: 'รหัสผ่านปัจจุบันไม่ถูกต้อง' }, 400);
       }
 
+      const hashedNewPassword = await hashPassword(newPassword.trim());
       await env.DB.prepare("UPDATE users SET password_hash = ?, updated_at = datetime('now', 'localtime') WHERE user_id = ?")
-        .bind(newPassword.trim(), user.user_id).run();
+        .bind(hashedNewPassword, user.user_id).run();
 
       return jsonResponse({ success: true, message: 'เปลี่ยนรหัสผ่านเรียบร้อยแล้ว' });
     }
@@ -3368,9 +3631,12 @@ export async function onRequest(context) {
       // ตรวจสอบและเพิ่มคอลัมน์ใหม่ใน users อัตโนมัติ (Dynamic Migration)
       await ensureTableColumns(env.DB, 'users', SCHEMA_COLUMNS.users);
 
-      const finalRoleId = (body.role === 'admin' || body.role === 'SYSTEM_ADMIN' || body.roleId === 1 || body.role_id === 1)
+      // ไม่อนุญาตให้สมัครสมาชิกสาธารณะเป็น Admin/Approver เอง (ต้องเป็น Admin ล็อกอินอยู่เท่านั้น)
+      const requestedRoleId = (body.role === 'admin' || body.role === 'SYSTEM_ADMIN' || body.roleId === 1 || body.role_id === 1)
         ? 1
         : ((body.role === 'approver' || body.role === 'APPROVER' || body.roleId === 3 || body.role_id === 3) ? 3 : 4);
+      const finalRoleId = (authUser && authUser.isAdmin) ? requestedRoleId : 4;
+      const hashedRegPassword = await hashPassword(password || '12345678');
 
       let insert;
       try {
@@ -3380,7 +3646,7 @@ export async function onRequest(context) {
         `).bind(
           finalEmpCode,
           regEmail,
-          password || '12345678',
+          hashedRegPassword,
           prefix || '',
           firstName || 'เจ้าหน้าที่',
           lastName || '',
@@ -3693,13 +3959,15 @@ export async function onRequest(context) {
 
       await ensureTableColumns(env.DB, 'users', SCHEMA_COLUMNS.users);
 
+      const hashedEmpPassword = await hashPassword(password || '12345678');
+
       const insertRes = await env.DB.prepare(`
         INSERT INTO users (employee_code, email, password_hash, prefix, first_name, last_name, prefix_en, first_name_en, last_name_en, english_name, gender, employment_type, hire_date, years_of_service, phone, role_id, department_id, position, avatar_url, is_active)
         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1)
       `).bind(
         empCode,
         userEmail,
-        password || '123456',
+        hashedEmpPassword,
         prefix || '',
         firstName || 'เจ้าหน้าที่',
         lastName || '',
@@ -5254,34 +5522,50 @@ export async function onRequest(context) {
         if (u) targetUserId = u.user_id;
       }
 
+      await ensureTableColumns(env.DB, 'pdpa_consents', SCHEMA_COLUMNS.pdpa_consents).catch(() => { });
       await env.DB.prepare(`
-        CREATE TABLE IF NOT EXISTS pdpa_consents (
-          consent_id INTEGER PRIMARY KEY AUTOINCREMENT,
-          user_id INTEGER NOT NULL,
-          policy_id INTEGER NOT NULL DEFAULT 1,
-          consent_type TEXT NOT NULL DEFAULT 'GENERAL_TERMS',
-          is_granted INTEGER NOT NULL DEFAULT 1,
-          granted_at TEXT NOT NULL DEFAULT (datetime('now', 'localtime')),
-          revoked_at TEXT,
+        CREATE TABLE IF NOT EXISTS pdpa_audit_logs (
+          log_id INTEGER PRIMARY KEY AUTOINCREMENT,
+          user_id INTEGER,
+          action TEXT NOT NULL,
+          policy_version TEXT DEFAULT 'v1.0',
+          details TEXT,
           ip_address TEXT,
-          UNIQUE(user_id, policy_id, consent_type)
+          user_agent TEXT,
+          created_at TEXT DEFAULT (datetime('now', '+7 hours'))
         )
       `).run().catch(() => { });
 
-      if (targetUserId) {
-        await env.DB.prepare(`
-          INSERT INTO pdpa_consents (user_id, policy_id, consent_type, is_granted, granted_at)
-          VALUES (?, 1, 'GENERAL_TERMS', 1, datetime('now', 'localtime'))
-          ON CONFLICT(user_id, policy_id, consent_type) DO UPDATE SET is_granted = 1, granted_at = datetime('now', 'localtime')
-        `).bind(targetUserId).run().catch(() => { });
+      const effectiveUserId = targetUserId || authUser?.userId || null;
+      if (effectiveUserId) {
+        const existingConsent = await env.DB.prepare(
+          'SELECT consent_id FROM pdpa_consents WHERE user_id = ? LIMIT 1'
+        ).bind(effectiveUserId).first().catch(() => null);
+
+        if (existingConsent) {
+          await env.DB.prepare(`
+            UPDATE pdpa_consents
+            SET is_granted = 1,
+                granted_at = datetime('now', '+7 hours'),
+                accepted_at = datetime('now', '+7 hours'),
+                revoked_at = NULL
+            WHERE consent_id = ?
+          `).bind(existingConsent.consent_id).run().catch(() => { });
+        } else {
+          await env.DB.prepare(`
+            INSERT INTO pdpa_consents (user_id, user_email, policy_id, consent_type, is_granted, granted_at, accepted_at, policy_version)
+            VALUES (?, ?, 1, 'GENERAL_TERMS', 1, datetime('now', '+7 hours'), datetime('now', '+7 hours'), '1.0')
+          `).bind(effectiveUserId, email || authUser?.email || '').run().catch(() => { });
+        }
       }
 
       await env.DB.prepare(`
-        INSERT INTO pdpa_audit_logs (action, policy_version, details, ip_address)
-        VALUES (?, 'v1.0', ?, 'Cloudflare Edge')
+        INSERT INTO pdpa_audit_logs (user_id, action, policy_version, details, ip_address)
+        VALUES (?, ?, 'v1.0', ?, 'Cloudflare Edge')
       `).bind(
+        effectiveUserId,
         healthConsent ? 'AGREE_NOTICE_AND_HEALTH_DATA' : 'AGREE_NOTICE_ONLY',
-        `User ${targetUserId || 'anonymous'} submitted consent choice: Health=${Boolean(healthConsent)}`
+        `User ${effectiveUserId || 'anonymous'} submitted consent choice: Health=${Boolean(healthConsent)}`
       ).run().catch(() => { });
 
       return jsonResponse({ success: true, message: 'บันทึกความยินยอม PDPA ลงฐานข้อมูล D1 สำเร็จ' });

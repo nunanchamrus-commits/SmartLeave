@@ -387,7 +387,7 @@ export default function ForgotPasswordView({ onSwitchToLogin }) {
                 <form noValidate onSubmit={handleVerifyOtp} className="space-y-5">
                   {/* 1. Email Input + Send OTP Button */}
                   <div>
-                    <label className="block text-xs font-semibold text-slate-700 mb-1.5">
+                    <label htmlFor="forgot-email" className="block text-xs font-semibold text-slate-700 mb-1.5">
                       อีเมลของคุณ (Email Address) <span className="text-red-500">*</span>
                     </label>
                     <div className="flex flex-col sm:flex-row gap-2">
@@ -396,7 +396,10 @@ export default function ForgotPasswordView({ onSwitchToLogin }) {
                           <Mail className="w-4 h-4" />
                         </div>
                         <input
+                          id="forgot-email"
+                          name="email"
                           type="email"
+                          autoComplete="email"
                           value={email}
                           onChange={(e) => {
                             setEmail(e.target.value);
@@ -458,7 +461,7 @@ export default function ForgotPasswordView({ onSwitchToLogin }) {
                   {/* 2. OTP Input Box (6 Digits) */}
                   <div>
                     <div className="flex items-center justify-between mb-2">
-                      <label className="block text-xs font-semibold text-slate-700">
+                      <label htmlFor="forgot-otp-0" className="block text-xs font-semibold text-slate-700">
                         กรอกรหัสยืนยัน OTP (6 หลัก) <span className="text-red-500">*</span>
                       </label>
                       {otpSent && countdown === 0 && (
@@ -476,6 +479,10 @@ export default function ForgotPasswordView({ onSwitchToLogin }) {
                       {otpDigits.map((digit, index) => (
                         <input
                           key={index}
+                          id={`forgot-otp-${index}`}
+                          name={`otp-${index}`}
+                          aria-label={`รหัส OTP หลักที่ ${index + 1}`}
+                          autoComplete={index === 0 ? 'one-time-code' : 'off'}
                           ref={(el) => (otpInputsRef.current[index] = el)}
                           type="text"
                           inputMode="numeric"
@@ -536,7 +543,7 @@ export default function ForgotPasswordView({ onSwitchToLogin }) {
                 <form noValidate onSubmit={handleResetPasswordSubmit} className="space-y-4">
                   {/* New Password */}
                   <div>
-                    <label className="block text-xs font-semibold text-slate-700 mb-1.5">
+                    <label htmlFor="forgot-new-password" className="block text-xs font-semibold text-slate-700 mb-1.5">
                       รหัสผ่านใหม่ (New Password) <span className="text-red-500">*</span>
                     </label>
                     <div className="relative">
@@ -544,7 +551,10 @@ export default function ForgotPasswordView({ onSwitchToLogin }) {
                         <Lock className="w-4 h-4" />
                       </div>
                       <input
+                        id="forgot-new-password"
+                        name="newPassword"
                         type={showNewPassword ? 'text' : 'password'}
+                        autoComplete="new-password"
                         value={newPassword}
                         onChange={(e) => {
                           setNewPassword(e.target.value);
@@ -565,7 +575,7 @@ export default function ForgotPasswordView({ onSwitchToLogin }) {
 
                   {/* Confirm New Password */}
                   <div>
-                    <label className="block text-xs font-semibold text-slate-700 mb-1.5">
+                    <label htmlFor="forgot-confirm-password" className="block text-xs font-semibold text-slate-700 mb-1.5">
                       ยืนยันรหัสผ่านใหม่อีกครั้ง (Confirm Password) <span className="text-red-500">*</span>
                     </label>
                     <div className="relative">
@@ -573,7 +583,10 @@ export default function ForgotPasswordView({ onSwitchToLogin }) {
                         <Lock className="w-4 h-4" />
                       </div>
                       <input
+                        id="forgot-confirm-password"
+                        name="confirmPassword"
                         type={showConfirmPassword ? 'text' : 'password'}
+                        autoComplete="new-password"
                         value={confirmPassword}
                         onChange={(e) => {
                           setConfirmPassword(e.target.value);

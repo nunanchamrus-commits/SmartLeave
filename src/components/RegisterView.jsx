@@ -484,7 +484,7 @@ export default function RegisterView({ onSwitchToLogin }) {
 
               {/* 1. คำนำหน้า และ ชื่อ - นามสกุล (ภาษาไทย) */}
               <div>
-                <label className="block text-xs font-semibold text-slate-700 mb-1">
+                <label htmlFor="register-full-name" className="block text-xs font-semibold text-slate-700 mb-1">
                   คำนำหน้า และ ชื่อ - นามสกุล (ภาษาไทย) <span className="text-red-500">*</span>
                 </label>
                 <div className="space-y-2">
@@ -492,6 +492,8 @@ export default function RegisterView({ onSwitchToLogin }) {
                     <div className="col-span-4 sm:col-span-3">
                       <div className="relative">
                         <select
+                          id="register-prefix"
+                          name="prefix"
                           aria-label="คำนำหน้าชื่อ (ภาษาไทย)"
                           value={prefixChoice}
                           onChange={handlePrefixChoiceChange}
@@ -513,7 +515,10 @@ export default function RegisterView({ onSwitchToLogin }) {
                           <User className="w-4 h-4" />
                         </div>
                         <input
+                          id="register-full-name"
+                          name="fullName"
                           type="text"
+                          autoComplete="name"
                           value={formData.fullName}
                           onChange={handleNameChange}
                           placeholder="ชื่อจริง และนามสกุล (เช่น ชาญชัย มิ่งขวัญ)"
@@ -530,6 +535,9 @@ export default function RegisterView({ onSwitchToLogin }) {
                         ระบุคำนำหน้า:
                       </span>
                       <input
+                        id="register-custom-prefix"
+                        name="customPrefix"
+                        aria-label="ระบุคำนำหน้า"
                         type="text"
                         value={customPrefix}
                         onChange={(e) => {
@@ -547,7 +555,7 @@ export default function RegisterView({ onSwitchToLogin }) {
 
               {/* 1.2 ชื่อ - นามสกุล (ภาษาอังกฤษ) */}
               <div>
-                <label className="block text-xs font-semibold text-slate-700 mb-1">
+                <label htmlFor="register-english-name" className="block text-xs font-semibold text-slate-700 mb-1">
                   ชื่อ - นามสกุล ภาษาอังกฤษ (English Name) <span className="text-red-500">*</span>
                 </label>
                 <div className="relative">
@@ -555,7 +563,10 @@ export default function RegisterView({ onSwitchToLogin }) {
                     <Globe className="w-4 h-4" />
                   </div>
                   <input
+                    id="register-english-name"
+                    name="englishName"
                     type="text"
+                    autoComplete="username"
                     value={formData.englishName}
                     onChange={handleEnglishNameChange}
                     placeholder="เช่น Somchai Mankhong"
@@ -597,7 +608,7 @@ export default function RegisterView({ onSwitchToLogin }) {
 
               {/* 2. ประเภทการจ้างงาน */}
               <div>
-                <label className="block text-xs font-semibold text-slate-700 mb-1">
+                <label htmlFor="register-employment-type" className="block text-xs font-semibold text-slate-700 mb-1">
                   ประเภทการจ้างงาน <span className="text-red-500">*</span>
                 </label>
                 <div className="relative">
@@ -605,6 +616,8 @@ export default function RegisterView({ onSwitchToLogin }) {
                     <UserCheck className="w-4 h-4" />
                   </div>
                   <select
+                    id="register-employment-type"
+                    name="employmentType"
                     aria-label="ประเภทการจ้างงาน"
                     value={formData.employmentType}
                     onChange={handleEmploymentTypeChange}
@@ -631,7 +644,7 @@ export default function RegisterView({ onSwitchToLogin }) {
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 {/* ตำแหน่งงาน */}
                 <div className="min-w-0">
-                  <label className="block text-xs font-semibold text-slate-700 mb-1">
+                  <label htmlFor="register-job-title" className="block text-xs font-semibold text-slate-700 mb-1">
                     ตำแหน่งงาน (Job Title) <span className="text-red-500">*</span>
                   </label>
                   <div className="relative">
@@ -639,6 +652,8 @@ export default function RegisterView({ onSwitchToLogin }) {
                       <Briefcase className="w-4 h-4" />
                     </div>
                     <select
+                      id="register-job-title"
+                      name="title"
                       aria-label="ตำแหน่งงาน"
                       value={formData.title}
                       disabled={!formData.employmentType}
@@ -674,7 +689,7 @@ export default function RegisterView({ onSwitchToLogin }) {
 
                 {/* สังกัดกลุ่ม/ฝ่าย */}
                 <div className="min-w-0">
-                  <label className="block text-xs font-semibold text-slate-700 mb-1">
+                  <label htmlFor="register-department" className="block text-xs font-semibold text-slate-700 mb-1">
                     สังกัดกลุ่ม / ฝ่าย <span className="text-red-500">*</span>
                   </label>
                   <div className="relative">
@@ -682,6 +697,8 @@ export default function RegisterView({ onSwitchToLogin }) {
                       <Building className="w-4 h-4" />
                     </div>
                     <select
+                      id="register-department"
+                      name="department"
                       aria-label="สังกัดกลุ่ม / ฝ่าย"
                       value={formData.department}
                       onChange={(e) => {
@@ -710,7 +727,7 @@ export default function RegisterView({ onSwitchToLogin }) {
 
               {/* อีเมล (บังคับใส่อีเมล) */}
               <div>
-                <label className="block text-xs font-semibold text-slate-700 mb-1">
+                <label htmlFor="register-email" className="block text-xs font-semibold text-slate-700 mb-1">
                   อีเมล (Email) <span className="text-red-500">*</span>
                 </label>
                 <div className="relative">
@@ -718,7 +735,10 @@ export default function RegisterView({ onSwitchToLogin }) {
                     <Mail className="w-4 h-4" />
                   </div>
                   <input
+                    id="register-email"
+                    name="email"
                     type="email"
+                    autoComplete="email"
                     required
                     value={formData.email}
                     onChange={(e) => {
@@ -735,7 +755,7 @@ export default function RegisterView({ onSwitchToLogin }) {
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 {/* รหัสผ่าน */}
                 <div>
-                  <label className="block text-xs font-semibold text-slate-700 mb-1">
+                  <label htmlFor="register-password" className="block text-xs font-semibold text-slate-700 mb-1">
                     รหัสผ่าน <span className="text-red-500">*</span>
                   </label>
                   <div className="relative">
@@ -743,7 +763,10 @@ export default function RegisterView({ onSwitchToLogin }) {
                       <Lock className="w-4 h-4" />
                     </div>
                     <input
+                      id="register-password"
+                      name="password"
                       type={showPassword ? 'text' : 'password'}
+                      autoComplete="new-password"
                       value={formData.password}
                       onChange={(e) => {
                         setFormData({ ...formData, password: e.target.value });
@@ -764,7 +787,7 @@ export default function RegisterView({ onSwitchToLogin }) {
 
                 {/* ยืนยันรหัสผ่าน */}
                 <div>
-                  <label className="block text-xs font-semibold text-slate-700 mb-1">
+                  <label htmlFor="register-confirm-password" className="block text-xs font-semibold text-slate-700 mb-1">
                     ยืนยันรหัสผ่าน <span className="text-red-500">*</span>
                   </label>
                   <div className="relative">
@@ -772,7 +795,10 @@ export default function RegisterView({ onSwitchToLogin }) {
                       <Lock className="w-4 h-4" />
                     </div>
                     <input
+                      id="register-confirm-password"
+                      name="confirmPassword"
                       type={showConfirmPassword ? 'text' : 'password'}
+                      autoComplete="new-password"
                       value={formData.confirmPassword}
                       onChange={(e) => {
                         setFormData({ ...formData, confirmPassword: e.target.value });

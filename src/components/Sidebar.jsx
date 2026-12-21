@@ -182,7 +182,7 @@ export default function Sidebar({ mobileOpen, setMobileOpen, desktopOpen = true,
             </button>
           )}
 
-          <div className="relative mb-3 group cursor-pointer" onClick={() => setActiveTab(isAdmin ? 'admin-dashboard' : 'dashboard')}>
+          <div className="relative mb-3 group cursor-pointer" onClick={() => setActiveTab('dashboard')}>
             <div className="w-20 h-20 rounded-full bg-white/15 p-2 shadow-md shadow-emerald-950/20 border-2 border-white/30 backdrop-blur-xs flex items-center justify-center transition-transform group-hover:scale-105">
               <img
                 src="/logo.png"

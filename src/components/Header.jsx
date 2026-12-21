@@ -281,6 +281,9 @@ export default function Header({ onMenuClick, desktopSidebarOpen = true, onToggl
                         } else if (isAdmin && notif.linkUrl === '/approver') {
                           setActiveTab('approver');
                           setIsNotifDropdownOpen(false);
+                        } else if (!isAdmin) {
+                          setActiveTab('history');
+                          setIsNotifDropdownOpen(false);
                         }
                       }}
                       className={`p-3.5 flex items-start space-x-3 cursor-pointer transition-colors ${
